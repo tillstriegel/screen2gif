@@ -1,1 +1,180 @@
+import SwiftUI
+import Combine
 import Media
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private let studio = Studio()
+    private var window: NSWindow!
+    private var status: NSStatusItem!
+    private var phaseObserver: AnyCancellable?
+    private let tray = NSMenu()
+    private var session: CaptureSession { studio.capture }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 750),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = "screen2gif"
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: Workspace(studio: studio, session: session))
+        window.contentMinSize = NSSize(width: 960, height: 620)
+        window.center()
+        window.setFrameAutosaveName("StudioWindow")
+        studio.window = window
+        NSApp.mainMenu = mainMenu()
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        tray.delegate = self
+        status.menu = tray
+        phaseObserver = session.$phase.sink { [weak self] phase in
+            let symbol = phase == .idle ? "rectangle.dashed.badge.record" : "record.circle.fill"
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "screen2gif")
+                ?? NSImage(systemSymbolName: "record.circle", accessibilityDescription: "screen2gif")
+            self?.status.button?.image = image
+            self?.status.button?.contentTintColor = phase == .idle ? nil : .systemRed
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.window.isKeyWindow, self.window.attachedSheet == nil,
+                  !(self.window.firstResponder is NSTextView), self.studio.current != nil,
+                  self.studio.available, event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            else { return event }
+            let playback = self.studio.playback
+            switch event.keyCode {
+            case 49: playback.toggle()
+            case 123, 124:
+                playback.pause()
+                playback.seek(playback.position + (event.keyCode == 123 ? -1.0 : 1.0) / 30)
+            case 51: self.studio.edit(.cut)
+            case 53: self.studio.cropping = false
+            default: return event
+            }
+            return nil
+        }
+        studio.show()
+    }
+
+    func windowWillClose(_ notification: Notification) { studio.playback.pause() }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if session.phase == .idle { studio.show() }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if session.phase != .idle || studio.busy != nil {
+            let alert = NSAlert()
+            alert.messageText = "Finish the current task before quitting."
+            alert.informativeText = "Stop the recording or cancel the current operation first."
+            alert.runModal()
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
+    private func item(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        entry.target = self
+        return entry
+    }
+
+    private func captureItems(_ menu: NSMenu) {
+        menu.addItem(item("Record Area…", #selector(area), "1"))
+        menu.addItem(item("Record Window…", #selector(recordWindow), "2"))
+        menu.addItem(item("Record Display…", #selector(display), "3"))
+    }
+
+    private func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func submenu(_ title: String) -> NSMenu {
+            let menu = NSMenu(title: title)
+            let entry = NSMenuItem()
+            entry.submenu = menu
+            bar.addItem(entry)
+            return menu
+        }
+        let app = submenu("screen2gif")
+        app.addItem(withTitle: "About screen2gif", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(item("Settings…", #selector(settings), ","))
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide screen2gif", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit screen2gif", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = submenu("File")
+        captureItems(file)
+        file.addItem(.separator())
+        file.addItem(item("Import…", #selector(browse), "o"))
+        file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = submenu("Edit")
+        edit.addItem(item("Undo Edit", #selector(undoEdit), "z"))
+        edit.addItem(item("Redo Edit", #selector(redoEdit), "Z"))
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        edit.addItem(item("Trim to Selection", #selector(trim), "t"))
+        edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
+        edit.addItem(item("Reset Edits", #selector(resetEdits)))
+        let windows = submenu("Window")
+        windows.addItem(item("Show Library", #selector(show), "l"))
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        NSApp.windowsMenu = windows
+        return bar
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if session.active || session.phase == .countdown {
+            if session.active {
+                menu.addItem(item(session.phase == .paused ? "Resume" : "Pause", #selector(pause)))
+            }
+            menu.addItem(item(session.active ? "Stop and Edit" : "Cancel Countdown", #selector(stop)))
+        } else if session.phase == .idle {
+            menu.addItem(item("Open screen2gif", #selector(show)))
+            menu.addItem(.separator())
+            captureItems(menu)
+            menu.addItem(item("Import…", #selector(browse)))
+            menu.addItem(.separator())
+            for project in studio.projects.prefix(5) {
+                let entry = item(project.title, #selector(recent(_:)))
+                entry.representedObject = project.id
+                menu.addItem(entry)
+            }
+            menu.addItem(.separator())
+            menu.addItem(item("Settings…", #selector(settings)))
+            menu.addItem(withTitle: "Quit screen2gif", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        } else { menu.addItem(withTitle: "screen2gif", action: nil, keyEquivalent: "") }
+    }
+
+    @objc func recent(_ sender: NSMenuItem) {
+        guard studio.available, let id = sender.representedObject as? UUID else { return }
+        studio.select(studio.projects.first { $0.id == id })
+        studio.show()
+    }
+    @objc func show() { if session.phase == .idle { studio.showLibrary = true; studio.show() } }
+    @objc func settings() { if studio.available { studio.show(); studio.settingsOpen = true } }
+    @objc func area() { session.select(.area) }
+    @objc func recordWindow() { session.select(.window) }
+    @objc func display() { session.select(.display) }
+    @objc func pause() { session.pause() }
+    @objc func stop() { session.stop() }
+    @objc func browse() { studio.browse() }
+    @objc func exportGIF() { studio.export() }
+    @objc func undoEdit() { if studio.available { studio.undo() } }
+    @objc func redoEdit() { if studio.available { studio.redo() } }
+    @objc func duplicate() { if studio.available { studio.edit(.duplicate) } }
+    @objc func trim() { if studio.available { studio.edit(.trim) } }
+    @objc func resetEdits() {
+        if studio.available, let project = studio.current { studio.replace(Timeline(duration: project.seconds)) }
+    }
+}
+
+MainActor.assumeIsolated {
+    let application = NSApplication.shared
+    let delegate = AppDelegate()
+    application.setActivationPolicy(.regular)
+    application.delegate = delegate
+    withExtendedLifetime(delegate) { application.run() }
+}

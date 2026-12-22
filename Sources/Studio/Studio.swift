@@ -73,7 +73,10 @@ final class Studio: ObservableObject {
     func replace(_ timeline: Timeline, at time: Double = 0, history: Bool = true) {
         guard let old = current?.timeline, old != timeline else { return }
         if history { undoStack.append(old); redoStack.removeAll() }
-        update { $0.timeline = timeline }
+        update {
+            $0.timeline = timeline
+            $0.settings.width = min($0.settings.width, Int(timeline.crop?.width ?? $0.size.width))
+        }
         cropping = false
         playback.load(current, at: time, failed: report)
     }

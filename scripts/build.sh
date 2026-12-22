@@ -1,11 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release
+swift build -c release --product Studio
+swift scripts/icon.swift
 app="dist/screen2gif.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/Studio "$app/Contents/MacOS/screen2gif"
 cp Info.plist "$app/Contents/"
-if [[ -f AppIcon.icns ]]; then cp AppIcon.icns "$app/Contents/Resources/"; fi
+iconutil -c icns .build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 codesign --force --sign - --identifier com.tillstriegel.screen2gif "$app"
 codesign --verify --strict "$app"

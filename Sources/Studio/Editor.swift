@@ -1,0 +1,221 @@
+import SwiftUI
+import Media
+
+extension Color {
+    static let studio = Color(red: 0.0, green: 0.49, blue: 0.44)
+    static let selectionMint = Color(red: 0.29, green: 0.92, blue: 0.78)
+    static let stage = Color(red: 0.085, green: 0.095, blue: 0.115)
+}
+
+struct Editor: View {
+    @ObservedObject var studio: Studio
+    @ObservedObject var playback: Playback
+    let project: Project
+    var visibleSize: CGSize { studio.cropping ? project.size : (project.timeline.crop?.size ?? project.size) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(project.title).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Text("\(Int(visibleSize.width)) × \(Int(visibleSize.height))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Divider().frame(height: 15)
+                Button { studio.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(studio.undoStack.isEmpty).help("Undo edit (⌘Z)")
+                Button { studio.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .disabled(studio.redoStack.isEmpty).help("Redo edit (⇧⌘Z)")
+            }.padding(.horizontal, 18).frame(height: 48).buttonStyle(.borderless)
+            ZStack {
+                Color.stage
+                MovieSurface(player: playback.player, size: project.size, crop: studio.cropping ? nil : project.timeline.crop)
+                    .overlay {
+                        if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
+                    }
+                    .aspectRatio(visibleSize, contentMode: .fit)
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4).padding(18)
+            }.clipped()
+            HStack(spacing: 14) {
+                Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }.help("Previous frame (←)")
+                Button { playback.toggle() } label: {
+                    Image(systemName: playback.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 22)
+                }.help("Play or pause (Space)")
+                Button { step(1) } label: { Image(systemName: "forward.frame.fill") }.help("Next frame (→)")
+                Text(timecode(playback.position)).fontWeight(.medium)
+                Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
+                Spacer()
+                Toggle(isOn: $playback.loop) { Image(systemName: "repeat") }
+                    .toggleStyle(.button).help("Loop preview")
+                Button { studio.beginCrop() } label: { Label("Crop", systemImage: "crop") }
+                    .disabled(studio.cropping)
+            }.monospacedDigit().buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 48)
+            Divider()
+            VStack(spacing: 12) {
+                if studio.cropping {
+                    HStack {
+                        Text("Drag on the video to crop").fontWeight(.medium)
+                        Spacer()
+                        Text("\(Int(studio.cropRect.width)) × \(Int(studio.cropRect.height))").monospacedDigit()
+                        Button("Reset") { studio.crop(nil) }
+                        Button("Cancel") { studio.cropping = false }
+                        Button("Apply") { studio.crop(studio.cropRect) }.buttonStyle(.borderedProminent)
+                            .disabled(studio.cropRect.width < 2 || studio.cropRect.height < 2)
+                    }
+                } else {
+                    editBar
+                }
+                Filmstrip(playback: playback, timeline: project.timeline)
+                HStack {
+                    Text(timecode(playback.selection.lowerBound))
+                    Spacer()
+                    Button("Select all") { playback.selection = 0..<project.timeline.duration }
+                        .buttonStyle(.link).disabled(full)
+                    Text(timecode(playback.selection.upperBound - playback.selection.lowerBound) + " selected")
+                    Spacer()
+                    Text(timecode(playback.selection.upperBound))
+                }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
+            }.padding(18)
+        }
+    }
+
+    var full: Bool { playback.selection == 0..<project.timeline.duration }
+
+    var editBar: some View {
+        HStack(spacing: 10) {
+            Button { studio.edit(.cut) } label: { Label("Cut", systemImage: "scissors") }
+                .disabled(full).help("Remove the selection (Delete)")
+            Button { studio.edit(.trim) } label: { Label("Trim", systemImage: "timeline.selection") }
+                .disabled(full).help("Keep only the selection")
+            Button { studio.edit(.duplicate) } label: { Image(systemName: "plus.square.on.square") }
+                .help("Duplicate selection")
+            Menu {
+                Button("Move to start") { studio.edit(.moveToStart) }
+                Button("Move to end") { studio.edit(.moveToEnd) }
+            } label: { Label("Move", systemImage: "arrow.left.arrow.right") }
+                .fixedSize().disabled(full)
+            Spacer()
+            Menu {
+                ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16], id: \.self) { rate in
+                    Button("\(rate.formatted())×") { studio.edit(.speed(rate)) }
+                }
+            } label: { Label(speedLabel, systemImage: "speedometer") }.fixedSize()
+                .help("Set playback speed for the selection")
+        }
+    }
+
+    private var speedLabel: String {
+        let rates = Set(project.timeline.slice(playback.selection).map(\.rate))
+        return rates.count == 1 ? "Speed  \(rates.first!.formatted())×" : "Speed  Mixed"
+    }
+
+    private func step(_ direction: Double) {
+        playback.pause()
+        playback.seek(playback.position + direction / 30)
+    }
+}
+
+struct CropOverlay: View {
+    @Binding var rect: CGRect
+    let size: CGSize
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = proxy.size.width / size.width
+            let area = rect.applying(CGAffineTransform(scaleX: scale, y: scale))
+            Canvas { context, viewSize in
+                var mask = Path(CGRect(origin: .zero, size: viewSize))
+                mask.addRect(area)
+                context.fill(mask, with: .color(.black.opacity(0.6)), style: FillStyle(eoFill: true))
+                context.stroke(Path(area), with: .color(.selectionMint), lineWidth: 2)
+                for i in 1...2 {
+                    var grid = Path()
+                    let x = area.minX + area.width * CGFloat(i) / 3
+                    let y = area.minY + area.height * CGFloat(i) / 3
+                    grid.move(to: CGPoint(x: x, y: area.minY))
+                    grid.addLine(to: CGPoint(x: x, y: area.maxY))
+                    grid.move(to: CGPoint(x: area.minX, y: y))
+                    grid.addLine(to: CGPoint(x: area.maxX, y: y))
+                    context.stroke(grid, with: .color(.white.opacity(0.5)), lineWidth: 0.5)
+                }
+            }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 1).onChanged { drag in
+                let start = drag.startLocation
+                let box = CGRect(origin: start, size: drag.translation).standardized
+                let pixels = box.applying(CGAffineTransform(scaleX: 1/scale, y: 1/scale)).integral
+                rect = pixels.intersection(CGRect(origin: .zero, size: size))
+            })
+        }
+    }
+}
+
+struct Filmstrip: View {
+    @ObservedObject var playback: Playback
+    let timeline: Timeline
+    @State private var anchor: Double?
+    private var seconds: Double { timeline.duration }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let left = width * playback.selection.lowerBound / seconds
+            let right = width * playback.selection.upperBound / seconds
+            ZStack(alignment: .leading) {
+                HStack(spacing: 0) {
+                    ForEach(0..<14, id: \.self) { i in
+                        ZStack {
+                            Color.stage
+                            if i < playback.frames.count {
+                                Image(nsImage: playback.frames[i]).resizable().scaledToFill()
+                            }
+                        }.frame(width: width / 14, height: 60).clipped()
+                    }
+                }.clipShape(RoundedRectangle(cornerRadius: 7))
+                Color.black.opacity(0.65).frame(width: left)
+                Color.black.opacity(0.65).frame(width: max(0, width - right)).offset(x: right)
+                ForEach(timeline.clips.indices.dropFirst(), id: \.self) { i in
+                    let time = timeline.clips.prefix(i).reduce(0) { $0 + $1.duration }
+                    Rectangle().fill(.orange).frame(width: 2).offset(x: time / seconds * width)
+                }
+                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.selectionMint, lineWidth: 3)
+                    .frame(width: max(0, right - left)).offset(x: left)
+                Rectangle().fill(.white).frame(width: 2, height: 68)
+                    .overlay(alignment: .top) { Circle().fill(.white).frame(width: 9).offset(y: -2) }
+                    .shadow(radius: 2).offset(x: playback.position / seconds * width - 1)
+                Color.clear.contentShape(Rectangle()).gesture(scrub(width))
+                handle(isLeft: true, width: width).offset(x: left - 7)
+                handle(isLeft: false, width: width).offset(x: right - 7)
+            }.frame(height: 60).coordinateSpace(name: "strip")
+        }.frame(height: 60).padding(.horizontal, 6)
+            .help("Click to seek. Drag across frames or move the green handles to select a range.")
+    }
+
+    private func scrub(_ width: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { drag in
+            playback.pause()
+            let time = min(seconds, max(0, drag.location.x / width * seconds))
+            playback.seek(time)
+            if anchor == nil { anchor = min(seconds, max(0, drag.startLocation.x / width * seconds)) }
+            if let anchor, abs(drag.translation.width) > 3 {
+                playback.selection = min(time, anchor)..<max(time, anchor)
+            }
+        }.onEnded { _ in anchor = nil }
+    }
+
+    private func handle(isLeft: Bool, width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 5).fill(Color.selectionMint).frame(width: 14, height: 60)
+            .overlay { Capsule().fill(Color.stage).frame(width: 2, height: 18) }
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { drag in
+                playback.pause()
+                let time = min(seconds, max(0, drag.location.x / width * seconds))
+                let old = playback.selection
+                let gap = min(seconds, 1 / 30.0, old.upperBound - old.lowerBound)
+                if isLeft {
+                    let t = min(time, old.upperBound - gap)
+                    playback.selection = max(0, t)..<old.upperBound
+                    playback.seek(t)
+                } else {
+                    let t = max(time, old.lowerBound + gap)
+                    playback.selection = old.lowerBound..<min(seconds, t)
+                    playback.seek(t)
+                }
+            })
+    }
+}
