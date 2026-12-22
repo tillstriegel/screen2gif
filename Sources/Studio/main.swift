@@ -4,7 +4,7 @@ import Media
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
-    private let studio = Studio()
+    private lazy var studio = Studio()
     private var window: NSWindow!
     private var status: NSStatusItem!
     private var phaseObserver: AnyCancellable?

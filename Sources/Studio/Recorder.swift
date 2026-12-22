@@ -59,7 +59,6 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.width = max(2, Int(size.width * scale / 2) * 2)
         config.height = max(2, Int(size.height * scale / 2) * 2)
         config.pixelFormat = kCVPixelFormatType_32BGRA
-        config.backgroundColor = NSColor.black.cgColor
         config.showsCursor = options.cursor
         config.showMouseClicks = options.clicks
         config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(options.fps))

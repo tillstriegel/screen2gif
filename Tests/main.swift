@@ -157,3 +157,9 @@ func checkCuts() throws {
     print("Sub-frame tail trim passed")
 }
 try checkCuts()
+
+if let flag = CommandLine.arguments.firstIndex(of: "--project") {
+    let dir = URL(fileURLWithPath: CommandLine.arguments[flag+1])
+    let output = URL(fileURLWithPath: CommandLine.arguments[flag+2])
+    try checkSavedProject(directory: dir, output: output)
+}

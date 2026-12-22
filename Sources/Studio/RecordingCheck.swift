@@ -12,7 +12,7 @@ func checkRecording() async {
     window.isReleasedWhenClosed = false
     window.backgroundColor = .red
     window.orderFrontRegardless()
-    let movie = Studio.tempMovie()
+    let movie = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     let gif = movie.deletingPathExtension().appendingPathExtension("gif")
     do {
         defer {
