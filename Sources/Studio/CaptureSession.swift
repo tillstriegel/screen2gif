@@ -1,0 +1,183 @@
+import SwiftUI
+import ScreenCaptureKit
+import Media
+
+@MainActor
+final class CaptureSession: ObservableObject {
+    enum Phase { case idle, selecting, countdown, starting, recording, paused, finishing }
+    @Published var phase = Phase.idle
+    @Published var seconds = 0.0
+    @Published var countdown = 0
+    @Published var options = CaptureOptions() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "capture") }
+    }
+    weak var studio: Studio?
+    private let panels = SelectionPanels()
+    private var recorder: Recorder?
+    private var control: NSPanel?
+    private var file: URL?
+    private var countdownTask: Task<Void, Never>?
+    var active: Bool { phase == .recording || phase == .paused }
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: "capture"),
+           let saved = try? JSONDecoder().decode(CaptureOptions.self, from: data) {
+            options = saved
+        }
+    }
+
+    func select(_ mode: CaptureMode) {
+        guard let studio, studio.available else { return }
+        studio.playback.pause()
+        phase = .selecting
+        studio.window?.orderOut(nil)
+        Task {
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard phase == .selecting else { return }
+                NSApp.activate(ignoringOtherApps: true)
+                panels.show(content, mode: mode, options: options) { [weak self] target, settings in
+                    guard let self, self.phase == .selecting else { return }
+                    self.panels.close()
+                    guard let target else { self.restore(); return }
+                    self.options = settings
+                    self.start(target, content: content)
+                }
+            } catch {
+                restore()
+                if !CGPreflightScreenCaptureAccess() {
+                    let alert = NSAlert()
+                    alert.messageText = "Allow screen recording"
+                    alert.informativeText = "Enable screen2gif under Privacy & Security → Screen & System Audio Recording. Reopen the app if macOS asks."
+                    alert.addButton(withTitle: "Open System Settings")
+                    alert.addButton(withTitle: "Cancel")
+                    if alert.runModal() == .alertFirstButtonReturn,
+                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } else { studio.report(error) }
+            }
+        }
+    }
+
+    private func start(_ target: CaptureTarget, content: SCShareableContent) {
+        seconds = 0
+        countdown = options.countdown
+        phase = .countdown
+        showControls()
+        countdownTask = Task {
+            do {
+                while countdown > 0 {
+                    try await Task.sleep(for: .seconds(1))
+                    countdown -= 1
+                }
+                try Task.checkCancellation()
+                phase = .starting
+                let url = Studio.tempMovie()
+                file = url
+                let capture = try Recorder(target: target, content: content, options: options, url: url)
+                recorder = capture
+                capture.onTime = { [weak self] time in
+                    guard let self, self.active else { return }
+                    self.seconds = time
+                    if self.options.duration > 0 && time >= Double(self.options.duration) { self.stop() }
+                }
+                capture.onError = { [weak self] error in
+                    guard let self, self.active else { return }
+                    self.stop(problem: error)
+                }
+                try await capture.begin()
+                phase = .recording
+            } catch is CancellationError {
+                return
+            } catch {
+                if let file { try? FileManager.default.removeItem(at: file) }
+                restore()
+                studio?.report(error)
+            }
+        }
+    }
+
+    private func showControls() {
+        let panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 252, height: 48),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = .floating
+        panel.isMovableByWindowBackground = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = NSHostingView(rootView: RecordingControls(session: self))
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 126, y: screen.visibleFrame.maxY - 68))
+        }
+        control = panel
+        panel.orderFrontRegardless()
+    }
+
+    func pause() {
+        guard active else { return }
+        let pause = phase == .recording
+        recorder?.setPaused(pause)
+        phase = pause ? .paused : .recording
+    }
+
+    func stop(problem: Error? = nil, discard: Bool = false) {
+        if phase == .countdown {
+            countdownTask?.cancel()
+            restore()
+            return
+        }
+        guard active, let recorder, let file else { return }
+        phase = .finishing
+        Task {
+            do {
+                try await recorder.finish()
+                restore()
+                if discard {
+                    try FileManager.default.removeItem(at: file)
+                } else {
+                    let date = Date().formatted(date: .abbreviated, time: .standard).replacingOccurrences(of: ":", with: ".")
+                    await studio?.addMovie(file, title: "Recording \(date)")
+                }
+                if let problem { studio?.report(problem) }
+            } catch {
+                restore()
+                studio?.report(problem ?? error)
+            }
+        }
+    }
+
+    private func restore() {
+        panels.close()
+        control?.orderOut(nil)
+        control = nil
+        recorder = nil
+        file = nil
+        countdownTask = nil
+        phase = .idle
+        studio?.show()
+    }
+}
+
+struct RecordingControls: View {
+    @ObservedObject var session: CaptureSession
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "circle.fill").foregroundStyle(session.phase == .paused ? .orange : .red)
+            if session.phase == .countdown {
+                Text("Starting in \(session.countdown)").fontWeight(.medium)
+                Button("Cancel") { session.stop() }
+            } else if session.active {
+                Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
+                Button { session.pause() } label: {
+                    Image(systemName: session.phase == .paused ? "play.fill" : "pause.fill")
+                }.help("Pause or resume")
+                Button { session.stop() } label: { Image(systemName: "stop.fill") }.help("Stop and edit")
+                Menu {
+                    Button("Discard recording", role: .destructive) { session.stop(discard: true) }
+                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
+            } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
+        }.buttonStyle(.plain).padding(.horizontal, 16).frame(width: 252, height: 48)
+            .background(.ultraThickMaterial, in: Capsule()).environment(\.colorScheme, .dark)
+    }
+}
