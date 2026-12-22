@@ -38,3 +38,13 @@ Source movies, posters and project instructions are stored in `~/Library/Applica
 ## Checks
 
 Run `swift run Checks` with FFmpeg installed. The checks generate their own media and do not record the desktop.
+
+### Precise selections
+
+- During area selection, arrows move by one point. Hold Shift for ten points. Add Command to resize, or Command and Option to resize about the center.
+- In the editor, enter seconds in the In and Out fields or set them at the playhead with I and O. Split at the playhead with ⌘B. Select Clip selects the segment under the playhead. The Move menu also accepts the current playhead as a destination.
+- To import from Finder, use Open With or drag media to screen2gif. The menu bar provides recording actions and recent projects.
+
+### Additional checks
+
+`swift run Checks --software-only` skips the Apple H.264 writer check for environments without a hardware encoder. To exercise ScreenCaptureKit on a logged-in Mac, run `swift run Studio --check-recording` in a debug build. This test opens its own solid-color window, requests only that process's content, records it, checks pause handling and pixel colors, edits the clip, then removes its temporary files.

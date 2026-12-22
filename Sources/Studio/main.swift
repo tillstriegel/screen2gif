@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         tray.delegate = self
         status.menu = tray
+        if let button = status.button { _ = MenuDrop(button: button, studio: studio) }
         phaseObserver = session.$phase.sink { [weak self] phase in
             let symbol = phase == .idle ? "rectangle.dashed.badge.record" : "record.circle.fill"
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "screen2gif")

@@ -25,6 +25,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var latest: CVPixelBuffer?
     private var timer: DispatchSourceTimer?
     private var paused = false
+    private var startedWaiting = 0.0
     private var start: Double?
     private var offset = 0.0
     private var stopped = false
@@ -74,6 +75,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func begin() async throws {
         try await stream?.startCapture()
         queue.sync {
+            self.startedWaiting = ProcessInfo.processInfo.systemUptime
             let clock = DispatchSource.makeTimerSource(queue: self.queue)
             clock.schedule(deadline: .now(), repeating: 1 / Double(self.fps))
             clock.setEventHandler { [weak self] in self?.tick() }
@@ -97,8 +99,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func tick() {
-        guard !paused, !stopped, let latest else { return }
+        guard !paused, !stopped else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        guard let latest else {
+            if now - startedWaiting > 8 {
+                timer?.cancel()
+                DispatchQueue.main.async { self.onError?(MediaError("No frames arrived. Check the selected window and screen recording permission.")) }
+            }
+            return
+        }
         if start == nil { start = now }
         let index = Int64(((offset + now - (start ?? now)) * Double(fps)).rounded())
         do {
