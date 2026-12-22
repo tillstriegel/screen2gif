@@ -99,3 +99,21 @@ func checkWriter() throws {
     print("Frame writer passed")
 }
 try checkWriter()
+
+func checkImport() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let images = ["10", "2", "1"].map { dir.appendingPathComponent("frame \($0).png") }
+    for (image, color) in zip(images, ["red", "blue", "green"]) {
+        try FFmpeg.run(["-f", "lavfi", "-i", "color=\(color):size=320x200", "-frames:v", "1", "-update", "1", image.path])
+    }
+    let movie = dir.appendingPathComponent("import.mov")
+    try ImportMedia.convert(images, to: movie, imageFPS: 5)
+    let gif = dir.appendingPathComponent("reimport.gif")
+    try FFmpeg.run(["-i", movie.path, "-vf", "fps=10", gif.path])
+    equal(CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!), 6)
+    try ImportMedia.convert([gif], to: dir.appendingPathComponent("again.mov"), imageFPS: 5)
+    print("Image sequence and GIF import passed")
+}
+try checkImport()

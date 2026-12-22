@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 import Media
 
-struct CaptureOptions {
+struct CaptureOptions: Codable, Equatable {
     var fps = 30
     var cursor = true
     var clicks = true
