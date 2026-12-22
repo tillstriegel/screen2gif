@@ -47,4 +47,4 @@ Run `swift run Checks` with FFmpeg installed. The checks generate their own medi
 
 ### Additional checks
 
-`swift run Checks --software-only` skips the Apple H.264 writer check for environments without a hardware encoder. To exercise ScreenCaptureKit on a logged-in Mac, run `swift run Studio --check-recording` in a debug build. This test opens its own solid-color window, requests only that process's content, records it, checks pause handling and pixel colors, edits the clip, then removes its temporary files.
+`swift run Checks --software-only` skips the Apple H.264 writer check for environments without a hardware encoder. To exercise ScreenCaptureKit on a logged-in Mac, run `swift run Studio --check-recording` in a debug build. This test opens its own solid-color window, requests only that process's content, records it, checks pause handling and pixel colors, then removes its temporary movie.

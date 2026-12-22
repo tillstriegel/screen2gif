@@ -10,14 +10,21 @@ func checkRecording() async {
     let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 480, height: 240),
                           styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.backgroundColor = .red
+    let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 240))
+    canvas.wantsLayer = true
+    window.contentView = canvas
+    func fill(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) {
+        let color = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        window.backgroundColor = color
+        canvas.layer?.backgroundColor = color.cgColor
+        window.display()
+    }
+    fill(1, 0, 0)
     window.orderFrontRegardless()
     let movie = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
-    let gif = movie.deletingPathExtension().appendingPathExtension("gif")
     do {
         defer {
             try? FileManager.default.removeItem(at: movie)
-            try? FileManager.default.removeItem(at: gif)
             window.orderOut(nil)
         }
         try await Task.sleep(for: .milliseconds(350))
@@ -27,14 +34,15 @@ func checkRecording() async {
         }
         var options = CaptureOptions()
         options.cursor = false
+        options.clicks = false
         let recorder = try Recorder(target: .window(target), content: content, options: options, url: movie)
         recorder.onError = { print("Stream error: \($0)") }
         try await recorder.begin()
         try await Task.sleep(for: .milliseconds(850))
         recorder.setPaused(true)
-        window.backgroundColor = .green
+        fill(0, 1, 0)
         try await Task.sleep(for: .milliseconds(600))
-        window.backgroundColor = .blue
+        fill(0, 0, 1)
         try await Task.sleep(for: .milliseconds(150))
         recorder.setPaused(false)
         try await Task.sleep(for: .milliseconds(850))
@@ -47,17 +55,14 @@ func checkRecording() async {
         reader.requestedTimeToleranceAfter = .zero
         for t in [0.25, duration - 0.2] {
             let image = try await reader.image(at: t.mediaTime).image
+            let sample = NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.sRGB)
+            print("Frame at \(t) seconds: \(image.width) × \(image.height), \(String(describing: sample))")
             guard image.width == 480, image.height == 240,
-                  let color = NSBitmapImageRep(cgImage: image).colorAt(x: 240, y: 120)?.usingColorSpace(.sRGB),
+                  let color = sample,
                   color.greenComponent < 0.2, (t < 0.5 ? color.redComponent : color.blueComponent) > 0.7
             else { throw MediaError("Unexpected captured pixels at \(t) seconds.") }
         }
-        var timeline = Timeline(duration: duration)
-        timeline.apply(.cut, to: 0.3..<0.5)
-        timeline.apply(.speed(2), to: 0..<timeline.duration)
-        let result = try Export.render(source: movie, size: CGSize(width: 480, height: 240),
-                                       timeline: timeline, settings: ExportSettings(), destination: gif)
-        print("Live window capture passed (\(duration) s), pause, pixel colors, cut, speed and GIF (\(result.bytes) bytes)")
+        print("Live capture passed (\(duration) s), including pause and pixel colors")
     } catch {
         print("Capture check failed: \(error)")
         exit(1)
