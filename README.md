@@ -29,7 +29,7 @@ The build creates an ad hoc signed application for this Mac. Keep it at a stable
 - **Cut** removes the range. **Trim** keeps it. Speed changes apply to the selection. Select the whole timeline to speed up the full clip. Duplicate or move the selection to either end. Use ⌘Z and ⇧⌘Z for edit history in the current session. Edit → Reset Edits restores the source.
 - Choose **Crop**, drag on the preview, then apply. **Reset** removes the crop.
 - Choose a preset or adjust width, frame rate, palette and dithering. A size limit makes the encoder retry with smaller dimensions. A limit that cannot be met produces an error and leaves the destination unchanged. **Export GIF** (⌘E) shows the resulting size when complete. MP4 uses the same crop, edits, width and frame rate.
-- Reveal, copy, drag or share the last export. Right-click a library item to rename it or find its source. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
+- Use **Preview exported GIF** to inspect the compressed animation and file size. Reveal, copy, drag or share the last export. Right-click a library item to rename it or find its source. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
 
 ## Local data
 

@@ -4,6 +4,7 @@ import Media
 struct Inspector: View {
     @ObservedObject var studio: Studio
     let project: Project
+    @State private var previewing = false
     private var settings: ExportSettings { project.settings }
     private var source: CGSize { project.timeline.crop?.size ?? project.size }
     private var output: CGSize { settings.outputSize(for: source) }
@@ -39,7 +40,7 @@ struct Inspector: View {
                     }
                     Slider(value: Binding(get: { output.width }, set: { value in
                         studio.update { $0.settings.width = Int(value) }
-                    }), in: min(2, source.width - 1)...source.width, step: 1)
+                    }), in: min(2, source.width - 1)...source.width)
                     Divider()
                     section("Compression")
                     Picker("Frame rate", selection: binding(\.fps)) {
@@ -83,6 +84,12 @@ struct Inspector: View {
                     if let result = studio.exported {
                         Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
                             .font(.headline).foregroundStyle(.primary)
+                    }
+                    if url.pathExtension.lowercased() == "gif" {
+                        Button { previewing = true } label: {
+                            Label("Preview exported GIF", systemImage: "play.rectangle")
+                        }.buttonStyle(.borderless)
+                            .sheet(isPresented: $previewing) { GIFPreview(url: url) }
                     }
                     HStack {
                         Button { reveal(url) } label: { Label("Last export", systemImage: "folder") }
