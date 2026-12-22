@@ -75,3 +75,27 @@ func checkExport() throws {
     print("MP4 passed")
 }
 try checkExport()
+
+import AVFoundation
+func checkWriter() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let writer = try FrameWriter(url: file, width: 320, height: 200, fps: 20)
+    var buffer: CVPixelBuffer?
+    let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+    equal(CVPixelBufferCreate(nil, 320, 200, kCVPixelFormatType_32BGRA, attrs, &buffer), kCVReturnSuccess)
+    for index in 0..<40 {
+        try writer.append(buffer!, at: Int64(index))
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    let done = DispatchSemaphore(value: 0)
+    writer.finish { error in
+        precondition(error == nil, error?.localizedDescription ?? "")
+        done.signal()
+    }
+    precondition(done.wait(timeout: .now() + 10) == .success)
+    equal(writer.duration, 2)
+    try FFmpeg.run(["-v", "error", "-xerror", "-i", file.path, "-f", "null", "-"])
+    print("Frame writer passed")
+}
+try checkWriter()
