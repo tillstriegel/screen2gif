@@ -33,6 +33,14 @@ struct TimelineTests {
 
 TimelineTests().testCutAcrossSpeeds()
 TimelineTests().testNonDestructiveReorder()
+var split = Timeline(duration: 10)
+split.split(at: 4)
+equal(split.clipRange(at: 4), 4..<10)
+equal(split.clipRange(at: 3), 0..<4)
+split.apply(.move(to: 6), to: 2..<4)
+equal(split.clips.map(\.start), [0, 4, 2, 6])
+split.apply(.move(to: 2), to: 4..<6)
+equal(split, Timeline(duration: 10))
 print("Timeline checks passed")
 
 import ImageIO

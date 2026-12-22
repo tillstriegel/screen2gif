@@ -68,6 +68,10 @@ struct Editor: View {
                 HStack {
                     endpoint(start: true)
                     Spacer()
+                    if project.timeline.clips.count > 1 {
+                        Button("Select clip") { playback.selection = project.timeline.clipRange(at: playback.position) }
+                            .buttonStyle(.link).help("Select the clip under the playhead")
+                    }
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
                         .buttonStyle(.link).disabled(full)
                     Text(timecode(playback.selection.upperBound - playback.selection.lowerBound) + " selected")
@@ -96,6 +100,9 @@ struct Editor: View {
 
     var editBar: some View {
         HStack(spacing: 10) {
+            Button { studio.split() } label: { Image(systemName: "rectangle.split.2x1") }
+                .help("Split at playhead (⌘B)")
+                .disabled(playback.position <= 0 || playback.position >= project.timeline.duration)
             Button { studio.edit(.cut) } label: { Label("Cut", systemImage: "scissors") }
                 .disabled(full).help("Remove the selection (Delete)")
             Button { studio.edit(.trim) } label: { Label("Trim", systemImage: "timeline.selection") }
@@ -105,6 +112,8 @@ struct Editor: View {
             Menu {
                 Button("Move to start") { studio.edit(.moveToStart) }
                 Button("Move to end") { studio.edit(.moveToEnd) }
+                Button("Move to playhead") { studio.edit(.move(to: playback.position)) }
+                    .disabled(playback.selection.contains(playback.position))
             } label: { Label("Move", systemImage: "arrow.left.arrow.right") }
                 .fixedSize().disabled(full)
             Spacer()

@@ -12,6 +12,8 @@ enum CaptureMode: String, CaseIterable {
     }
 }
 
+private let nudgeSelection = Notification.Name("screen2gif.nudgeSelection")
+
 final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -48,6 +50,10 @@ final class SelectionPanels {
         guard !panels.isEmpty else { choose(nil, options); return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { choose(nil, options); return nil }
+            if (123...126).contains(event.keyCode), !(event.window?.firstResponder is NSTextView) {
+                NotificationCenter.default.post(name: nudgeSelection, object: event)
+                return nil
+            }
             return event
         }
     }
@@ -145,6 +151,13 @@ struct SelectionView: View {
                           ? 96 : bounds.height - 86)
                 .opacity(initial == nil ? 1 : 0.15)
         }
+        .onReceive(NotificationCenter.default.publisher(for: nudgeSelection)) { note in
+            guard let event = note.object as? NSEvent, mode == .area, !rect.isEmpty,
+                  let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }),
+                  screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == display.displayID
+            else { return }
+            nudge(event)
+        }
         .onAppear {
             if let saved = UserDefaults.standard.string(forKey: key) {
                 let previous = NSRectFromString(saved)
@@ -185,6 +198,28 @@ struct SelectionView: View {
             rect = CGRect(x: min(rect.minX, bounds.width - size.width), y: min(rect.minY, bounds.height - size.height),
                           width: size.width, height: size.height)
         }), formatter: NumberFormatter()).frame(width: 54).monospacedDigit()
+    }
+
+    private func nudge(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        let step: CGFloat = flags.contains(.shift) ? 10 : 1
+        let dx = event.keyCode == 123 ? -step : (event.keyCode == 124 ? step : 0)
+        let dy = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
+        var next = rect
+        if flags.contains(.command) {
+            next.size.width += dx
+            next.size.height += dy
+            if locked {
+                let ratio = rect.width / rect.height
+                if dx == 0 { next.size.width = (next.height * ratio).rounded() }
+                else { next.size.height = (next.width / ratio).rounded() }
+            }
+            if flags.contains(.option) {
+                next.origin.x = (rect.midX - next.size.width / 2).rounded()
+                next.origin.y = (rect.midY - next.size.height / 2).rounded()
+            }
+        } else { next = rect.offsetBy(dx: dx, dy: dy) }
+        if next.size.width >= 16 && next.size.height >= 16 && bounds.contains(next) { rect = next }
     }
 
     private func dragArea(_ drag: DragSurface.Drag) {

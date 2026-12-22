@@ -79,6 +79,14 @@ final class Studio: ObservableObject {
         } catch { report(error) }
     }
 
+    func split() {
+        guard var timeline = current?.timeline else { return }
+        let point = playback.position
+        timeline.split(at: point)
+        replace(timeline, at: point)
+        playback.selection = timeline.clipRange(at: point)
+    }
+
     func edit(_ action: Timeline.Edit) {
         guard var timeline = current?.timeline else { return }
         timeline.apply(action, to: playback.selection)

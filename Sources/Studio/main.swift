@@ -136,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
+        edit.addItem(item("Split at Playhead", #selector(split), "b"))
         edit.addItem(item("Trim to Selection", #selector(trim), "t"))
         edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
         edit.addItem(item("Reset Edits", #selector(resetEdits)))
@@ -187,6 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
     @objc func duplicate() { if studio.available { studio.edit(.duplicate) } }
+    @objc func split() { if studio.available { studio.split() } }
     @objc func trim() { if studio.available { studio.edit(.trim) } }
     @objc func resetEdits() {
         if studio.available, let project = studio.current { studio.replace(Timeline(duration: project.seconds)) }

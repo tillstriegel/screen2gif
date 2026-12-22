@@ -39,8 +39,23 @@ public struct Timeline: Codable, Equatable, Sendable {
         return result
     }
 
+    public mutating func split(at time: Double) {
+        guard time > 0.00001, time < duration - 0.00001 else { return }
+        clips = slice(0..<time) + slice(time..<duration)
+    }
+
+    public func clipRange(at time: Double) -> Range<Double> {
+        var cursor = 0.0
+        for (index, clip) in clips.enumerated() {
+            let end = cursor + clip.duration
+            if time < end || index == clips.count - 1 { return cursor..<end }
+            cursor = end
+        }
+        return 0..<duration
+    }
+
     public enum Edit {
-        case trim, cut, duplicate, moveToStart, moveToEnd, speed(Double)
+        case trim, cut, duplicate, moveToStart, moveToEnd, move(to: Double), speed(Double)
     }
 
     public mutating func apply(_ edit: Edit, to selection: Range<Double>) {
@@ -56,6 +71,13 @@ public struct Timeline: Codable, Equatable, Sendable {
         case .duplicate: updated = before + part + part + after
         case .moveToStart: updated = part + before + after
         case .moveToEnd: updated = before + after + part
+        case .move(let destination):
+            guard destination >= 0, destination <= duration else { return }
+            if destination < selection.lowerBound {
+                updated = slice(0..<destination) + part + slice(destination..<selection.lowerBound) + after
+            } else if destination > selection.upperBound {
+                updated = before + slice(selection.upperBound..<destination) + part + slice(destination..<duration)
+            } else { return }
         case .speed(let rate):
             guard (0.1...16).contains(rate) else { return }
             updated = before + part.map { Clip(start: $0.start, length: $0.length, rate: rate) } + after
