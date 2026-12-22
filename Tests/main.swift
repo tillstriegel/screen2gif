@@ -34,3 +34,44 @@ struct TimelineTests {
 TimelineTests().testCutAcrossSpeeds()
 TimelineTests().testNonDestructiveReorder()
 print("Timeline checks passed")
+
+import ImageIO
+
+func checkExport() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let movie = dir.appendingPathComponent("test source.mov")
+    try FFmpeg.run(["-f", "lavfi", "-i", "testsrc2=size=320x200:rate=30:duration=4",
+                    "-c:v", "libx264", movie.path])
+    var timeline = Timeline(duration: 4)
+    timeline.apply(.cut, to: 1..<2)
+    timeline.apply(.speed(2), to: 1..<3)
+    timeline.crop = CGRect(x: 20, y: 30, width: 240, height: 150)
+    var settings = ExportSettings()
+    settings.fps = 10
+    settings.width = 160
+    settings.endPause = 0.5
+    let gif = dir.appendingPathComponent("result.gif")
+    let size = CGSize(width: 320, height: 200)
+    let result = try Export.render(source: movie, size: size, timeline: timeline,
+                                   settings: settings, destination: gif)
+    let image = CGImageSourceCreateWithURL(gif as CFURL, nil)!
+    equal(CGImageSourceGetCount(image), 20)
+    let first = CGImageSourceCreateImageAtIndex(image, 0, nil)!
+    equal(first.width, 160)
+    equal(first.height, 100)
+    let props = CGImageSourceCopyPropertiesAtIndex(image, 19, nil)! as NSDictionary
+    let info = props[kCGImagePropertyGIFDictionary] as! NSDictionary
+    equal(info[kCGImagePropertyGIFDelayTime] as! Double, 0.6)
+    settings.targetMB = Double(result.bytes) / 1_500_000
+    let small = try Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                  destination: dir.appendingPathComponent("small.gif"))
+    precondition(Double(small.bytes) <= settings.targetMB * 1_000_000)
+    print("GIF passed: \(result.bytes) bytes, optimized to \(small.bytes)")
+    let mp4 = try Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                destination: dir.appendingPathComponent("test.mp4"))
+    precondition(mp4.bytes > 100)
+    print("MP4 passed")
+}
+try checkExport()
