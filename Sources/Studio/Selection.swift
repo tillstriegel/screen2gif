@@ -85,20 +85,16 @@ struct SelectionView: View {
 
     var body: some View {
         ZStack {
-            Color.clear.contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    if case .active(let p) = phase, mode == .window {
-                        hovered = window(at: p)
-                    }
-                }
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    if mode == .area { dragArea(drag) }
-                }.onEnded { drag in
-                    initial = nil
-                    if mode == .window, let target = window(at: drag.location) {
-                        choose(.window(target), options)
-                    } else if mode == .display { record() }
-                })
+            DragSurface(changed: { drag in
+                if mode == .area { dragArea(drag) }
+            }, ended: { drag in
+                initial = nil
+                if mode == .window, let target = window(at: drag.location) {
+                    choose(.window(target), options)
+                } else if mode == .display { record() }
+            }, moved: { point in
+                if mode == .window { hovered = window(at: point) }
+            })
             Canvas { context, size in
                 var mask = Path(CGRect(origin: .zero, size: size))
                 if !region.isEmpty { mask.addRect(region) }
@@ -191,7 +187,7 @@ struct SelectionView: View {
         }), formatter: NumberFormatter()).frame(width: 54).monospacedDigit()
     }
 
-    private func dragArea(_ drag: DragGesture.Value) {
+    private func dragArea(_ drag: DragSurface.Drag) {
         let p = drag.startLocation
         if initial == nil { initial = rect }
         guard let old = initial else { return }

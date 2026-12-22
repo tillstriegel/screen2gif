@@ -150,12 +150,15 @@ struct CropOverlay: View {
                     grid.addLine(to: CGPoint(x: area.maxX, y: y))
                     context.stroke(grid, with: .color(.white.opacity(0.5)), lineWidth: 0.5)
                 }
-            }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 1).onChanged { drag in
+            }.overlay {
+                DragSurface(changed: { drag in
+                guard abs(drag.translation.width) >= 1, abs(drag.translation.height) >= 1 else { return }
                 let start = drag.startLocation
                 let box = CGRect(origin: start, size: drag.translation).standardized
                 let pixels = box.applying(CGAffineTransform(scaleX: 1/scale, y: 1/scale)).integral
                 rect = pixels.intersection(CGRect(origin: .zero, size: size))
-            })
+                })
+            }
         }
     }
 }
@@ -163,7 +166,8 @@ struct CropOverlay: View {
 struct Filmstrip: View {
     @ObservedObject var playback: Playback
     let timeline: Timeline
-    @State private var anchor: Double?
+    enum DragMode { case start, end, range }
+    @State private var mode: DragMode?
     private var seconds: Double { timeline.duration }
 
     var body: some View {
@@ -193,34 +197,35 @@ struct Filmstrip: View {
                 Rectangle().fill(.white).frame(width: 2, height: 68)
                     .overlay(alignment: .top) { Circle().fill(.white).frame(width: 9).offset(y: -2) }
                     .shadow(radius: 2).offset(x: playback.position / seconds * width - 1)
-                Rectangle().fill(Color.clear).frame(width: width, height: 60)
-                    .contentShape(Rectangle()).highPriorityGesture(scrub(width))
-                handle(isLeft: true, width: width).offset(x: left - 7)
-                handle(isLeft: false, width: width).offset(x: right - 7)
-            }.frame(width: width, height: 60).coordinateSpace(name: "strip")
+                handle.offset(x: left - 7)
+                handle.offset(x: right - 7)
+            }.frame(width: width, height: 60)
+                .overlay {
+                    DragSurface(cursor: .pointingHand, changed: { drag in
+                        let x = drag.startLocation.x
+                        if mode == nil {
+                            let a = abs(x - left), b = abs(x - right)
+                            mode = min(a, b) <= 10 ? (a < b ? .start : .end) : .range
+                        }
+                        let time = min(seconds, max(0, drag.location.x / width * seconds))
+                        if mode == .range {
+                            playback.pause()
+                            playback.seek(time)
+                            let anchor = min(seconds, max(0, x / width * seconds))
+                            if abs(drag.translation.width) > 3, abs(time - anchor) > 0.00001 {
+                                playback.selection = min(time, anchor)..<max(time, anchor)
+                            }
+                        } else {
+                            playback.mark(time, start: mode == .start)
+                        }
+                    }, ended: { _ in mode = nil })
+                }
         }.frame(height: 60).padding(.horizontal, 6)
             .help("Click to seek. Drag across frames or move the green handles to select a range.")
     }
 
-    private func scrub(_ width: Double) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { drag in
-            playback.pause()
-            let time = min(seconds, max(0, drag.location.x / width * seconds))
-            playback.seek(time)
-            if anchor == nil { anchor = min(seconds, max(0, drag.startLocation.x / width * seconds)) }
-            if let anchor, abs(drag.translation.width) > 3, abs(time - anchor) > 0.00001 {
-                playback.selection = min(time, anchor)..<max(time, anchor)
-            }
-        }.onEnded { _ in anchor = nil }
-    }
-
-    private func handle(isLeft: Bool, width: CGFloat) -> some View {
+    private var handle: some View {
         RoundedRectangle(cornerRadius: 5).fill(Color.selectionMint).frame(width: 14, height: 60)
             .overlay { Capsule().fill(Color.stage).frame(width: 2, height: 18) }
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { drag in
-                playback.pause()
-                let time = min(seconds, max(0, drag.location.x / width * seconds))
-                playback.mark(time, start: isLeft)
-            })
     }
 }
