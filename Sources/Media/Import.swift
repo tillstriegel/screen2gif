@@ -1,11 +1,11 @@
 import Foundation
-import UniformTypeIdentifiers
+import ImageIO
 
 public enum ImportMedia {
     public static func convert(_ files: [URL], to destination: URL, imageFPS: Int) throws {
         guard let first = files.first else { throw MediaError("Select a movie or images.") }
         let isImage = { (url: URL) in
-            UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+            CGImageSourceCreateWithURL(url as CFURL, nil) != nil
         }
         let sequence = files.count > 1 || (isImage(first) && first.pathExtension.lowercased() != "gif")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

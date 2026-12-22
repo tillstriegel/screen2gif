@@ -68,13 +68,17 @@ public enum Export {
                 let count = max(1, Int((elapsed * Double(fps)).rounded()) - emitted)
                 emitted += count
                 let name = "\(index).mkv"
-                // Pad the last source frame for slow playback and cuts between frames.
+                // Decode a short lead-in to keep the frame visible at a sub-frame cut.
+                let seek = max(0, clip.start - 0.5)
+                let lead = clip.start - seek
                 let filters = [
+                    "trim=end=\(lead + clip.length)",
                     "crop=\(Int(crop.width)):\(Int(crop.height)):\(Int(crop.minX)):\(Int(crop.minY)):exact=1",
-                    scale, "setsar=1", "setpts=(PTS-STARTPTS)/\(clip.rate)",
-                    "tpad=stop_mode=clone:stop_duration=20", "fps=\(fps):start_time=0"
+                    scale, "setsar=1", "tpad=stop_mode=clone:stop_duration=2",
+                    "settb=AVTB", "setpts=(PTS-\(lead)/TB)/\(clip.rate)",
+                    "fps=\(fps):start_time=0:round=near"
                 ]
-                try FFmpeg.run(["-ss", String(clip.start), "-i", source.path, "-an",
+                try FFmpeg.run(["-ss", String(seek), "-i", source.path, "-an",
                                 "-vf", filters.joined(separator: ","), "-frames:v", String(count),
                                 "-c:v", "ffv1", "-pix_fmt", "bgr0", folder.appendingPathComponent(name).path])
                 entries += "file '\(name)'\n"

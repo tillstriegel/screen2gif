@@ -91,6 +91,21 @@ final class Playback: ObservableObject {
         player.seek(to: safeTime.mediaTime, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    func mark(_ seconds: Double, start: Bool) {
+        guard seconds.isFinite, duration > 0 else { return }
+        pause()
+        let gap = min(1.0 / 60, duration)
+        if start {
+            let t = max(0, min(seconds, selection.upperBound - gap))
+            selection = t..<selection.upperBound
+            seek(t)
+        } else {
+            let t = min(duration, max(seconds, selection.lowerBound + gap))
+            selection = selection.lowerBound..<t
+            seek(t)
+        }
+    }
+
     func pause() { player.pause(); playing = false }
 
     func toggle() {

@@ -34,7 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         window.title = "screen2gif"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = NSHostingView(rootView: Workspace(studio: studio, session: session))
+        let workspace = NSHostingView(rootView: Workspace(studio: studio, session: session))
+        workspace.sizingOptions = [.minSize]
+        window.contentView = workspace
         window.contentMinSize = NSSize(width: 960, height: 620)
         window.setContentSize(NSSize(width: 1160, height: 750))
         window.center()
@@ -59,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let playback = self.studio.playback
             switch event.keyCode {
             case 49: playback.toggle()
+            case 34: playback.mark(playback.position, start: true)
+            case 31: playback.mark(playback.position, start: false)
             case 123, 124:
                 playback.pause()
                 playback.seek(playback.position + (event.keyCode == 123 ? -1.0 : 1.0) / 30)

@@ -66,15 +66,29 @@ struct Editor: View {
                 }
                 Filmstrip(playback: playback, timeline: project.timeline)
                 HStack {
-                    Text(timecode(playback.selection.lowerBound))
+                    endpoint(start: true)
                     Spacer()
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
                         .buttonStyle(.link).disabled(full)
                     Text(timecode(playback.selection.upperBound - playback.selection.lowerBound) + " selected")
                     Spacer()
-                    Text(timecode(playback.selection.upperBound))
+                    endpoint(start: false)
                 }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
             }.padding(18)
+        }
+    }
+
+    private func endpoint(start: Bool) -> some View {
+        HStack(spacing: 5) {
+            Button(start ? "In" : "Out") { playback.mark(playback.position, start: start) }
+                .help(start ? "Set start at playhead (I)" : "Set end at playhead (O)")
+            TextField("Seconds", value: Binding(get: {
+                start ? playback.selection.lowerBound : playback.selection.upperBound
+            }, set: { playback.mark($0, start: start) }),
+                      format: .number.precision(.fractionLength(2)).grouping(.never))
+                .frame(width: 56).multilineTextAlignment(.trailing)
+                .help(start ? "Start in seconds" : "End in seconds")
+            Text("s")
         }
     }
 
@@ -179,10 +193,11 @@ struct Filmstrip: View {
                 Rectangle().fill(.white).frame(width: 2, height: 68)
                     .overlay(alignment: .top) { Circle().fill(.white).frame(width: 9).offset(y: -2) }
                     .shadow(radius: 2).offset(x: playback.position / seconds * width - 1)
-                Color.clear.contentShape(Rectangle()).gesture(scrub(width))
+                Rectangle().fill(Color.clear).frame(width: width, height: 60)
+                    .contentShape(Rectangle()).highPriorityGesture(scrub(width))
                 handle(isLeft: true, width: width).offset(x: left - 7)
                 handle(isLeft: false, width: width).offset(x: right - 7)
-            }.frame(height: 60).coordinateSpace(name: "strip")
+            }.frame(width: width, height: 60).coordinateSpace(name: "strip")
         }.frame(height: 60).padding(.horizontal, 6)
             .help("Click to seek. Drag across frames or move the green handles to select a range.")
     }
@@ -193,7 +208,7 @@ struct Filmstrip: View {
             let time = min(seconds, max(0, drag.location.x / width * seconds))
             playback.seek(time)
             if anchor == nil { anchor = min(seconds, max(0, drag.startLocation.x / width * seconds)) }
-            if let anchor, abs(drag.translation.width) > 3 {
+            if let anchor, abs(drag.translation.width) > 3, abs(time - anchor) > 0.00001 {
                 playback.selection = min(time, anchor)..<max(time, anchor)
             }
         }.onEnded { _ in anchor = nil }
@@ -205,17 +220,7 @@ struct Filmstrip: View {
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("strip")).onChanged { drag in
                 playback.pause()
                 let time = min(seconds, max(0, drag.location.x / width * seconds))
-                let old = playback.selection
-                let gap = min(seconds, 1 / 30.0, old.upperBound - old.lowerBound)
-                if isLeft {
-                    let t = min(time, old.upperBound - gap)
-                    playback.selection = max(0, t)..<old.upperBound
-                    playback.seek(t)
-                } else {
-                    let t = max(time, old.lowerBound + gap)
-                    playback.selection = old.lowerBound..<min(seconds, t)
-                    playback.seek(t)
-                }
+                playback.mark(time, start: isLeft)
             })
     }
 }

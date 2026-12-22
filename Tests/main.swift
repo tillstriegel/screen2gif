@@ -98,7 +98,7 @@ func checkWriter() throws {
     try FFmpeg.run(["-v", "error", "-xerror", "-i", file.path, "-f", "null", "-"])
     print("Frame writer passed")
 }
-try checkWriter()
+if !CommandLine.arguments.contains("--software-only") { try checkWriter() }
 
 func checkImport() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -149,5 +149,11 @@ func checkCuts() throws {
         precondition(bytes[frame * 3 + 1] < 15)
     }
     print("Frame colors confirm cut, speed and reorder")
+    var tail = Timeline(duration: 3)
+    tail.apply(.trim, to: 2.995..<3)
+    _ = try Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: tail,
+                          settings: settings, destination: gif)
+    equal(CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!), 1)
+    print("Sub-frame tail trim passed")
 }
 try checkCuts()
