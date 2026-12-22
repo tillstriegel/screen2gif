@@ -32,18 +32,36 @@ final class CaptureSession: ObservableObject {
         studio.playback.pause()
         phase = .selecting
         studio.window?.orderOut(nil)
+        if mode == .window { loadContent() }
+        else { showSelection(mode, content: nil) }
+    }
+
+    private func showSelection(_ mode: CaptureMode, content: SCShareableContent?) {
+        NSApp.activate(ignoringOtherApps: true)
+        panels.show(content, mode: mode, options: options, requestWindows: { [weak self] settings in
+            guard let self else { return }
+            self.panels.close()
+            self.options = settings
+            self.loadContent()
+        }) { [weak self] target, settings in
+            guard let self, self.phase == .selecting else { return }
+            self.panels.close()
+            guard let target else { self.restore(); return }
+            self.options = settings
+            if let content { self.start(target, content: content) }
+            else { self.loadContent(for: target) }
+        }
+    }
+
+    // Area selection uses only display geometry. Request screen access when recording
+    // starts, or when window snapping needs a list of other applications' windows.
+    private func loadContent(for target: CaptureTarget? = nil) {
         Task {
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard phase == .selecting else { return }
-                NSApp.activate(ignoringOtherApps: true)
-                panels.show(content, mode: mode, options: options) { [weak self] target, settings in
-                    guard let self, self.phase == .selecting else { return }
-                    self.panels.close()
-                    guard let target else { self.restore(); return }
-                    self.options = settings
-                    self.start(target, content: content)
-                }
+                if let target { start(target, content: content) }
+                else { showSelection(.window, content: content) }
             } catch {
                 restore()
                 if !CGPreflightScreenCaptureAccess() {
@@ -56,7 +74,7 @@ final class CaptureSession: ObservableObject {
                        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                         NSWorkspace.shared.open(url)
                     }
-                } else { studio.report(error) }
+                } else { studio?.report(error) }
             }
         }
     }

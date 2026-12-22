@@ -14,7 +14,7 @@ struct CaptureOptions: Codable, Equatable {
 }
 
 enum CaptureTarget {
-    case area(SCDisplay, CGRect)
+    case area(CGDirectDisplayID, CGRect)
     case window(SCWindow)
 }
 
@@ -38,7 +38,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let filter: SCContentFilter
         var size: CGSize
         switch target {
-        case let .area(display, rect):
+        case let .area(id, rect):
+            guard let display = content.displays.first(where: { $0.displayID == id }) else {
+                throw MediaError("The selected display is no longer available.")
+            }
             let excluded = content.applications.filter {
                 $0.processID == ProcessInfo.processInfo.processIdentifier ||
                 (options.hideDesktop && $0.bundleIdentifier == "com.apple.finder")

@@ -27,15 +27,16 @@ final class SelectionPanels {
     private var panels: [NSPanel] = []
     private var monitor: Any?
 
-    func show(_ content: SCShareableContent, mode: CaptureMode, options: CaptureOptions,
+    func show(_ content: SCShareableContent?, mode: CaptureMode, options: CaptureOptions,
+              requestWindows: @escaping (CaptureOptions) -> Void,
               choose: @escaping (CaptureTarget?, CaptureOptions) -> Void) {
-        let windows = content.windows.filter {
+        let windows = (content?.windows ?? []).filter {
             $0.windowLayer == 0 && $0.isOnScreen && $0.frame.width > 30 && $0.frame.height > 30 &&
             $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier
         }
         for screen in NSScreen.screens {
-            let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
-            guard let display = content.displays.first(where: { $0.displayID == id }) else { continue }
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            else { continue }
             let panel = SelectionPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
             panel.isOpaque = false
@@ -49,10 +50,11 @@ final class SelectionPanels {
             panel.acceptsMouseMovedEvents = true
             panel.isReleasedWhenClosed = false
             let surface = SelectionSurface(frame: CGRect(origin: .zero, size: screen.frame.size),
-                                           displayOrigin: display.frame.origin, windows: windows,
-                                           mode: mode, options: options, key: "selection-\(display.displayID)")
-            surface.chooseArea = { area, settings in choose(.area(display, area), settings) }
+                                           displayOrigin: CGDisplayBounds(id).origin, windows: windows,
+                                           mode: mode, options: options, key: "selection-\(id)")
+            surface.chooseArea = { area, settings in choose(.area(id, area), settings) }
             surface.choose = choose
+            if content == nil { surface.requestWindows = requestWindows }
             panel.contentView = surface
             panel.setFrame(screen.frame, display: true)
             panel.orderFrontRegardless()
@@ -93,6 +95,7 @@ final class SelectionSurface: NSView {
     private var locked = false
     private(set) var rect = CGRect.zero
     private var toolbar: NSHostingView<SelectionToolbar>!
+    var requestWindows: ((CaptureOptions) -> Void)?
     var chooseArea: ((CGRect, CaptureOptions) -> Void)?
     var choose: ((CaptureTarget?, CaptureOptions) -> Void)?
 
@@ -230,7 +233,16 @@ final class SelectionSurface: NSView {
     }
 
     private var controls: SelectionToolbar {
-        SelectionToolbar(mode: binding(\.mode), options: binding(\.options), rect: binding(\.rect),
+        let modeBinding = Binding<CaptureMode>(get: { [weak self] in self?.mode ?? .area }, set: { [weak self] mode in
+            guard let self else { return }
+            if mode == .window, let requestWindows {
+                requestWindows(options)
+            } else {
+                self.mode = mode
+                refresh()
+            }
+        })
+        return SelectionToolbar(mode: modeBinding, options: binding(\.options), rect: binding(\.rect),
                          locked: binding(\.locked), bounds: bounds, region: region,
                          windowName: hovered?.owningApplication?.applicationName,
                          record: { [weak self] in self?.record() },

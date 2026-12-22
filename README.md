@@ -16,7 +16,7 @@ The build creates an ad hoc signed application for this Mac. Keep it at a stable
 
 ## Record
 
-1. Click **Area** (⌘1), **Window** (⌘2) or **Display** (⌘3). On first use, allow screen recording in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen the app if prompted.
+1. Click **Area** (⌘1), **Window** (⌘2) or **Display** (⌘3). Area and Display let you select before requesting access. When prompted, allow screen recording in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen the app if prompted.
 2. Drag a rectangle on one display. Move it, resize from a corner or type its dimensions in points. Hold Shift for a square. Click **Record** or press Return. In window or display mode, click the target. Option-click a window to use its bounds as an adjustable area. Escape cancels selection.
 3. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The ellipsis menu can discard the current take and restart on the same target. The app excludes its own controls from display capture.
 4. Change the pointer and click buttons before you start. Click circles are part of the captured video. The gear opens recording quality, countdown, timed stop, shadow and Finder options.
