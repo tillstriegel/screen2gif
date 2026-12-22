@@ -197,6 +197,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 }
 
 MainActor.assumeIsolated {
+    #if DEBUG
+    if CommandLine.arguments.contains("--check-selection") { checkSelection() }
+    #endif
     let application = NSApplication.shared
     let delegate = AppDelegate()
     application.setActivationPolicy(.regular)

@@ -1,0 +1,58 @@
+#if DEBUG
+import AppKit
+
+/// Exercise the real view off-screen. This needs neither a screen stream nor input monitoring.
+@MainActor
+func checkSelection() {
+    let frame = CGRect(x: 0, y: 0, width: 1100, height: 760)
+    let container = SelectionPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    let surface = SelectionSurface(frame: frame, displayOrigin: CGPoint(x: -1100, y: 200),
+                                   windows: [], mode: .area, options: CaptureOptions(), key: nil)
+    container.contentView = surface
+    surface.layoutSubtreeIfNeeded()
+    let toolbar = surface.subviews[0]
+    func verify(_ result: Bool, _ message: String) {
+        if !result { print("Selection failed: " + message); exit(1) }
+    }
+    func hit(_ p: CGPoint) -> NSView? {
+        surface.hitTest(surface.convert(p, to: surface.superview))
+    }
+
+    let start = CGPoint(x: 130, y: 110)
+    let end = CGPoint(x: 670, y: 430)
+    verify(toolbar.frame.width > 200 && toolbar.frame.height > 40, "initial toolbar size")
+    verify(hit(start) === surface, "mouse down missed the canvas")
+    surface.begin(at: start)
+    surface.drag(to: end, flags: [])
+    verify(toolbar.isHidden, "toolbar obstructs drag")
+    verify(surface.rect == CGRect(x: 130, y: 110, width: 540, height: 320), "incorrect live rectangle")
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1100, pixelsHigh: 760,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+    surface.draw(frame)
+    NSGraphicsContext.restoreGraphicsState()
+    let inside = bitmap.colorAt(x: 300, y: 400)!.alphaComponent
+    let outside = bitmap.colorAt(x: 20, y: 400)!.alphaComponent
+    verify(inside > 0 && inside < 0.1 && outside > 0.4, "missing visible selection or transparent hole")
+    surface.end(at: end, flags: [])
+    verify(!toolbar.isHidden, "toolbar did not return")
+    verify(toolbar.frame.width > 350 && toolbar.frame.height > 40, "toolbar size")
+    let button = CGPoint(x: toolbar.frame.maxX - 85, y: toolbar.frame.maxY - 29)
+    verify(hit(button) !== surface && hit(button) != nil, "toolbar hit")
+    let middle = CGPoint(x: 320, y: 280)
+    verify(hit(middle) === surface, "selection interior")
+    surface.begin(at: middle)
+    surface.end(at: CGPoint(x: 420, y: 300), flags: [])
+    verify(surface.rect == CGRect(x: 230, y: 130, width: 540, height: 320), "move")
+    surface.begin(at: CGPoint(x: 770, y: 450))
+    surface.end(at: CGPoint(x: 880, y: 700), flags: [])
+    verify(surface.rect == CGRect(x: 230, y: 130, width: 650, height: 570), "resize across toolbar")
+    surface.begin(at: CGPoint(x: 1050, y: 500))
+    surface.end(at: CGPoint(x: 850, y: 200), flags: [.shift])
+    verify(surface.rect == CGRect(x: 850, y: 300, width: 200, height: 200), "reverse square")
+    print("Selection surface passed")
+    exit(0)
+}
+#endif

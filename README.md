@@ -48,3 +48,5 @@ Run `swift run Checks` with FFmpeg installed. The checks generate their own medi
 ### Additional checks
 
 `swift run Checks --software-only` skips the Apple H.264 writer check for environments without a hardware encoder. To exercise ScreenCaptureKit on a logged-in Mac, run `swift run Studio --check-recording` in a debug build. This test opens its own solid-color window, requests only that process's content, records it, checks pause handling and pixel colors, then removes its temporary movie.
+
+Run `swift run Studio --check-selection` to check the area picker in an off-screen panel. It verifies drag geometry, visible shading, mouse targets and toolbar layout without recording the desktop.
