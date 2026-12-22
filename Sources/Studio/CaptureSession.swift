@@ -27,7 +27,7 @@ final class CaptureSession: ObservableObject {
     }
 
     func select(_ mode: CaptureMode) {
-        guard let studio, studio.available else { return }
+        guard let studio, studio.available, studio.window?.attachedSheet == nil else { return }
         studio.playback.pause()
         phase = .selecting
         studio.window?.orderOut(nil)

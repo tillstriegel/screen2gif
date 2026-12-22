@@ -117,3 +117,37 @@ func checkImport() throws {
     print("Image sequence and GIF import passed")
 }
 try checkImport()
+
+func checkCuts() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let source = folder.appendingPathComponent("rgb.mov")
+    let gif = folder.appendingPathComponent("cut.gif")
+    var args: [String] = []
+    for color in ["red", "lime", "blue"] {
+        args += ["-f", "lavfi", "-i", "color=\(color):s=240x120:r=30:d=1"]
+    }
+    try FFmpeg.run(args + ["-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0", "-c:v", "libx264", source.path])
+    var timeline = Timeline(duration: 3)
+    timeline.apply(.cut, to: 1..<2)
+    timeline.apply(.speed(2), to: 1..<2)
+    timeline.apply(.moveToStart, to: 1..<1.5)
+    var settings = ExportSettings()
+    settings.fps = 10
+    settings.loop = -1
+    settings.dither = .none
+    _ = try Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: timeline,
+                          settings: settings, destination: gif)
+    let raw = folder.appendingPathComponent("frames.rgb")
+    try FFmpeg.run(["-i", gif.path, "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", raw.path])
+    let bytes = try Data(contentsOf: raw)
+    equal(bytes.count, 45)
+    for frame in 0..<15 {
+        let expected = frame < 5 ? 2 : 0
+        precondition(bytes[frame * 3 + expected] > 230)
+        precondition(bytes[frame * 3 + 1] < 15)
+    }
+    print("Frame colors confirm cut, speed and reorder")
+}
+try checkCuts()

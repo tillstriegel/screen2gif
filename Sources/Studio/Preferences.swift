@@ -25,6 +25,11 @@ struct Preferences: View {
                     Toggle("Include window shadows in window mode", isOn: $session.options.shadows)
                     Toggle("Hide Finder windows and desktop icons in area and display mode", isOn: $session.options.hideDesktop)
                 }
+                Section("Keyboard") {
+                    Toggle("Use global shortcuts", isOn: Binding(get: { studio.globalKeys }, set: studio.setGlobalKeys))
+                    Text("⌃⌥⌘1, 2 or 3 starts area, window or display capture. Press again to stop. ⌃⌥⌘P pauses or resumes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Media") {
                     Picker("Image sequence speed", selection: $studio.imageFPS) {
                         ForEach([1, 2, 5, 10, 15, 20, 25, 30], id: \.self) { Text("\($0) fps").tag($0) }
@@ -35,6 +40,6 @@ struct Preferences: View {
             }.formStyle(.grouped)
             HStack { Spacer(); Button("Done") { studio.settingsOpen = false }.keyboardShortcut(.defaultAction) }
                 .padding([.horizontal, .bottom], 16)
-        }.frame(width: 480, height: 550)
+        }.frame(width: 480, height: 610)
     }
 }

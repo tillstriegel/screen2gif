@@ -11,7 +11,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let tray = NSMenu()
     private var session: CaptureSession { studio.capture }
 
+    private var pendingFiles: [URL] = []
+
+    func application(_ sender: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if window == nil { pendingFiles = files }
+        else if studio.available { studio.importFiles(files) }
+        else { sender.reply(toOpenOrPrint: .failure); return }
+        sender.reply(toOpenOrPrint: .success)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if CommandLine.arguments.contains("--check-recording") {
+            Task { await checkRecording() }
+            return
+        }
+        #endif
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 750),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
@@ -20,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         window.delegate = self
         window.contentView = NSHostingView(rootView: Workspace(studio: studio, session: session))
         window.contentMinSize = NSSize(width: 960, height: 620)
+        window.setContentSize(NSSize(width: 1160, height: 750))
         window.center()
         window.setFrameAutosaveName("StudioWindow")
         studio.window = window
@@ -52,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return nil
         }
         studio.show()
+        if !pendingFiles.isEmpty { studio.importFiles(pendingFiles); pendingFiles = [] }
     }
 
     func windowWillClose(_ notification: Notification) { studio.playback.pause() }

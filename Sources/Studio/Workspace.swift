@@ -71,7 +71,6 @@ struct Workspace: View {
             Button("Move to Trash", role: .destructive) { studio.trash() }
             Button("Cancel", role: .cancel) {}
         } message: { Text("This moves the local source and edits to Trash. Exported files stay in place.") }
-        .tint(.studio)
         .frame(minWidth: 960, minHeight: 620)
     }
 }
@@ -89,7 +88,7 @@ struct Welcome: View {
             }
             HStack(spacing: 12) {
                 Button { studio.capture.select(.area) } label: { Label("Record area", systemImage: "record.circle") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(.studio)
                 Button { studio.browse() } label: { Label("Import media…", systemImage: "folder") }
             }.controlSize(.large)
             Spacer()

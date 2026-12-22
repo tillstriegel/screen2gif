@@ -82,7 +82,7 @@ struct Inspector: View {
                 if let url = project.lastExport, FileManager.default.fileExists(atPath: url.path) {
                     if let result = studio.exported {
                         Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
-                            .font(.headline).foregroundStyle(Color.studio)
+                            .font(.headline).foregroundStyle(.primary)
                     }
                     HStack {
                         Button { reveal(url) } label: { Label("Last export", systemImage: "folder") }
@@ -93,7 +93,7 @@ struct Inspector: View {
                 }
                 Button { studio.export() } label: {
                     Label("Export GIF…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
-                }.controlSize(.large).buttonStyle(.borderedProminent)
+                }.controlSize(.large).buttonStyle(.borderedProminent).tint(.studio)
                     .disabled(studio.cropping || settings.width < 2 || settings.width > Int(source.width))
                 Button("Export MP4…") { studio.export(video: true) }.buttonStyle(.borderless)
                     .disabled(studio.cropping).help("Uses the selected dimensions and frame rate")

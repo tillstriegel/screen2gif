@@ -20,6 +20,7 @@ The build creates an ad hoc signed application for this Mac. Keep it at a stable
 2. Drag a rectangle on one display. Move it, resize from a corner or type its dimensions in points. Hold Shift for a square. Click **Record** or press Return. In window or display mode, click the target. Escape cancels selection.
 3. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The app excludes its own controls from display capture.
 4. Change the pointer and click buttons before you start. Click circles are part of the captured video. The gear opens recording quality, countdown, timed stop, shadow and Finder options.
+5. Enable global shortcuts in Settings to use ⌃⌥⌘1, ⌃⌥⌘2 and ⌃⌥⌘3 from any app. Press the shortcut again to stop. ⌃⌥⌘P pauses and resumes.
 
 ## Edit and export
 

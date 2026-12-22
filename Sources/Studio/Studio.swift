@@ -19,16 +19,31 @@ final class Studio: ObservableObject {
     @Published var imageFPS = UserDefaults.standard.integer(forKey: "imageFPS") {
         didSet { UserDefaults.standard.set(imageFPS, forKey: "imageFPS") }
     }
+    private let shortcuts = Shortcuts()
+    @Published private(set) var globalKeys = false
+    func setGlobalKeys(_ enabled: Bool) {
+        do {
+            if enabled { try shortcuts.enable(for: capture) }
+            else { shortcuts.disable() }
+            globalKeys = enabled
+        } catch {
+            globalKeys = false
+            report(error)
+        }
+        UserDefaults.standard.set(globalKeys, forKey: "globalKeys")
+    }
+
     let playback = Playback()
     let capture = CaptureSession()
     weak var window: NSWindow?
     private var work: Task<Void, Never>?
     var current: Project? { projects.first { $0.id == selected } }
-    var available: Bool { busy == nil && capture.phase == .idle }
+    var available: Bool { busy == nil && capture.phase == .idle && !settingsOpen && !confirmTrash }
 
     init() {
         if imageFPS == 0 { imageFPS = 10 }
         capture.studio = self
+        if UserDefaults.standard.bool(forKey: "globalKeys") { setGlobalKeys(true) }
         do {
             projects = try Project.loadAll()
             select(projects.first)
