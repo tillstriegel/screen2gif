@@ -1,4 +1,5 @@
 import SwiftUI
+import Media
 import ScreenCaptureKit
 
 enum CaptureMode: String, CaseIterable {
@@ -229,27 +230,8 @@ struct SelectionView: View {
     }
 
     private func dragArea(_ drag: DragSurface.Drag) {
-        let p = drag.startLocation
         if initial == nil { initial = rect }
-        guard let old = initial else { return }
-        let corner = !old.isEmpty && abs(abs(old.midX - p.x) - old.width / 2) < 14 &&
-            abs(abs(old.midY - p.y) - old.height / 2) < 14
-        if !corner && old.contains(p) {
-            rect.origin.x = min(max(0, old.minX + drag.translation.width), bounds.width - old.width).rounded()
-            rect.origin.y = min(max(0, old.minY + drag.translation.height), bounds.height - old.height).rounded()
-            return
-        }
-        let origin = corner ? CGPoint(x: p.x < old.midX ? old.maxX : old.minX,
-                                      y: p.y < old.midY ? old.maxY : old.minY) : p
-        var dx = min(max(0, drag.location.x), bounds.width) - origin.x
-        var dy = min(max(0, drag.location.y), bounds.height) - origin.y
-        if locked || NSEvent.modifierFlags.contains(.shift) {
-            let ratio = locked && !old.isEmpty ? old.width / old.height : 1
-            let w = min(abs(dx), abs(dy) * ratio)
-            dx = dx < 0 ? -w : w
-            dy = dy < 0 ? -w / ratio : w / ratio
-        }
-        rect = CGRect(origin: origin, size: CGSize(width: dx, height: dy)).standardized.integral.intersection(bounds)
-        if rect.isNull { rect = .zero }
+        rect = Area.drag(previous: initial ?? rect, from: drag.startLocation, to: drag.location,
+                         in: bounds, locked: locked, square: NSEvent.modifierFlags.contains(.shift))
     }
 }

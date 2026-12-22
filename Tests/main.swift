@@ -171,3 +171,22 @@ if let flag = CommandLine.arguments.firstIndex(of: "--project") {
     let output = URL(fileURLWithPath: CommandLine.arguments[flag+2])
     try checkSavedProject(directory: dir, output: output)
 }
+
+func checkArea() {
+    let bounds = CGRect(x: 0, y: 0, width: 1200, height: 800)
+    let box = CGRect(x: 100, y: 150, width: 400, height: 200)
+    let selected = Area.drag(previous: .zero, from: CGPoint(x: 500, y: 350), to: CGPoint(x: 100, y: 150),
+                             in: bounds, locked: false, square: false)
+    equal(selected, box)
+    let moved = Area.drag(previous: box, from: CGPoint(x: 200, y: 200), to: CGPoint(x: 1500, y: 1200),
+                          in: bounds, locked: false, square: false)
+    equal(moved, CGRect(x: 800, y: 600, width: 400, height: 200))
+    let resized = Area.drag(previous: box, from: CGPoint(x: 500, y: 350), to: CGPoint(x: 800, y: 450),
+                            in: bounds, locked: true, square: false)
+    equal(resized, CGRect(x: 100, y: 150, width: 600, height: 300))
+    let square = Area.drag(previous: .zero, from: CGPoint(x: 100, y: 70), to: CGPoint(x: -50, y: 200),
+                           in: bounds, locked: false, square: true)
+    equal(square, CGRect(x: 0, y: 70, width: 100, height: 100))
+    print("Area selection, movement, aspect ratio and edge clamping passed")
+}
+checkArea()
