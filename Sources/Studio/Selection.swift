@@ -96,11 +96,17 @@ struct SelectionView: View {
             }, ended: { drag in
                 initial = nil
                 if mode == .window, let target = window(at: drag.location) {
-                    choose(.window(target), options)
+                    if NSEvent.modifierFlags.contains(.option) {
+                        rect = target.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+                            .integral.intersection(bounds)
+                        mode = .area
+                    } else {
+                        choose(.window(target), options)
+                    }
                 } else if mode == .display { record() }
             }, moved: { point in
                 if mode == .window { hovered = window(at: point) }
-            })
+            }).frame(maxWidth: .infinity, maxHeight: .infinity)
             Canvas { context, size in
                 var mask = Path(CGRect(origin: .zero, size: size))
                 if !region.isEmpty { mask.addRect(region) }
@@ -170,7 +176,7 @@ struct SelectionView: View {
         switch mode {
         case .area: return rect.isEmpty ? "Drag to select an area" : "Move the area or drag a corner to resize"
         case .display: return "Click to record this display"
-        case .window: return "Click a window to record · " + (hovered?.owningApplication?.applicationName ?? "Choose a window")
+        case .window: return "Click to record or Option-click for an area · " + (hovered?.owningApplication?.applicationName ?? "Choose a window")
         }
     }
 

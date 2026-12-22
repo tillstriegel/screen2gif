@@ -17,14 +17,14 @@ The build creates an ad hoc signed application for this Mac. Keep it at a stable
 ## Record
 
 1. Click **Area** (⌘1), **Window** (⌘2) or **Display** (⌘3). On first use, allow screen recording in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen the app if prompted.
-2. Drag a rectangle on one display. Move it, resize from a corner or type its dimensions in points. Hold Shift for a square. Click **Record** or press Return. In window or display mode, click the target. Escape cancels selection.
-3. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The app excludes its own controls from display capture.
+2. Drag a rectangle on one display. Move it, resize from a corner or type its dimensions in points. Hold Shift for a square. Click **Record** or press Return. In window or display mode, click the target. Option-click a window to use its bounds as an adjustable area. Escape cancels selection.
+3. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The ellipsis menu can discard the current take and restart on the same target. The app excludes its own controls from display capture.
 4. Change the pointer and click buttons before you start. Click circles are part of the captured video. The gear opens recording quality, countdown, timed stop, shadow and Finder options.
 5. Enable global shortcuts in Settings to use ⌃⌥⌘1, ⌃⌥⌘2 and ⌃⌥⌘3 from any app. Press the shortcut again to stop. ⌃⌥⌘P pauses and resumes.
 
 ## Edit and export
 
-- Drop a video, GIF or image sequence on the window, or use ⌘O. Image sequences use natural filename order. Use matching image formats and dimensions. Import converts to a silent 30 fps editing copy.
+- Drop a video, GIF or image sequence on the window, or use ⌘O. Selecting multiple movies or GIFs creates separate projects. Still images form a sequence in natural filename order. Use matching image formats and dimensions. Import converts to a silent 30 fps editing copy.
 - Click the filmstrip to seek. Drag across frames or move the two handles to select a range. Space plays or pauses. Left and right step through the preview.
 - **Cut** removes the range. **Trim** keeps it. Speed changes apply to the selection. Select the whole timeline to speed up the full clip. Duplicate or move the selection to either end. Use ⌘Z and ⇧⌘Z for edit history in the current session. Edit → Reset Edits restores the source.
 - Choose **Crop**, drag on the preview, then apply. **Reset** removes the crop.

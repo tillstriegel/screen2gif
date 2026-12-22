@@ -4,15 +4,15 @@ This is a working checklist against [Gifox 2.10 for Mac](https://gifox.app/) and
 
 | Workflow | Implemented | Missing |
 | --- | --- | --- |
-| [Selection](https://gifox.app/docs/recording) | Draw an area, move it, resize it, enter dimensions, lock proportions, recall the last area, snap to a window, record a full display (8) | Convert a snapped window into a free area (1) |
-| Recording | Pointer visibility, click highlights, window shadows, frame rate, Retina scaling, countdown, pause and resume, floating controls, menu bar stop (9) | Keyboard overlays, custom interaction styles, wallpaper behind a captured window, restart in place (4) |
-| [Conversion](https://gifox.app/docs/converting) | Movie import, GIF import, image sequences, drag and drop, Open With (5) | Batch import as separate projects (1) |
+| [Selection](https://gifox.app/docs/recording) | Draw an area, move it, resize it, enter dimensions, lock proportions, recall the last area, snap to a window, record a full display, convert a snapped window into a free area (9) | — |
+| Recording | Pointer visibility, click highlights, window shadows, frame rate, Retina scaling, countdown, pause and resume, floating controls, menu bar stop, restart in place (10) | Keyboard overlays, custom interaction styles, wallpaper behind a captured window (3) |
+| [Conversion](https://gifox.app/docs/converting) | Movie import, GIF import, image sequences, drag and drop, Open With, batch import as separate projects (6) | — |
 | [Editing](https://gifox.app/docs/editing) | Preview and scrub, trim, split, delete a range, duplicate, reorder, crop, change speed, undo and redo (9) | Drag whole timeline clips to reorder (1) |
 | [Export](https://gifox.app/docs/exporting) | Re-export, per-project settings, output dimensions, frame rate, palette size, dithering, repeat count, end pause (8) | — |
 | Library and [shortcuts](https://gifox.app/docs/shortcuts) | Menu bar library access, posters, rename, reveal in Finder, move to Trash, global capture shortcuts (6) | Custom shortcut bindings (1) |
 | [Sharing](https://gifox.app/docs/sharing) | Copy file, drag exported file to another app, macOS Share menu (3) | Native Dropbox, Google Drive and Imgur integrations (3) |
 
-**48 of 59 items implemented (81%)** on this unweighted checklist. This is an estimate of implementation coverage. The two apps have different interfaces. For example, screen2gif uses a full editor window with a recent-projects menu, and reorders selections with Move. It does not claim complete compatibility with every source format, encoder or service.
+**51 of 59 items implemented (86%)** on this unweighted checklist. This is an estimate of implementation coverage. The two apps have different interfaces. For example, screen2gif uses a full editor window with a recent-projects menu, and reorders selections with Move. It does not claim complete compatibility with every source format, encoder or service.
 
 ## Verification
 

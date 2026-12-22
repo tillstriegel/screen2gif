@@ -145,7 +145,7 @@ final class Studio: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie]
         panel.allowsMultipleSelection = true
-        panel.message = "Choose one video, a GIF or a sequence of images."
+        panel.message = "Choose videos, GIFs or a sequence of still images."
         if panel.runModal() == .OK { importFiles(panel.urls) }
     }
 
@@ -155,18 +155,39 @@ final class Studio: ObservableObject {
         playback.pause()
         busy = "Importing media"
         let fps = imageFPS
-        let url = Self.tempMovie()
-        let title = files.count > 1 ? "Image sequence" : first.deletingPathExtension().lastPathComponent
+        let videos = files.allSatisfy { url in
+            UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true ||
+                url.pathExtension.lowercased() == "gif"
+        }
+        let groups = videos ? files.map { [$0] } : [files]
         work = Task.detached {
             do {
-                try ImportMedia.convert(files, to: url, imageFPS: fps)
-                try Task.checkCancellation()
-                await self.addMovie(url, title: title)
-            } catch {
-                try? FileManager.default.removeItem(at: url)
-                await self.complete(error)
-            }
+                for (index, group) in groups.enumerated() {
+                    try Task.checkCancellation()
+                    let url = await Self.tempMovie()
+                    defer { try? FileManager.default.removeItem(at: url) }
+                    if groups.count > 1 {
+                        await self.importProgress(index + 1, total: groups.count)
+                    }
+                    try ImportMedia.convert(group, to: url, imageFPS: fps)
+                    try Task.checkCancellation()
+                    let title = group.count > 1 ? "Image sequence" :
+                        (group.first ?? first).deletingPathExtension().lastPathComponent
+                    let project = try await Project.create(from: url, title: title)
+                    await self.insert(project)
+                }
+                await self.complete()
+            } catch { await self.complete(error) }
         }
+    }
+
+    private func importProgress(_ index: Int, total: Int) {
+        busy = "Importing movie \(index) of \(total)"
+    }
+
+    private func insert(_ project: Project) {
+        projects.insert(project, at: 0)
+        select(project)
     }
 
     static func tempMovie() -> URL {
@@ -177,8 +198,7 @@ final class Studio: ObservableObject {
         busy = "Preparing preview"
         do {
             let project = try await Project.create(from: url, title: title)
-            projects.insert(project, at: 0)
-            select(project)
+            insert(project)
             complete()
         } catch {
             complete()

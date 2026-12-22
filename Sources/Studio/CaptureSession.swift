@@ -13,6 +13,7 @@ final class CaptureSession: ObservableObject {
     }
     weak var studio: Studio?
     private let panels = SelectionPanels()
+    private var lastTarget: (CaptureTarget, SCShareableContent)?
     private var recorder: Recorder?
     private var control: NSPanel?
     private var file: URL?
@@ -61,6 +62,7 @@ final class CaptureSession: ObservableObject {
     }
 
     private func start(_ target: CaptureTarget, content: SCShareableContent) {
+        lastTarget = (target, content)
         seconds = 0
         countdown = options.countdown
         phase = .countdown
@@ -121,7 +123,7 @@ final class CaptureSession: ObservableObject {
         phase = pause ? .paused : .recording
     }
 
-    func stop(problem: Error? = nil, discard: Bool = false) {
+    func stop(problem: Error? = nil, discard: Bool = false, restart: Bool = false) {
         if phase == .countdown {
             countdownTask?.cancel()
             restore()
@@ -132,6 +134,14 @@ final class CaptureSession: ObservableObject {
         Task {
             do {
                 try await recorder.finish()
+                if restart, let (target, content) = lastTarget {
+                    try FileManager.default.removeItem(at: file)
+                    control?.orderOut(nil)
+                    self.recorder = nil
+                    self.file = nil
+                    start(target, content: content)
+                    return
+                }
                 restore()
                 if discard {
                     try FileManager.default.removeItem(at: file)
@@ -152,6 +162,7 @@ final class CaptureSession: ObservableObject {
         control?.orderOut(nil)
         control = nil
         recorder = nil
+        lastTarget = nil
         file = nil
         countdownTask = nil
         phase = .idle
@@ -174,6 +185,7 @@ struct RecordingControls: View {
                 }.help("Pause or resume")
                 Button { session.stop() } label: { Image(systemName: "stop.fill") }.help("Stop and edit")
                 Menu {
+                    Button("Discard and restart", role: .destructive) { session.stop(restart: true) }
                     Button("Discard recording", role: .destructive) { session.stop(discard: true) }
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
             } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
