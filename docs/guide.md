@@ -2,35 +2,71 @@
 
 ## Record
 
-1. Click **Area** (⌘1), **Window** (⌘2) or **Display** (⌘3). Area and Display let you select before requesting access. When prompted, allow screen recording in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen the app if prompted.
-2. Drag a rectangle on one display. Move it, resize from a corner or type its dimensions in points. Hold Shift for a square. Click **Record** or press Return. In window or display mode, click the target. Option-click a window to use its bounds as an adjustable area. Escape cancels selection.
-3. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The ellipsis menu can discard the current take and restart on the same target. The app excludes its own controls from display capture.
-4. Change the pointer and click buttons before you start. Click circles are part of the captured video. The gear opens recording quality, countdown, timed stop, shadow and Finder options.
-5. Enable global shortcuts in Settings to use ⌃⌥⌘1, ⌃⌥⌘2 and ⌃⌥⌘3 from any app. Press the shortcut again to stop. ⌃⌥⌘P pauses and resumes.
+1. Click **Area** (⌘1), **Window** (⌘2), or **Display** (⌘3). When prompted, allow screen recording in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen the app if prompted.
+2. Drag a rectangle on one display. Move it, resize from a corner, or type dimensions in points. Hold Shift to draw a square. Use the arrow keys to move by one point, or hold Shift for ten. Add Command to resize, or Command and Option to resize about the center.
+3. Click **Record** or press Return. In window or display mode, click the target. Option-click a window to use its bounds as an adjustable area. Escape cancels selection.
+4. Pause and resume from the floating controls or the menu bar. Click the square to stop and edit. The ellipsis menu can discard the current take and restart on the same target. The app excludes its own controls from display capture.
 
-## Edit and export
+![The area picker with an adjustable rectangle, click highlights, and the Record button](screenshots/area.png)
 
-- Drop a video, GIF or image sequence on the window, or use ⌘O. Selecting multiple movies or GIFs creates separate projects. Still images form a sequence in natural filename order. Use matching image formats and dimensions. Import converts to a silent 30 fps editing copy.
-- Click the filmstrip to seek. Drag across frames or move the two handles to select a range. Space plays or pauses. Left and right step through the preview.
-- **Cut** removes the range. **Trim** keeps it. Speed changes apply to the selection. Select the whole timeline to speed up the full clip. Duplicate or move the selection to either end. Use ⌘Z and ⇧⌘Z for edit history in the current session. Edit → Reset Edits restores the source.
-- Choose **Crop**, drag on the preview, then apply. **Reset** removes the crop.
-- Choose a preset or adjust width, frame rate, palette and dithering. A size limit makes the encoder retry with smaller dimensions. A limit that cannot be met produces an error and leaves the destination unchanged. **Export GIF** (⌘E) shows the resulting size when complete. MP4 uses the same crop, edits, width and frame rate.
-- Use **Preview exported GIF** to inspect the compressed animation and file size. Reveal, copy, drag or share the last export. Right-click a library item to rename it or find its source. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
+Set pointer visibility and click highlights before recording. Click circles become part of the video. The gear opens recording quality, countdown, timed stop, shadow, and Finder options.
 
-## Precise selections
+Enable global shortcuts in Settings to use ⌃⌥⌘1, ⌃⌥⌘2, and ⌃⌥⌘3 from any app. Press the shortcut again to stop. ⌃⌥⌘P pauses and resumes.
 
-- During area selection, arrows move by one point. Hold Shift for ten points. Add Command to resize, or Command and Option to resize about the center.
-- In the editor, enter seconds in the In and Out fields or set them at the playhead with I and O. Split at the playhead with ⌘B. Select Clip selects the segment under the playhead. The Move menu also accepts the current playhead as a destination.
-- To import from Finder, use Open With or drag media to screen2gif. The menu bar provides recording actions and recent projects.
+## Import
 
-## Local data
+Drop files on the window, use Finder’s **Open With**, or press ⌘O. Multiple movies or GIFs become separate projects. Still images with matching dimensions form a sequence in natural filename order. Set **Image sequence speed** in Settings before importing. A GIF uses the delays stored in its frames.
 
-Source movies, posters and project instructions are stored in `~/Library/Application Support/screen2gif/Library`. Treat recordings as sensitive. Removing a project moves its folder to the Trash. Original imports and separately saved exports are unaffected. Export uses temporary lossless video files and needs free disk space. There is no audio capture or keyboard logging.
+Import creates a silent 30 fps editing copy. The original files stay in place. The built-in option accepts movies and images that macOS can decode. FFmpeg supports additional formats and provides manual GIF palette and dithering controls. If installed, FFmpeg is the default. Choose **Settings → Media processing → Built into macOS** to switch back.
+
+## Edit
+
+Click the filmstrip to seek. Drag across frames or move the green handles to select a range. Type seconds in the **In** and **Out** fields for precise cuts.
+
+| Action | Shortcut or control |
+| --- | --- |
+| Play or pause | Space |
+| Play only the selection | ⇧Space. Turn on the repeat button to loop it. |
+| Step backward or forward | ← or → |
+| Set the start or end at the playhead | I or O |
+| Split at the playhead | ⌘B |
+| Remove the selection | Delete or **Cut** |
+| Keep only the selection | ⌘T or **Trim** |
+| Duplicate the selection | ⌘D |
+| Undo or redo | ⌘Z or ⇧⌘Z |
+
+After a split, click a clip above the filmstrip to select it. Drag the clip to a new position and release at the insertion marker. **Move** also works on a range that crosses clip boundaries. **Speed** changes the selected material. Use **Select all** to change the whole recording.
+
+Undo and redo restore the playhead and selection while you work on the current project. **Edit → Reset Edits** restores the source.
+
+### Crop in pixels
+
+Click **Crop** and drag on the preview. Drag inside the box to move it or drag a corner to resize it. Hold Shift to draw a square or keep the current proportions when resizing. The arrow keys move the crop by one pixel, or ten with Shift.
+
+Enter X and Y from the top left, followed by width and height in source pixels. Click **Apply** or press Return. **Cancel** discards the adjustment. **Reset** removes the crop.
+
+![Crop controls with pixel coordinates and a resizable grid over the selected region](screenshots/crop.png)
+
+## Preview and save
+
+1. Choose **Timeline** for the whole edit or **Selection** for the highlighted range. The duration beside **Export range** follows that choice. Exporting a selection keeps the entire timeline editable.
+2. Choose a preset or adjust width and frame rate. **Size limit** retries at smaller widths. If the limit cannot be met, the existing destination stays intact. **Repeat** controls the number of additional plays. **End pause** holds the final frame on each play.
+3. Press **⌘P** to inspect the encoded GIF, including its actual size, frame count, and duration per play. Use Space to pause, the arrow keys to step, and **100%** to see one screen pixel per GIF pixel. **Fit** brings the whole frame back into view.
+4. **Copy GIF** (⌘C) copies the animated data for apps that accept GIFs. **Save GIF** writes the same bytes without encoding again. **Back to editor** discards the preview. You can also press **⌘E** in the editor to export directly.
+
+Use **Presets → Save current settings** to reuse width, frame rate, color options, size limit, and playback settings in other projects. Width is capped at the current crop or source width. A preset leaves the crop, selection, and export range alone. **Presets → Remove preset** leaves existing projects unchanged.
+
+**Export MP4** uses the same range, edits, crop, width, and frame rate. Width and height round down to even pixels for video. GIF repeat, end pause, and file size limits apply only to GIFs.
+
+## Library and local data
+
+Reveal, copy, drag, or share the last export from the editor. The play button beside **Last export** opens a saved GIF. Right-click a library item to rename it or find its source. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
+
+Source movies, posters, and project settings live in `~/Library/Application Support/screen2gif/Library`. Treat recordings as sensitive. Removing a project moves its folder to the Trash. Original imports and separately saved exports are unaffected. FFmpeg uses temporary lossless movie files during export and needs free disk space. There is no audio capture or keyboard logging.
 
 ## Checks
 
-Run `swift run Checks` with FFmpeg installed. The checks generate their own media and do not record the desktop.
-
-`swift run Checks --software-only` skips the Apple H.264 writer check for environments without a hardware encoder. To exercise ScreenCaptureKit on a logged-in Mac, run `swift run Studio --check-recording` in a debug build. This test opens its own solid-color window, requests only that process's content, records it, checks pause handling and pixel colors, then removes its temporary movie.
-
-Run `swift run Studio --check-selection` to check the area picker in an off-screen panel. It verifies drag geometry, visible shading, mouse targets and toolbar layout without recording the desktop.
+- `swift run Checks` generates media locally and exercises both encoders when FFmpeg is installed. Use `--built-in-only` for macOS media processing alone or `--software-only` with FFmpeg to skip the Apple H.264 writer and native media checks.
+- `./scripts/check-editor.sh` uses a temporary library and a private pasteboard. It checks selection playback, editing, clip drags, crop geometry, presets, preview, cancellation, and saving.
+- `swift run Studio --check-selection` checks the area picker in an offscreen panel without recording the desktop.
+- `swift run Studio --check-recording` requires a logged-in Mac. It records only the test app’s own solid-color window, checks pause handling and pixel colors, then encodes and reads a GIF. The test removes its temporary files.
