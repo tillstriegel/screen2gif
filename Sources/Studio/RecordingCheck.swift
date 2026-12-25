@@ -55,18 +55,39 @@ func checkRecording() async {
         reader.requestedTimeToleranceAfter = .zero
         for t in [0.25, duration - 0.2] {
             let image = try await reader.image(at: t.mediaTime).image
-            let sample = NSBitmapImageRep(cgImage: image).colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.sRGB)
-            print("Frame at \(t) seconds: \(image.width) × \(image.height), \(String(describing: sample))")
-            guard image.width == 480, image.height == 240,
-                  let color = sample,
-                  color.greenComponent < 0.2, (t < 0.5 ? color.redComponent : color.blueComponent) > 0.7
-            else { throw MediaError("Unexpected captured pixels at \(t) seconds.") }
+            guard image.width == 480, image.height == 240 else { throw MediaError("Unexpected capture size.") }
+            try checkPixels(image, red: t < 0.5)
         }
         print("Live capture passed (\(duration) s), including pause and pixel colors")
+        var settings = ExportSettings()
+        settings.width = 240
+        let draft = try await Export.prepare(source: movie, size: CGSize(width: 480, height: 240),
+                                             timeline: Timeline(duration: duration), settings: settings, engine: .builtIn)
+        let gif = try await GIFFrames(url: draft.url)
+        guard gif.size == CGSize(width: 240, height: 120), gif.playCount == 0,
+              abs(gif.delays.reduce(0, +) - duration) < 1 / Double(settings.fps) else {
+            throw MediaError("The GIF does not match the recording.")
+        }
+        for index in [0, gif.delays.count - 1] {
+            let frame = try await gif.image(at: index)
+            try checkPixels(frame, red: index == 0)
+        }
+        print("Built-in recording to GIF passed (\(gif.delays.count) frames)")
     } catch {
         print("Capture check failed: \(error)")
         exit(1)
     }
     exit(0)
+}
+
+private func checkPixels(_ frame: CGImage, red: Bool) throws {
+    let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.draw(frame, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let pixel = context.data!.assumingMemoryBound(to: UInt8.self)
+    guard pixel[red ? 0 : 2] > 210, pixel[1] < 35, pixel[red ? 2 : 0] < 35 else {
+        throw MediaError("Unexpected pixels: \(pixel[0]), \(pixel[1]), \(pixel[2])")
+    }
 }
 #endif

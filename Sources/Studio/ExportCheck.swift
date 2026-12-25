@@ -1,0 +1,160 @@
+#if DEBUG
+import SwiftUI
+import Media
+import UniformTypeIdentifiers
+
+/// Run with an empty, temporary home so project saves never touch the user's library.
+@MainActor
+func checkExportWorkflow() async {
+    do {
+        let files = FileManager.default
+        guard let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"],
+              Project.root.path.hasPrefix(home + "/"), !files.fileExists(atPath: Project.root.path) else {
+            throw MediaError("Run scripts/check-editor.sh to use a new temporary library.")
+        }
+        let folder = URL(fileURLWithPath: home)
+        let movie = folder.appendingPathComponent("source.mov")
+        let images = try (0..<6).map { index in
+            let url = folder.appendingPathComponent("frame-\(index).png")
+            let image = NSImage(size: CGSize(width: 480, height: 270), flipped: false) { rect in
+                NSColor.systemTeal.setFill()
+                rect.fill()
+                NSColor.white.setFill()
+                NSBezierPath(ovalIn: CGRect(x: 40 + index * 60, y: 95, width: 80, height: 80)).fill()
+                return true
+            }
+            let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+            try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+            return url
+        }
+        try await ImportMedia.convert(images, to: movie, imageFPS: 2, engine: .builtIn)
+        let project = try await Project.create(from: movie, title: "Moving circle")
+        let studio = Studio()
+        precondition(studio.current?.id == project.id && studio.mediaEngine == .builtIn)
+        studio.update { $0.settings.fps = 10; $0.settings.endPause = 0.5; $0.settings.loop = 2 }
+        studio.playback.selection = 0.5..<2
+        studio.selectionOnly = true
+        studio.playback.seek(1.25)
+        let expected = studio.current!
+        let export = folder.appendingPathComponent("selection.gif")
+
+        studio.export(.previewGIF)
+        studio.cancel()
+        await studio.work?.value
+        precondition(studio.available && studio.preview == nil && studio.error == nil)
+        studio.export(.previewGIF)
+        await studio.work?.value
+        guard let url = studio.preview?.url else { throw MediaError(studio.error ?? "Preview failed.") }
+        let frames = try await GIFFrames(url: url)
+        precondition(frames.playCount == 3 && frames.delays.count == 15)
+        precondition(abs(frames.delays.reduce(0, +) - 2) < 0.001)
+        precondition(!studio.available && studio.current == expected && studio.exported == nil)
+        let bytes = try Data(contentsOf: url)
+        let pasteboard = NSPasteboard.withUniqueName()
+        try studio.preview?.copyGIF(to: pasteboard)
+        do {
+            try await studio.savePreview(to: folder.appendingPathComponent("missing/export.gif"))
+            throw MediaError("Saving to a missing folder succeeded.")
+        } catch is CocoaError {
+            precondition(studio.preview?.url == url && studio.current == expected)
+        }
+        try await studio.savePreview(to: export)
+        let saved = try Data(contentsOf: export)
+        precondition(bytes == saved && studio.exported?.bytes == bytes.count)
+        precondition(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes)
+        pasteboard.releaseGlobally()
+        precondition(studio.available && studio.preview == nil && !files.fileExists(atPath: url.path))
+        precondition(studio.current?.timeline == expected.timeline && studio.undoStack.isEmpty)
+        precondition(studio.playback.selection == 0.5..<2)
+        let reloaded = try Project.loadAll()
+        precondition(reloaded.first?.lastExport == export && reloaded.first?.timeline == expected.timeline)
+        studio.previewLastExport(export)
+        precondition(studio.preview?.url == export && studio.preview?.draft == nil)
+        studio.preview = nil
+        studio.export(.previewGIF)
+        await studio.work?.value
+        let retainedSheet = studio.preview!
+        studio.preview = nil
+        precondition(!files.fileExists(atPath: retainedSheet.url.path) && studio.current?.lastExport == export)
+        studio.edit(.speed(2))
+        precondition(studio.playback.selection == 0.5..<1.25 && studio.selectionOnly)
+        studio.select(studio.current)
+        precondition(studio.undoStack.count == 1)
+        studio.undo()
+        precondition(studio.playback.selection == 0.5..<2 && studio.playback.position == 1.25)
+        studio.redo()
+        precondition(studio.playback.selection == 0.5..<1.25)
+        studio.crop(CGRect(x: 0, y: 0, width: 100, height: 100))
+        precondition(studio.playback.selection == 0.5..<1.25 && studio.current?.settings.width == 100)
+        studio.undo()
+        precondition(studio.current?.settings.width == expected.settings.width)
+        studio.select(nil)
+        studio.select(studio.projects.first)
+        precondition(!studio.selectionOnly && studio.playback.selection == 0..<studio.current!.timeline.duration)
+        print("Selection preview, cancellation, retry, exact save, clipboard, cleanup and project reload passed")
+        print("Speed, crop, undo, redo and selection history passed")
+        try await checkSelectionPlayback(studio.playback)
+        try checkCropSurface(studio)
+        try checkClipSurface(studio)
+        checkPresets(studio)
+        exit(0)
+    } catch {
+        print("Export check failed: \(error)")
+        exit(1)
+    }
+}
+
+@MainActor
+private func checkSelectionPlayback(_ playback: Playback) async throws {
+    func waitFor(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            if ContinuousClock.now > deadline { throw MediaError("Timed out waiting for selection playback.") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+    try await waitFor { playback.player.currentItem?.status == .readyToPlay }
+    playback.selection = 0.25..<0.65
+    playback.loop = false
+    playback.toggle(selectionOnly: true)
+    precondition(playback.playingSelection && playback.position == 0.25)
+    try await waitFor { !playback.playing }
+    precondition(playback.position == 0.65 && !playback.playingSelection)
+    playback.loop = true
+    playback.toggle(selectionOnly: true)
+    try await Task.sleep(for: .milliseconds(750))
+    precondition(playback.playingSelection && playback.position >= 0.25 && playback.position <= 0.65)
+    playback.pause()
+    precondition(playback.player.currentItem?.forwardPlaybackEndTime.isValid == false)
+    print("Selected playback, loop and return to full playback passed")
+}
+
+@MainActor
+private func checkPresets(_ studio: Studio) {
+    let suite = UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let presets = ExportPresets(defaults: defaults)
+    var settings = ExportSettings()
+    settings.width = 1200
+    settings.fps = 25
+    settings.dither = .sierra2_4a
+    settings.targetMB = 3
+    settings.loop = 2
+    settings.endPause = 0.5
+    presets.save(settings, as: "Demo")
+    presets.save(ExportSettings(), as: "demo")
+    precondition(!presets.canSave("") && !presets.canSave("DEMO"))
+    let reopened = ExportPresets(defaults: defaults)
+    precondition(reopened.values == ["Demo": settings])
+    studio.crop(CGRect(x: 10, y: 20, width: 240, height: 110))
+    studio.selectionOnly = true
+    let timeline = studio.current!.timeline
+    studio.applyPreset(reopened.values["Demo"]!)
+    settings.width = 240
+    precondition(studio.current!.settings == settings && studio.current!.timeline == timeline && studio.selectionOnly)
+    reopened.remove("Demo")
+    precondition(ExportPresets(defaults: defaults).values.isEmpty && studio.current!.settings == settings)
+    print("Custom preset reload, duplicate names, crop limits and removal passed")
+}
+#endif

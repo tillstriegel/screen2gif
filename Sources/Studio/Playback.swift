@@ -8,7 +8,10 @@ final class Playback: ObservableObject {
     @Published var position = 0.0
     @Published var playing = false
     @Published var frames: [NSImage] = []
-    @Published var selection = 0.0..<1.0
+    @Published var selection = 0.0..<1.0 {
+        didSet { if playingSelection && selection != oldValue { pause() } }
+    }
+    @Published private(set) var playingSelection = false
     @Published var loop = true
     private var observer: Any?
     private var end: NSObjectProtocol?
@@ -40,22 +43,8 @@ final class Playback: ObservableObject {
         guard let project else { return }
         loading = Task {
             do {
-                let source = AVURLAsset(url: project.movie)
-                guard let track = try await source.loadTracks(withMediaType: .video).first else {
-                    throw MediaError("The source movie is unavailable.")
-                }
+                let composition = try await MovieComposition(source: project.movie, timeline: project.timeline).asset
                 try Task.checkCancellation()
-                let composition = AVMutableComposition()
-                guard let output = composition.addMutableTrack(withMediaType: .video,
-                    preferredTrackID: kCMPersistentTrackID_Invalid) else { throw MediaError("Cannot create a video track.") }
-                var cursor = CMTime.zero
-                for clip in project.timeline.clips {
-                    let range = CMTimeRange(start: clip.start.mediaTime, duration: clip.length.mediaTime)
-                    try output.insertTimeRange(range, of: track, at: cursor)
-                    output.scaleTimeRange(CMTimeRange(start: cursor, duration: range.duration),
-                                          toDuration: clip.duration.mediaTime)
-                    cursor = cursor + clip.duration.mediaTime
-                }
                 let item = AVPlayerItem(asset: composition)
                 player.replaceCurrentItem(with: item)
                 seek(pendingSeek)
@@ -63,8 +52,14 @@ final class Playback: ObservableObject {
                     object: item, queue: .main) { [weak self] _ in
                         MainActor.assumeIsolated {
                             guard let self, self.playing else { return }
-                            if self.loop { self.seek(0); self.player.play() }
-                            else { self.pause(); self.position = self.duration }
+                            let range = self.playingSelection ? self.selection : 0..<self.duration
+                            if self.loop {
+                                self.seek(range.lowerBound)
+                                self.player.play()
+                            } else {
+                                self.pause()
+                                self.position = range.upperBound
+                            }
                         }
                     }
                 let generator = AVAssetImageGenerator(asset: composition)
@@ -106,12 +101,25 @@ final class Playback: ObservableObject {
         }
     }
 
-    func pause() { player.pause(); playing = false }
+    func pause() {
+        player.pause()
+        playing = false
+        if playingSelection {
+            player.currentItem?.forwardPlaybackEndTime = .invalid
+            playingSelection = false
+        }
+    }
 
-    func toggle() {
-        if playing { pause(); return }
-        guard player.currentItem != nil else { return }
-        if position >= duration - 0.01 { seek(0) }
+    func toggle(selectionOnly: Bool = false) {
+        if playing && (!selectionOnly || playingSelection) { pause(); return }
+        guard let item = player.currentItem else { return }
+        if selectionOnly {
+            playingSelection = true
+            item.forwardPlaybackEndTime = selection.upperBound.mediaTime
+            seek(selection.lowerBound)
+        } else if position >= duration - 0.01 {
+            seek(0)
+        }
         playing = true
         player.play()
     }

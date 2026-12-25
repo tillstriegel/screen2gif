@@ -48,7 +48,7 @@ struct Workspace: View {
                     VStack(spacing: 16) {
                         ProgressView().controlSize(.regular)
                         Text(status).font(.headline)
-                        if status != "Preparing preview" {
+                        if studio.work != nil {
                             Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
                         }
                     }.padding(28).frame(minWidth: 230).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
@@ -63,6 +63,7 @@ struct Workspace: View {
             studio.importFiles(urls)
             return true
         } isTargeted: { dropping = $0 }
+        .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
             Button("OK") { studio.error = nil }

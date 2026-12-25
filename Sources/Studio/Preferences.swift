@@ -34,7 +34,16 @@ struct Preferences: View {
                     Picker("Image sequence speed", selection: $studio.imageFPS) {
                         ForEach([1, 2, 5, 10, 15, 20, 25, 30], id: \.self) { Text("\($0) fps").tag($0) }
                     }
-                    LabeledContent("FFmpeg", value: FFmpeg.executable?.path ?? "Install with brew install ffmpeg")
+                    if let ffmpeg = FFmpeg.executable {
+                        Picker("Media processing", selection: $studio.preferBuiltIn) {
+                            Text("FFmpeg").tag(false)
+                            Text("Built into macOS").tag(true)
+                        }.help(ffmpeg.path)
+                    } else {
+                        LabeledContent("Media processing", value: "Built into macOS")
+                    }
+                    Text("FFmpeg adds GIF palette controls and support for more import formats.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Button("Show library in Finder") { NSWorkspace.shared.open(Project.root) }
                 }
             }.formStyle(.grouped)

@@ -1,5 +1,11 @@
+import AVFoundation
 import Foundation
+import ImageIO
 import Media
+
+let softwareOnly = CommandLine.arguments.contains("--software-only")
+let useFFmpeg = FFmpeg.executable != nil && !CommandLine.arguments.contains("--built-in-only")
+
 func equal<T: Equatable>(_ a: T, _ b: T, line: UInt = #line) {
     precondition(a == b, "Line \(line): \(a) != \(b)")
 }
@@ -18,6 +24,50 @@ struct TimelineTests {
         equal(timeline.clips.last?.length, 0.5)
     }
 
+    func testSelectionFollowsEdit() {
+        var timeline = Timeline(duration: 6)
+        equal(timeline.apply(.speed(2), to: 2..<4), 2..<3)
+        equal(timeline.apply(.duplicate, to: 2..<3), 3..<4)
+        equal(timeline.apply(.moveToStart, to: 3..<4), 0..<1)
+        equal(timeline.apply(.moveToEnd, to: 0..<1), 5..<6)
+        equal(timeline.apply(.move(to: 1), to: 5..<6), 1..<2)
+        equal(timeline.apply(.move(to: 5), to: 1..<2), 4..<5)
+        equal(timeline.apply(.trim, to: 4..<5), 0..<1)
+        equal(timeline.apply(.cut, to: 0..<0.5), nil)
+        equal(timeline.duration, 0.5)
+    }
+
+    func testClipMove() {
+        var timeline = Timeline(duration: 9)
+        timeline.apply(.speed(2), to: 2..<6)
+        timeline.split(at: 1)
+        let original = timeline
+        equal(timeline.clipRanges, [0..<1, 1..<2, 2..<4, 4..<7])
+        equal(timeline.moveClip(at: 2, before: 0), 0..<2)
+        equal(timeline.clips.map(\.start), [2, 0, 1, 6])
+        equal(timeline.clips[0].rate, 2)
+        equal(timeline.moveClip(at: 0, before: 3), 2..<4)
+        equal(timeline, original)
+        equal(timeline.moveClip(at: 0, before: 1), nil)
+        equal(timeline.moveClip(at: 0, before: 0), nil)
+        equal(timeline.moveClip(at: -1, before: 2), nil)
+        equal(timeline.moveClip(at: 0, before: 5), nil)
+        equal(timeline, original)
+    }
+
+    func testEditsKeepOtherSplits() {
+        var timeline = Timeline(duration: 4)
+        timeline.split(at: 1)
+        timeline.split(at: 2)
+        timeline.split(at: 3)
+        timeline.apply(.speed(2), to: 2..<3)
+        equal(timeline.clipRanges, [0..<1, 1..<2, 2..<2.5, 2.5..<3.5])
+        timeline.apply(.cut, to: 2..<2.5)
+        equal(timeline.clipRanges, [0..<1, 1..<2, 2..<3])
+        timeline.apply(.duplicate, to: 2..<3)
+        equal(timeline.clips.map(\.start), [0, 1, 3, 3])
+    }
+
     func testNonDestructiveReorder() {
         var timeline = Timeline(duration: 4)
         timeline.apply(.cut, to: 0..<4)
@@ -33,6 +83,9 @@ struct TimelineTests {
 
 TimelineTests().testCutAcrossSpeeds()
 TimelineTests().testNonDestructiveReorder()
+TimelineTests().testClipMove()
+TimelineTests().testEditsKeepOtherSplits()
+TimelineTests().testSelectionFollowsEdit()
 var split = Timeline(duration: 10)
 split.split(at: 4)
 equal(split.clipRange(at: 4), 4..<10)
@@ -43,9 +96,7 @@ split.apply(.move(to: 2), to: 4..<6)
 equal(split, Timeline(duration: 10))
 print("Timeline checks passed")
 
-import ImageIO
-
-func checkExport() throws {
+func checkExport(_ engine: MediaEngine) async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -60,12 +111,16 @@ func checkExport() throws {
     settings.fps = 10
     settings.width = 160
     settings.endPause = 0.5
+    settings.loop = 2
     let gif = dir.appendingPathComponent("result.gif")
     let size = CGSize(width: 320, height: 200)
-    let result = try Export.render(source: movie, size: size, timeline: timeline,
-                                   settings: settings, destination: gif)
+    let result = try await Export.render(source: movie, size: size, timeline: timeline,
+                                   settings: settings, destination: gif, engine: engine)
     let image = CGImageSourceCreateWithURL(gif as CFURL, nil)!
     equal(CGImageSourceGetCount(image), 20)
+    let global = CGImageSourceCopyProperties(image, nil)! as NSDictionary
+    let gifInfo = global[kCGImagePropertyGIFDictionary] as! NSDictionary
+    equal(gifInfo[kCGImagePropertyGIFLoopCount] as? Int, 3)
     let first = CGImageSourceCreateImageAtIndex(image, 0, nil)!
     equal(first.width, 160)
     equal(first.height, 100)
@@ -73,18 +128,22 @@ func checkExport() throws {
     let info = props[kCGImagePropertyGIFDictionary] as! NSDictionary
     equal(info[kCGImagePropertyGIFDelayTime] as! Double, 0.6)
     settings.targetMB = Double(result.bytes) / 1_500_000
-    let small = try Export.render(source: movie, size: size, timeline: timeline, settings: settings,
-                                  destination: dir.appendingPathComponent("small.gif"))
+    let small = try await Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                  destination: dir.appendingPathComponent("small.gif"), engine: engine)
     precondition(Double(small.bytes) <= settings.targetMB * 1_000_000)
     print("GIF passed: \(result.bytes) bytes, optimized to \(small.bytes)")
-    let mp4 = try Export.render(source: movie, size: size, timeline: timeline, settings: settings,
-                                destination: dir.appendingPathComponent("test.mp4"))
+    let mp4 = try await Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                destination: dir.appendingPathComponent("test.mp4"), engine: engine)
     precondition(mp4.bytes > 100)
-    print("MP4 passed")
+    let video = AVURLAsset(url: dir.appendingPathComponent("test.mp4"))
+    let track = try await video.loadTracks(withMediaType: .video).first!
+    let (dimensions, fps, range) = try await track.load(.naturalSize, .nominalFrameRate, .timeRange)
+    equal(dimensions, mp4.size)
+    equal(fps, 10)
+    precondition(abs(range.duration.seconds - 2) < 0.01)
+    print("MP4 dimensions, rate and duration passed")
 }
-try checkExport()
 
-import AVFoundation
 func checkWriter() throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     defer { try? FileManager.default.removeItem(at: file) }
@@ -103,12 +162,11 @@ func checkWriter() throws {
     }
     precondition(done.wait(timeout: .now() + 10) == .success)
     equal(writer.duration, 2)
-    try FFmpeg.run(["-v", "error", "-xerror", "-i", file.path, "-f", "null", "-"])
+    if useFFmpeg { try FFmpeg.run(["-v", "error", "-xerror", "-i", file.path, "-f", "null", "-"]) }
     print("Frame writer passed")
 }
-if !CommandLine.arguments.contains("--software-only") { try checkWriter() }
 
-func checkImport() throws {
+func checkImport(_ engine: MediaEngine) async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -117,16 +175,15 @@ func checkImport() throws {
         try FFmpeg.run(["-f", "lavfi", "-i", "color=\(color):size=320x200", "-frames:v", "1", "-update", "1", image.path])
     }
     let movie = dir.appendingPathComponent("import.mov")
-    try ImportMedia.convert(images, to: movie, imageFPS: 5)
+    try await ImportMedia.convert(images, to: movie, imageFPS: 5, engine: engine)
     let gif = dir.appendingPathComponent("reimport.gif")
     try FFmpeg.run(["-i", movie.path, "-vf", "fps=10", gif.path])
     equal(CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!), 6)
-    try ImportMedia.convert([gif], to: dir.appendingPathComponent("again.mov"), imageFPS: 5)
+    try await ImportMedia.convert([gif], to: dir.appendingPathComponent("again.mov"), imageFPS: 5, engine: engine)
     print("Image sequence and GIF import passed")
 }
-try checkImport()
 
-func checkCuts() throws {
+func checkCuts(_ engine: MediaEngine) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -145,8 +202,8 @@ func checkCuts() throws {
     settings.fps = 10
     settings.loop = -1
     settings.dither = .none
-    _ = try Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: timeline,
-                          settings: settings, destination: gif)
+    _ = try await Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: timeline,
+                          settings: settings, destination: gif, engine: engine)
     let raw = folder.appendingPathComponent("frames.rgb")
     try FFmpeg.run(["-i", gif.path, "-vf", "scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", raw.path])
     let bytes = try Data(contentsOf: raw)
@@ -159,17 +216,38 @@ func checkCuts() throws {
     print("Frame colors confirm cut, speed and reorder")
     var tail = Timeline(duration: 3)
     tail.apply(.trim, to: 2.995..<3)
-    _ = try Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: tail,
-                          settings: settings, destination: gif)
+    _ = try await Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: tail,
+                          settings: settings, destination: gif, engine: engine)
     equal(CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!), 1)
     print("Sub-frame tail trim passed")
+    var rapid = Timeline(duration: 3)
+    rapid.apply(.speed(16), to: 0..<3)
+    for i in 1...4 { rapid.split(at: Double(i) / 30) }
+    _ = try await Export.render(source: source, size: CGSize(width: 240, height: 120), timeline: rapid,
+                                settings: settings, destination: gif, engine: engine)
+    equal(CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!), 2)
+    print("Short clips use the frame budget of the complete timeline")
 }
-try checkCuts()
+
+if !softwareOnly {
+    try checkWriter()
+    try await checkNativeMedia()
+}
+if useFFmpeg {
+    if !softwareOnly { try await checkRotatedImport() }
+    let engines: [MediaEngine] = softwareOnly ? [.ffmpeg] : [.ffmpeg, .builtIn]
+    for engine in engines {
+        print("Checking \(engine) with FFmpeg fixtures")
+        try await checkExport(engine)
+        try await checkImport(engine)
+        try await checkCuts(engine)
+    }
+}
 
 if let flag = CommandLine.arguments.firstIndex(of: "--project") {
     let dir = URL(fileURLWithPath: CommandLine.arguments[flag+1])
     let output = URL(fileURLWithPath: CommandLine.arguments[flag+2])
-    try checkSavedProject(directory: dir, output: output)
+    try await checkSavedProject(directory: dir, output: output, engine: useFFmpeg ? .ffmpeg : .builtIn)
 }
 
 func checkArea() {

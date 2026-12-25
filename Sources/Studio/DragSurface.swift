@@ -15,7 +15,11 @@ struct DragSurface: NSViewRepresentable {
     var moved: ((CGPoint) -> Void)?
 
     func makeNSView(context: Context) -> Surface { Surface(frame: .zero) }
-    func updateNSView(_ view: Surface, context: Context) { view.actions = self }
+    func updateNSView(_ view: Surface, context: Context) {
+        let previous = view.actions?.cursor
+        view.actions = context.environment.isEnabled ? self : nil
+        if previous != view.actions?.cursor { view.window?.invalidateCursorRects(for: view) }
+    }
 
     final class Surface: NSView {
         var actions: DragSurface?
