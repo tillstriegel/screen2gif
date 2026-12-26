@@ -83,6 +83,8 @@ Press **⇧⌘A** or click **Markup**. Choose a tool below the video and set **S
 - Use **Highlight** to outline an area. **Dim outside** darkens the rest of the picture. Details remain visible in the darkened area.
 - Drag an **Arrow** from tail to tip. Use **Caption** for text or **Step** for numbered instructions.
 
+To show a keyboard shortcut in a caption, click **⇧** and **⌘**, then type **E** to display **⇧⌘E**. **More** inserts the symbol for Return, Tab, Delete, Escape, or an arrow. The buttons insert symbols at the cursor or replace selected text. Press **⌥Return** for a new line or **Return** to save.
+
 Select a mark on the video or in the list. **At playhead** shows only marks visible now. Drag the bar above the filmstrip to move a mark in time. Drag its ends to adjust the start and end. **Use selection** and **Entire timeline** replace the mark’s timing.
 
 Drag marks to move them, or use the arrow keys to move by one pixel and Shift-arrow for ten. Hold a key for one continuous move. Use **⌘D** to duplicate, **Delete** to remove, and **Arrange mark** to change the stacking order. Click **Done** or press Escape to return to the export controls.

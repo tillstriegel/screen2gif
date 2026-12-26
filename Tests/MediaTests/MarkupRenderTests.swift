@@ -21,6 +21,20 @@ struct MarkupRenderTests {
         return Array(UnsafeBufferPointer(start: data, count: 4))
     }
 
+    @Test func captionsKeepBlankLinesBetweenInstructions() throws {
+        func render(_ text: String) throws -> CFData {
+            let caption = Annotation(kind: .caption, from: crop.origin, to: CGPoint(x: crop.maxX, y: crop.maxY),
+                                     color: .black, text: text)
+            let image = try AnnotationRenderer.image([caption], crop: crop, size: output)
+            return try #require(image.dataProvider?.data)
+        }
+        let close = try render("Show\n⇧⌘E")
+        let spaced = try render("Show\n\n⇧⌘E")
+        #expect(!CFEqual(close, spaced))
+        #expect(try CFEqual(spaced, render("Show\n \n⇧⌘E")))
+        #expect(try CFEqual(spaced, render("Show\r\n\r\n⇧⌘E")))
+    }
+
     @Test func overlappingHighlightsDimTheBackgroundOnlyOnceAndLeaveCoversOpaque() throws {
         var left = Annotation(kind: .highlight, from: CGPoint(x: 60, y: 40),
                               to: CGPoint(x: 170, y: 110), color: .yellow)

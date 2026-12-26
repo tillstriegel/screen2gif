@@ -151,7 +151,7 @@ public enum AnnotationRenderer {
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
         ]
-        let lines = text.split(whereSeparator: \.isNewline).map {
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map {
             CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: attributes))
         }
         let widths = lines.map { CTLineGetTypographicBounds($0, nil, nil, nil) }

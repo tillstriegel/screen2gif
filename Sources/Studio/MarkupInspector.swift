@@ -313,33 +313,3 @@ private struct StepNumberEditor: View {
         }
     }
 }
-
-struct CaptionEditor: View {
-    @ObservedObject var studio: Studio
-    let draft: CaptionDraft
-    @State private var text = ""
-    @FocusState private var focused: Bool
-    private var adding: Bool { draft.mark.ranges.isEmpty }
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(adding ? "Add caption" : "Edit caption").font(.headline)
-            TextField("Caption text", text: $text, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(2...5).focused($focused)
-            Text("Text scales to fit the box.").foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Cancel") { studio.captionDraft = nil }.keyboardShortcut(.cancelAction)
-                Button(adding ? "Add caption" : "Save") {
-                    var mark = draft.mark
-                    mark.text = trimmed
-                    studio.captionDraft = nil
-                    studio.saveMark(mark, during: draft.range)
-                }.keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
-            }
-        }.padding(20).frame(width: 360)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .onAppear { text = adding ? "" : draft.mark.text; focused = true }
-    }
-}

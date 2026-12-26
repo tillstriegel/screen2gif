@@ -85,7 +85,7 @@ struct ShortcutGroup: Identifiable {
 
     static let preview = ShortcutGroup(title: "GIF preview", rows: [
         Row("Play or pause GIF", "Space"), Row("Step one GIF frame", "← →"),
-        Row("Copy new GIF", "⌘C"), Row("Save new GIF", "Return"), Row("Close preview", "Esc")
+        Row("Copy GIF", "⌘C"), Row("Save new GIF", "Return"), Row("Close preview", "Esc")
     ])
 
     static let area = ShortcutGroup(title: "Area selection", rows: [
@@ -123,6 +123,8 @@ struct QuickGuide: View {
                               "Move the playhead and press I for the start and O for the end. Check with Shift-Space. Trim keeps the selection. Delete removes it.")
                         topic("Hide a detail", "rectangle.fill",
                               "In Markup, draw a Cover over the detail. Check its timing, then preview the GIF before sharing. A project copy includes the original, uncovered recording.")
+                        topic("Show a shortcut", "keyboard",
+                              "In Markup, add a caption. Click ⇧ and ⌘, then type E to show ⇧⌘E. Use More for arrows and other keys.")
                         topic("Share the result", "square.and.arrow.up",
                               "Choose Timeline or Selection, then Preview. Copy the GIF or save it from the preview. To make a smaller GIF, reduce the width or set a size limit.")
                         topic("Keep an editable copy", "folder",
