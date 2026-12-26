@@ -97,7 +97,7 @@ func checkNativeMedia() async throws {
     try await checkMovie(mp4, size: mp4Size, fps: 15, seconds: 1)
     let fromMovie = dir.appendingPathComponent("video-import.mov")
     try await ImportMedia.convert([mp4], to: fromMovie, imageFPS: 5, engine: .builtIn)
-    try await checkMovie(fromMovie, size: mp4Size, fps: 30, seconds: 1)
+    try await checkMovie(fromMovie, size: mp4Size, fps: 15, seconds: 1)
     let fromGIF = dir.appendingPathComponent("gif-import.mov")
     try await ImportMedia.convert([gif], to: fromGIF, imageFPS: 5, engine: .builtIn)
     // At 15 fps the GIF alternates six and seven hundredths per frame.
@@ -149,14 +149,19 @@ func checkRotatedImport() async throws {
     try FFmpeg.run(["-f", "lavfi", "-i", "color=red:s=240x120:r=24:d=1",
                     "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
                     "-vf", "drawbox=x=120:y=0:w=120:h=120:color=blue:t=fill",
-                    "-c:v", "libx264", "-c:a", "aac", "-t", "1", movie.path])
+                    "-c:v", "libx264", "-c:a", "aac", "-metadata", "title=Private recording", "-t", "1", movie.path])
     try FFmpeg.run(["-display_rotation:v:0", "90", "-i", movie.path, "-c", "copy", rotated.path])
-    let output = dir.appendingPathComponent("imported.mov")
-    try await ImportMedia.convert([rotated], to: output, imageFPS: 10, engine: .builtIn)
-    try await checkMovie(output, size: CGSize(width: 120, height: 240), fps: 30, seconds: 1)
-    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
-    let frame = try await generator.image(at: .zero).image
-    checkColor(frame.cropping(to: CGRect(x: 10, y: 10, width: 100, height: 100))!, channel: 2)
-    checkColor(frame.cropping(to: CGRect(x: 10, y: 130, width: 100, height: 100))!, channel: 0)
-    print("Portrait movie orientation and audio removal passed")
+    for engine in [MediaEngine.builtIn, .ffmpeg] {
+        let output = dir.appendingPathComponent("imported-\(engine).mov")
+        try await ImportMedia.convert([rotated], to: output, imageFPS: 10, engine: engine)
+        try await checkMovie(output, size: CGSize(width: 120, height: 240), fps: 24, seconds: 1)
+        let asset = AVURLAsset(url: output)
+        let metadata = try await asset.load(.commonMetadata)
+        precondition(!metadata.contains { $0.commonKey == .commonKeyTitle })
+        let generator = AVAssetImageGenerator(asset: asset)
+        let frame = try await generator.image(at: .zero).image
+        checkColor(frame.cropping(to: CGRect(x: 10, y: 10, width: 100, height: 100))!, channel: 2)
+        checkColor(frame.cropping(to: CGRect(x: 10, y: 130, width: 100, height: 100))!, channel: 0)
+    }
+    print("Portrait movie orientation, frame rate, title and audio removal passed")
 }

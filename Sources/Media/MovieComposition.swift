@@ -83,7 +83,7 @@ public struct MovieComposition {
         crop.offsetBy(dx: bounds.minX, dy: bounds.minY).applying(orientation.inverted()).integral
     }
 
-    func instructions(crop: CGRect, size: CGSize, fps: Int) -> AVVideoComposition {
+    func instructions(crop: CGRect, size: CGSize, fps: Int) -> AVMutableVideoComposition {
         let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
         let transform = orientation
             .concatenating(CGAffineTransform(translationX: -bounds.minX - crop.minX, y: -bounds.minY - crop.minY))
@@ -97,6 +97,38 @@ public struct MovieComposition {
         video.frameDuration = CMTime(value: 1, timescale: Int32(fps))
         video.instructions = [instruction]
         return video
+    }
+
+    /// Keep the compressed samples for a compatible, upright camera or screen
+    /// movie. The composition already contains just the video track.
+    func copyVideo(to url: URL) async throws -> Bool {
+        guard orientation.isIdentity, bounds.width.truncatingRemainder(dividingBy: 2) == 0,
+              bounds.height.truncatingRemainder(dividingBy: 2) == 0,
+              let (formats, decodable) = try? await track.load(.formatDescriptions, .isDecodable),
+              decodable, !formats.isEmpty, formats.allSatisfy({
+                  let codec = CMFormatDescriptionGetMediaSubType($0)
+                  return codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC
+              }),
+              let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough)
+        else { return false }
+        session.metadata = []
+        do {
+            try await session.export(to: url, as: url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
+            return true
+        } catch {
+            try Task.checkCancellation()
+            // Some containers cannot be copied to MOV. Retry with the encoder.
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            return false
+        }
+    }
+
+    /// Bake rotation into the library copy but preserve variable frame timing.
+    func normalizeVideo(to url: URL) async throws {
+        let size = CGSize(width: ceil(bounds.width / 2) * 2, height: ceil(bounds.height / 2) * 2)
+        let video = instructions(crop: CGRect(origin: .zero, size: size), size: size, fps: 30)
+        video.sourceTrackIDForFrameTiming = track.trackID
+        try await encode(video, to: url)
     }
 
     func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int,
@@ -115,10 +147,14 @@ public struct MovieComposition {
             try await writer.finish()
             return
         }
+        try await encode(instructions(crop: crop, size: size, fps: fps), to: url)
+    }
+
+    private func encode(_ video: AVVideoComposition, to url: URL) async throws {
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw MediaError("Cannot start the movie encoder.")
         }
-        session.videoComposition = instructions(crop: crop, size: size, fps: fps)
+        session.videoComposition = video
         session.shouldOptimizeForNetworkUse = true
         try Task.checkCancellation()
         try await session.export(to: url, as: url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
