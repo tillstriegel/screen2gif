@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 public actor GIFFrames {
     public nonisolated let size: CGSize
     public nonisolated let bytes: Int
+    /// Share the same snapshot used for preview, even if the sheet closes
+    /// and removes its temporary file before the recipient reads it.
+    public nonisolated let previewData: Data?
     public nonisolated let delays: [Double]
     public nonisolated let starts: [Double]
     public nonisolated let duration: Double
@@ -47,6 +50,7 @@ public actor GIFFrames {
             throw MediaError("Cannot open this GIF. Check that the file is still available.")
         }
         self.source = source
+        previewData = encoded
         size = CGSize(width: width, height: height)
         if let encoded { bytes = encoded.count }
         else { bytes = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0 }

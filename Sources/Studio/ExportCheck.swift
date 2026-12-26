@@ -50,11 +50,10 @@ func checkExportWorkflow() async {
         direct.clearContents()
         direct.setString("Newer copy", forType: .string)
         await studio.work?.value
-        guard direct.string(forType: .string) == "Newer copy", let fallback = studio.preview, fallback.clipboardChanged else {
+        guard direct.string(forType: .string) == "Newer copy", studio.preview?.clipboardChanged == true else {
             throw MediaError("A GIF export replaced newer clipboard content or lost the finished GIF.")
         }
-        let recovered = try Data(contentsOf: fallback.url)
-        studio.preview = nil
+        let recovered = try await receivePreview(afterClosing: studio)
         studio.export(.copyGIF(ClipboardRequest(direct)))
         await studio.work?.value
         precondition(studio.available && studio.current == expected && studio.preview == nil)
@@ -74,7 +73,7 @@ func checkExportWorkflow() async {
         let bytes = try Data(contentsOf: url)
         precondition(direct.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes && recovered == bytes)
         precondition(studio.exportNotice == nil)
-        print("Copy GIF matched the selection preview. Cancellation and export preserved newer clipboard items.")
+        print("Copy, drag and share matched the preview. Cancellation and export preserved newer clipboard items.")
         let pasteboard = NSPasteboard.withUniqueName()
         let copied = try studio.preview?.copyGIF(to: ClipboardRequest(pasteboard))
         precondition(copied == true)
@@ -167,6 +166,32 @@ func checkExportWorkflow() async {
     } catch {
         print("Export check failed: \(error)")
         exit(1)
+    }
+}
+
+@MainActor
+private func receivePreview(afterClosing studio: Studio) async throws -> Data {
+    let provider = NSItemProvider()
+    defer { withExtendedLifetime(provider) {} }
+    guard let file = studio.preview, let draft = file.draft,
+          let data = try await GIFFrames(preview: draft).previewData else {
+        throw MediaError("Missing GIF preview.")
+    }
+    provider.register(GIFTransfer(name: file.name, data: data))
+    studio.preview = nil
+    guard !FileManager.default.fileExists(atPath: file.url.path) else {
+        throw MediaError("The preview left a temporary file.")
+    }
+    return try await withCheckedThrowingContinuation { result in
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.gif.identifier) { url, error in
+            do {
+                guard let url else { throw error ?? MediaError("Missing GIF attachment.") }
+                guard url.lastPathComponent == "Moving circle – Selection.gif" else {
+                    throw MediaError("The GIF attachment lost its name.")
+                }
+                result.resume(returning: try Data(contentsOf: url))
+            } catch { result.resume(throwing: error) }
+        }
     }
 }
 

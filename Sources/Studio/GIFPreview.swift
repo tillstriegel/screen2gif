@@ -1,5 +1,16 @@
 import SwiftUI
 import Media
+import UniformTypeIdentifiers
+
+struct GIFTransfer: Transferable {
+    let name: String
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .gif) { $0.data }
+            .suggestedFileName { $0.name }
+    }
+}
 
 struct GIFPreview: View {
     @ObservedObject var studio: Studio
@@ -13,11 +24,20 @@ struct GIFPreview: View {
     @State private var copied = false
     @State private var error: String?
 
+    private var transfer: GIFTransfer? {
+        guard file.draft != nil, let data = frames?.previewData else { return nil }
+        return GIFTransfer(name: file.name, data: data)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: "photo.on.rectangle.angled").foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(file.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                let title = Label(file.name, systemImage: "photo.on.rectangle.angled")
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
+                if let transfer {
+                    title.contentShape(Rectangle()).draggable(transfer)
+                        .help("Drag the GIF to another app")
+                } else { title }
                 Spacer()
                 if let frames, let displayed, file.source?.time(for: displayed, count: frames.delays.count) != nil {
                     if reference != nil {
@@ -53,7 +73,10 @@ struct GIFPreview: View {
                             .foregroundStyle(.secondary).font(.callout.monospacedDigit())
                     }
                     Spacer()
-                    if file.draft != nil {
+                    if let transfer {
+                        ShareLink(item: transfer, preview: SharePreview(file.name)) {
+                            Label("Share GIF", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                        }.help("Share this GIF without saving it first")
                         Button { copyGIF() } label: {
                             Label(copied ? "Copied" : "Copy GIF", systemImage: copied ? "checkmark" : "doc.on.doc")
                         }.keyboardShortcut("c")
