@@ -1,6 +1,5 @@
 import SwiftUI
 import Media
-import UniformTypeIdentifiers
 
 @MainActor
 final class Studio: ObservableObject {
@@ -37,6 +36,7 @@ final class Studio: ObservableObject {
             if oldValue?.url != preview?.url { oldValue?.draft?.discard() }
         }
     }
+    @Published var importReport: ImportReport?
     @Published var selectionOnly = false
     @Published var preferBuiltIn = UserDefaults.standard.bool(forKey: "preferBuiltIn") {
         didSet { UserDefaults.standard.set(preferBuiltIn, forKey: "preferBuiltIn") }
@@ -73,7 +73,7 @@ final class Studio: ObservableObject {
     var current: Project? { projects.first { $0.id == selected } }
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
-            pauseReview == nil && !settingsOpen && !confirmTrash && !recoveryOpen
+            pauseReview == nil && importReport == nil && !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
     init() {
@@ -268,61 +268,10 @@ final class Studio: ObservableObject {
         }
     }
 
-    func browse() {
-        guard available else { return }
-        show()
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie]
-        panel.allowsMultipleSelection = true
-        panel.message = "Choose videos, GIFs or a sequence of still images."
-        if panel.runModal() == .OK { importFiles(panel.urls) }
-    }
-
-    func importFiles(_ files: [URL]) {
-        guard available, let first = files.first else { return }
-        show()
-        playback.pause()
-        busy = MediaProgress("Importing media")
-        let fps = imageFPS
-        let engine = mediaEngine
-        let videos = files.allSatisfy { url in
-            UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true ||
-                url.pathExtension.lowercased() == "gif"
-        }
-        let groups = videos ? files.map { [$0] } : [files]
-        work = Task.detached {
-            do {
-                for (index, group) in groups.enumerated() {
-                    try Task.checkCancellation()
-                    let url = await Self.tempMovie()
-                    defer { try? FileManager.default.removeItem(at: url) }
-                    if groups.count > 1 {
-                        await self.importProgress(index + 1, total: groups.count)
-                    }
-                    try await ImportMedia.convert(group, to: url, imageFPS: fps, engine: engine)
-                    try Task.checkCancellation()
-                    let title = group.count > 1 ? "Image sequence" :
-                        (group.first ?? first).deletingPathExtension().lastPathComponent
-                    let project = try await Project.create(from: url, title: title)
-                    await self.insert(project)
-                }
-                await self.complete()
-            } catch { await self.complete(error) }
-        }
-    }
-
-    private func importProgress(_ index: Int, total: Int) {
-        busy = MediaProgress("Importing movie \(index) of \(total)", fraction: Double(index - 1) / Double(total))
-    }
-
     private func insert(_ project: Project) {
         projects.append(project)
         projects.sort(by: Project.libraryOrder)
         select(project)
-    }
-
-    static func tempMovie() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     }
 
     func keepForRecovery(_ draft: RecordingDraft) {

@@ -119,11 +119,55 @@ func checkExportWorkflow() async {
         try await checkRecovery(project)
         try await checkProjectCopies(studio)
         try await checkPauses(studio)
+        try await checkImports(Studio(), movie: project.movie, images: images)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    let first = folder.appendingPathComponent("First.mov")
+    let unreadable = folder.appendingPathComponent("Retry.mov")
+    let last = folder.appendingPathComponent("Last.mov")
+    try files.copyItem(at: movie, to: first)
+    try Data("Incomplete".utf8).write(to: unreadable)
+    try files.copyItem(at: movie, to: last)
+    let initial = studio.projects.count
+    studio.imageFPS = 2
+    studio.importFiles([first, images[1], unreadable, images[0], last])
+    await studio.work?.value
+    guard let report = studio.importReport else { throw MediaError("Missing import summary.") }
+    precondition(!studio.available && studio.current?.title == "Last")
+    precondition(report.projects.map(\.title) == ["First", "Image sequence", "Last"])
+    precondition(report.projects[1].seconds == 1 && report.failures.map(\.files) == [[unreadable]])
+    precondition(studio.projects.count == initial + 3 && studio.error == nil)
+    studio.retryImports()
+    await studio.work?.value
+    precondition(studio.importReport?.failures.count == 1 && studio.projects.count == initial + 3)
+    try Data(contentsOf: movie).write(to: unreadable)
+    studio.retryImports()
+    await studio.work?.value
+    precondition(studio.available && studio.projects.count == initial + 4 && studio.current?.title == "Retry")
+    studio.importFiles([images[0], images[1]], combineImages: false)
+    await studio.work?.value
+    precondition(studio.projects.count == initial + 6 && studio.current?.seconds == 0.5)
+    let cancelled = Task {
+        await ImportReport.run([[first], [last]], fps: 2, engine: .builtIn) { progress in
+            if progress.fraction == 0.5 { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+    }
+    let kept = await cancelled.value
+    precondition(cancelled.isCancelled && kept.failures.isEmpty && kept.projects.map(\.title) == ["First"])
+    let reloaded = try Project.loadAll()
+    precondition(reloaded.count == initial + 7 && reloaded.contains { $0.id == kept.projects.first?.id })
+    print("Mixed imports, individual stills, retry without duplicates and partial cancellation passed")
 }
 
 @MainActor

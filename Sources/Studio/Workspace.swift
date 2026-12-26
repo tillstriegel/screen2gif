@@ -72,6 +72,7 @@ struct Workspace: View {
                         }
                         if let detail = status.detail {
                             Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                                .lineLimit(2).truncationMode(.middle)
                         }
                         if studio.work?.isCancelled == false {
                             Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
@@ -110,6 +111,7 @@ struct Workspace: View {
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
         .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
         .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
+        .sheet(item: $studio.importReport) { report in ImportSummary(studio: studio, report: report) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .sheet(isPresented: $studio.recoveryOpen) { LibraryRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {

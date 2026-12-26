@@ -3,18 +3,39 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum ImportMedia {
-    public static func convert(_ files: [URL], to destination: URL, imageFPS: Int,
-                               engine: MediaEngine = .preferred) async throws {
-        guard let first = files.first else { throw MediaError("Select a movie or images.") }
-        // ImageIO can create a lazy source for an MP4 even when it cannot decode a still.
-        func isStill(_ url: URL) -> Bool {
-            if let type = UTType(filenameExtension: url.pathExtension) {
-                if type.conforms(to: .movie) || type == .gif { return false }
-                if type.conforms(to: .image) { return true }
-            }
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
-            return CGImageSourceGetCount(source) > 0
+    // ImageIO can create a lazy source for a movie it cannot decode as a still.
+    private static func isStill(_ url: URL) -> Bool {
+        if let type = UTType(filenameExtension: url.pathExtension) {
+            if type.conforms(to: .movie) || type == .gif { return false }
+            if type.conforms(to: .image) { return true }
         }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+
+    /// Keep a still sequence in the position of its first image. Movies and
+    /// animated GIFs each have their own timing and always open separately.
+    public static func groups(_ files: [URL], combineImages: Bool) async throws -> [[URL]] {
+        var groups: [[URL]] = []
+        var sequence: Int?
+        for file in files {
+            try Task.checkCancellation()
+            if combineImages && isStill(file) {
+                if let sequence {
+                    groups[sequence].append(file)
+                    continue
+                }
+                sequence = groups.count
+            }
+            groups.append([file])
+        }
+        return groups
+    }
+
+    public static func convert(_ files: [URL], to destination: URL, imageFPS: Int,
+                               engine: MediaEngine = .preferred,
+                               progress: (MediaProgress) -> Void = { _ in }) async throws {
+        guard let first = files.first else { throw MediaError("Select a movie or images.") }
         let sequence = files.count > 1 || isStill(first)
         guard (1...30).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 30 fps.") }
         if sequence && !files.allSatisfy(isStill) {
@@ -26,7 +47,8 @@ public enum ImportMedia {
         defer { try? FileManager.default.removeItem(at: output) }
         if sequence || first.pathExtension.lowercased() == "gif" {
             let ordered = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            try await importImages(ordered, animated: !sequence, imageFPS: imageFPS, to: output, engine: engine)
+            try await importImages(ordered, animated: !sequence, imageFPS: imageFPS, to: output,
+                                   engine: engine, progress: progress)
         } else {
             try await importMovie(first, to: output, engine: engine)
         }

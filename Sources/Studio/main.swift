@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func application(_ sender: NSApplication, open urls: [URL]) {
         let files = urls.filter(\.isFileURL)
-        if window == nil { pendingFiles = files }
+        if window == nil { pendingFiles.append(contentsOf: files) }
         else if studio.available { studio.importFiles(files) }
         else { sender.reply(toOpenOrPrint: .failure); return }
         sender.reply(toOpenOrPrint: .success)

@@ -5,7 +5,7 @@ import ImageIO
 extension ImportMedia {
     /// Keep a sample for every image. GIF delays are whole hundredths of a second.
     static func importImages(_ files: [URL], animated: Bool, imageFPS: Int, to destination: URL,
-                             engine: MediaEngine) async throws {
+                             engine: MediaEngine, progress: (MediaProgress) -> Void) async throws {
         let context = CIContext(options: [.cacheIntermediates: false])
         let color = CGColorSpace(name: CGColorSpace.sRGB)!
         var writer: FrameWriter?
@@ -13,7 +13,7 @@ extension ImportMedia {
         let rate = animated ? 100 : imageFPS
         defer { writer?.cancel() }
 
-        for url in files {
+        for (fileIndex, url) in files.enumerated() {
             try Task.checkCancellation()
             let source = try imageSource(url, useFFmpeg: !animated && engine == .ffmpeg)
             let count = animated ? CGImageSourceGetCount(source) : 1
@@ -46,6 +46,11 @@ extension ImportMedia {
                 }
                 guard let writer else { throw MediaError("Cannot create the image sequence.") }
                 try await writer.appendWhenReady(buffer, holdingFor: ticks)
+                let frame = animated ? index : fileIndex
+                let total = animated ? count : files.count
+                if frame % max(1, total / 100) == 0 || frame == total - 1 {
+                    progress(.frame(animated ? "Importing GIF" : "Importing images", index: frame, count: total))
+                }
             }
         }
         guard let writer else { throw MediaError("This image has no frames.") }

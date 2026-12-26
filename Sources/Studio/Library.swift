@@ -78,6 +78,7 @@ struct Project: Identifiable, Codable, Equatable {
         generator.maximumSize = CGSize(width: 360, height: 220)
         let poster = try await generator.image(at: .zero).image
         let jpeg = NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+        try Task.checkCancellation()
         try project.install(poster: jpeg) {
             try FileManager.default.moveItem(at: movie, to: project.movie)
         }
