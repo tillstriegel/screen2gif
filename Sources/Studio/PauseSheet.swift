@@ -4,15 +4,11 @@ import Media
 struct PauseSheet: View {
     @ObservedObject var studio: Studio
     let review: PauseReview
-    @State private var minimum = PauseFinder.minimum
-    @State private var keep = 1.0
-    @State private var skipped = Set<Range<Double>>()
+    @State private var choices = PauseChoices()
     @State private var selected: Range<Double>?
 
     var body: some View {
-        let pauses = review.pauses.filter { $0.upperBound - $0.lowerBound >= minimum - 0.000001 }
-        let included = pauses.filter { !skipped.contains($0) }
-        let edits = PauseEdits(pauses: included, keeping: keep)
+        let (pauses, edits) = choices.selection(in: review.pauses)
         VStack(alignment: .leading, spacing: 16) {
             Text("Shorten pauses").font(.title2.bold())
             if review.pauses.isEmpty {
@@ -26,15 +22,15 @@ struct PauseSheet: View {
                 Text("Review the parts where the picture stays still. Uncheck any pause you want to keep in full.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 22) {
-                    Picker("Find pauses of at least", selection: $minimum) {
+                    Picker("Find pauses of at least", selection: $choices.minimum) {
                         ForEach([2.0, 3, 5, 10], id: \.self) { Text("\($0.formatted()) s") }
                     }.fixedSize()
-                    Picker("Shorten each to", selection: $keep) {
+                    Picker("Shorten each to", selection: $choices.keep) {
                         ForEach([0.25, 0.5, 1, 1.5], id: \.self) { Text("\($0.formatted()) s") }
                     }.fixedSize()
                 }
                 HStack(alignment: .top, spacing: 18) {
-                    pauseList(pauses, count: included.count)
+                    pauseList(pauses, count: edits.cuts.count)
                     if let active = selected.flatMap({ pauses.contains($0) ? $0 : nil }) ?? pauses.first {
                         PausePreview(project: review.project, pause: active, edits: edits)
                     } else {
@@ -48,8 +44,11 @@ struct PauseSheet: View {
                         .monospacedDigit().help("Total duration before and after the edit")
                     Spacer()
                     Button("Cancel") { studio.pauseReview = nil }.keyboardShortcut(.cancelAction)
-                    Button("Shorten Pauses") { studio.shortenPauses(edits) }
-                        .keyboardShortcut(.defaultAction).disabled(included.isEmpty)
+                    // Return can invoke an older action. Read the current
+                    // checkboxes and durations when the action runs.
+                    Button("Shorten Pauses") {
+                        studio.shortenPauses(choices.selection(in: review.pauses).edits)
+                    }.keyboardShortcut(.defaultAction).disabled(edits.cuts.isEmpty)
                 }
             }
         }
@@ -61,15 +60,15 @@ struct PauseSheet: View {
             HStack {
                 Text("\(count) of \(pauses.count)").foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                Button("All") { skipped.subtract(pauses) }.disabled(count == pauses.count)
-                Button("None") { skipped.formUnion(pauses) }.disabled(count == 0)
+                Button("All") { choices.skipped.subtract(pauses) }.disabled(count == pauses.count)
+                Button("None") { choices.skipped.formUnion(pauses) }.disabled(count == 0)
             }.controlSize(.small)
             List(pauses, id: \.self, selection: $selected) { pause in
                 HStack {
                     Toggle("Shorten pause at \(timecode(pause.lowerBound))", isOn: Binding(
-                        get: { !skipped.contains(pause) },
+                        get: { !choices.skipped.contains(pause) },
                         set: { include in
-                            if include { skipped.remove(pause) } else { skipped.insert(pause) }
+                            if include { choices.skipped.remove(pause) } else { choices.skipped.insert(pause) }
                             selected = pause
                         }
                     )).labelsHidden()

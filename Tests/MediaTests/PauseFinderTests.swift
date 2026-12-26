@@ -65,6 +65,24 @@ struct PauseFinderTests {
         #expect(project.timeline == timeline)
     }
 
+    @Test func onlyCheckedAndVisiblePausesAreShortened() {
+        let first = 0.2..<2.5
+        let last = 3.0..<7.5
+        let pauses = [first, last]
+        var choices = PauseChoices()
+        #expect(choices.selection(in: pauses).edits.cuts.count == 2)
+        choices.skipped.insert(first)
+        #expect(choices.selection(in: pauses).edits.cuts == [3.5..<7.0])
+        choices.skipped = [last]
+        #expect(choices.selection(in: pauses).edits.cuts == [0.7..<2.0])
+        choices.minimum = 3
+        #expect(choices.selection(in: pauses).visible == [last])
+        #expect(choices.selection(in: pauses).edits.cuts.isEmpty)
+        choices.skipped.removeAll()
+        choices.keep = 0.5
+        #expect(choices.selection(in: pauses).edits.cuts == [3.25..<7.25])
+    }
+
     @Test func severalCutsCanShareAClipOrSpanRepeatedSections() throws {
         var timeline = Timeline(duration: 6)
         timeline.setAnnotation(caption, during: 1..<2)

@@ -8,6 +8,18 @@ struct PauseReview: Identifiable {
     var id: UUID { project.id }
 }
 
+struct PauseChoices {
+    var minimum = PauseFinder.minimum
+    var keep = 1.0
+    var skipped = Set<Range<Double>>()
+
+    func selection(in pauses: [Range<Double>]) -> (visible: [Range<Double>], edits: PauseEdits) {
+        let visible = pauses.filter { $0.upperBound - $0.lowerBound >= minimum - 0.000001 }
+        let included = visible.filter { !skipped.contains($0) }
+        return (visible, PauseEdits(pauses: included, keeping: keep))
+    }
+}
+
 /// Times refer to the original edit until the user applies all the cuts.
 struct PauseEdits: Equatable {
     let cuts: [Range<Double>]
