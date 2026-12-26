@@ -2,6 +2,28 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// Seek on the original video. A thumbnail and a saved still at the same
+/// playhead position must agree, even after moving or retiming a short clip.
+public struct MovieStills {
+    let asset: AVURLAsset
+    let start: CMTime
+    let timeline: Timeline
+
+    public func time(at position: Double) -> CMTime? {
+        guard let time = timeline.sourceFrame(at: position) else { return nil }
+        return start + CMTime(seconds: time, preferredTimescale: MovieComposition.editTimeScale)
+    }
+
+    public func generator(maximumSize: CGSize = .zero) -> AVAssetImageGenerator {
+        let reader = AVAssetImageGenerator(asset: asset)
+        reader.maximumSize = maximumSize
+        reader.appliesPreferredTrackTransform = true
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        return reader
+    }
+}
+
 extension Export {
     /// Capture the edited playhead at the original pixel size. A still uses
     /// the marks visible at that instant, independent of the GIF frame rate.
@@ -13,17 +35,13 @@ extension Export {
             throw MediaError("Choose a frame on the timeline.")
         }
         let asset = AVURLAsset(url: source)
-        guard let time = timeline.sourceFrame(at: position),
-              let track = try await asset.loadTracks(withMediaType: .video).first else {
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw MediaError("Cannot read the current video frame.")
         }
         let start = try await track.load(.timeRange).start
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let requested = start + CMTime(seconds: time, preferredTimescale: MovieComposition.editTimeScale)
-        let frame = try await generator.image(at: requested).image
+        let stills = MovieStills(asset: asset, start: start, timeline: timeline)
+        guard let time = stills.time(at: position) else { throw MediaError("Cannot locate this frame.") }
+        let frame = try await stills.generator().image(at: time).image
         try Task.checkCancellation()
         let bounds = CGRect(x: 0, y: 0, width: frame.width, height: frame.height)
         let crop = timeline.crop ?? bounds

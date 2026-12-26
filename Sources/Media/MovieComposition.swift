@@ -25,6 +25,7 @@ public struct MovieComposition {
     public static let editTimeScale: CMTimeScale = 144_000_000
     public let asset: AVMutableComposition
     public let stepper: FrameStepper
+    public let stills: MovieStills
     let track: AVMutableCompositionTrack
     let duration: CMTime
     let decoderRestarts: [CMTime]
@@ -60,6 +61,7 @@ public struct MovieComposition {
             throw MediaError("Cannot create a video track.")
         }
         let edits = timeline ?? Timeline(duration: range.duration.seconds)
+        stills = MovieStills(asset: movie, start: range.start, timeline: edits)
         // A movie edit list can offset reordered H.264 frames. Sample cursors
         // use media timestamps, while the composition uses track timestamps.
         let segments = try? await input.load(.segments)

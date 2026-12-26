@@ -24,7 +24,7 @@ final class Playback: ObservableObject {
     private var loading: Task<Void, Never>?
     private var thumbnails: Task<Void, Never>?
     private var duration: Double { timelineWindow.duration }
-    private var stepper: FrameStepper?
+    private var movie: MovieComposition?
     private var pendingSeek = 0.0
 
     init() {
@@ -53,7 +53,7 @@ final class Playback: ObservableObject {
         end = nil
         player.replaceCurrentItem(with: nil)
         frames = [:]
-        stepper = nil
+        movie = nil
         let length = project?.timeline.duration ?? 0
         timelineWindow = window.flatMap { $0.duration == length ? $0 : nil } ?? TimelineWindow(duration: length)
         selection = 0..<duration
@@ -64,9 +64,8 @@ final class Playback: ObservableObject {
             do {
                 let movie = try await MovieComposition(source: project.movie, timeline: project.timeline)
                 try Task.checkCancellation()
-                let composition = movie.asset
-                stepper = movie.stepper
-                let item = AVPlayerItem(asset: composition)
+                self.movie = movie
+                let item = AVPlayerItem(asset: movie.asset)
                 player.replaceCurrentItem(with: item)
                 seek(pendingSeek, reveal: false)
                 end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
@@ -93,21 +92,24 @@ final class Playback: ObservableObject {
     private func loadThumbnails() {
         thumbnails?.cancel()
         frames = [:]
-        guard let asset = player.currentItem?.asset else { return }
+        guard let stills = movie?.stills else { return }
         let window = timelineWindow
         thumbnails = Task { [weak self] in
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.maximumSize = CGSize(width: 200, height: 128)
-            generator.requestedTimeToleranceAfter = .zero
-            generator.requestedTimeToleranceBefore = .zero
+            guard !Task.isCancelled else { return }
+            let generator = stills.generator(maximumSize: CGSize(width: 200, height: 128))
             var images: [Int: Thumbnail] = [:]
+            // Separate requests can share a source frame. A batch seek can
+            // fail on the second request when a still lasts several seconds.
             for i in 0..<Self.thumbnailCount {
                 guard !Task.isCancelled else { return }
                 let offset = window.length * (Double(i) + 0.25) / Double(Self.thumbnailCount)
                 let time = window.range.lowerBound + offset
-                if let frame = try? await generator.image(at: time.frameTime) {
-                    images[i] = Thumbnail(image: frame.image, time: time)
-                }
+                guard let request = stills.time(at: time),
+                      let frame = try? await generator.image(at: request) else { continue }
+                guard !Task.isCancelled else { return }
+                images[i] = Thumbnail(image: frame.image, time: time)
+                // Show the first picture immediately, then update in groups.
+                if images.count == 1 || images.count.isMultiple(of: 4) { self?.frames = images }
             }
             if !Task.isCancelled { self?.frames = images }
         }
@@ -142,7 +144,7 @@ final class Playback: ObservableObject {
     }
 
     func step(_ count: Int) {
-        guard let stepper else { return }
+        guard let stepper = movie?.stepper else { return }
         pause()
         var target = position
         for _ in 0..<abs(count) {
@@ -152,7 +154,7 @@ final class Playback: ObservableObject {
     }
 
     func jumpToCut(forward: Bool) {
-        guard let stepper else { return }
+        guard let stepper = movie?.stepper else { return }
         pause()
         seek(stepper.boundary(from: position, forward: forward))
     }

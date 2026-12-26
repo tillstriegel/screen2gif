@@ -495,19 +495,35 @@ private func checkRecovery(_ original: Project) async throws {
 
 @MainActor
 private func checkSelectionPlayback(_ playback: Playback) async throws {
-    func waitFor(_ condition: () -> Bool) async throws {
+    func waitFor(_ task: String, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition() {
-            if ContinuousClock.now > deadline { throw MediaError("Timed out waiting for selection playback.") }
+            if ContinuousClock.now > deadline { throw MediaError("Timed out waiting for \(task).") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
-    try await waitFor { playback.player.currentItem?.status == .readyToPlay }
+    try await waitFor("the player to load") { playback.player.currentItem?.status == .readyToPlay }
+    let full = playback.timelineWindow
+    var startedStrip = false
+    let observer = playback.$frames.sink { frames in
+        if !frames.isEmpty && frames.count < Playback.thumbnailCount { startedStrip = true }
+    }
+    let close = full.zoom(by: 4, around: 1.5)
+    playback.show(close)
+    playback.show(close.centered(at: 2.5))
+    playback.show(close.centered(at: 0.5))
+    try await waitFor("the zoomed filmstrip") { playback.frames.count == Playback.thumbnailCount }
+    observer.cancel()
+    guard startedStrip, playback.frames.values.allSatisfy({ playback.timelineWindow.shows($0.time) }) else {
+        throw MediaError("The filmstrip did not update progressively for the visible range.")
+    }
+    playback.show(full)
+    print("Progressive thumbnails follow the most recent zoom and pan")
     playback.selection = 0.25..<0.65
     playback.loop = false
     playback.toggle(selectionOnly: true)
     precondition(playback.playingSelection && playback.position == 0.25)
-    try await waitFor { !playback.playing }
+    try await waitFor("selection playback to finish") { !playback.playing }
     precondition(playback.position == 0.65 && !playback.playingSelection)
     playback.loop = true
     playback.toggle(selectionOnly: true)

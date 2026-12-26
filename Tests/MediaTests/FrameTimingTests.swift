@@ -251,8 +251,15 @@ struct FrameTimingTests {
         var timeline = Timeline(duration: 1)
         timeline.apply(.moveToStart, to: (4.0 / 12)..<(7.0 / 12))
         timeline.apply(.speed(2), to: 0..<0.25)
-        let points = [0.0, 1.0 / 24, 2.0 / 24, 0.125, 0.125 + 1.0 / 12, timeline.duration]
-        for (time, color) in zip(points, [1, 2, 0, 0, 1, 2]) {
+        let stills = try await MovieComposition(source: url, timeline: timeline).stills
+        let reader = stills.generator(maximumSize: CGSize(width: 80, height: 45))
+        // A 60,000 Hz seek with one tick of tolerance crosses this boundary.
+        let before = 1.0 / 24 - 0.000005
+        let points = [0.0, before, 1.0 / 24, 2.0 / 24, 0.125, 0.125 + 1.0 / 12, timeline.duration]
+        for (time, color) in zip(points, [1, 1, 2, 0, 0, 1, 2]) {
+            let request = try #require(stills.time(at: time))
+            let small = try await reader.image(at: request).image
+            #expect(try channel(small) == color, "Filmstrip time \(time)")
             let data = try await Export.png(source: url, timeline: timeline, at: time)
             let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
             let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
