@@ -43,9 +43,9 @@ extension Studio {
         preview = PreviewFile(saved: url)
     }
 
-    enum ExportAction { case previewGIF, gif, mp4 }
+    enum ExportAction { case previewGIF, copyGIF, gif, mp4 }
 
-    func export(_ action: ExportAction) {
+    func export(_ action: ExportAction, pasteboard: NSPasteboard? = nil) {
         guard canExport, let project = current else { return }
         playback.pause()
         let timeline: Timeline
@@ -62,13 +62,14 @@ extension Studio {
         let suffix = selectionOnly ? " – Selection" : ""
         let name = project.title + suffix + (video ? ".mp4" : ".gif")
         let destination: URL?
-        if action == .previewGIF {
+        if action == .previewGIF || action == .copyGIF {
             destination = nil
         } else {
             guard let url = chooseDestination(name: name, video: video) else { return }
             destination = url
         }
         let engine = mediaEngine
+        copyNotice = nil
         busy = MediaProgress(action == .previewGIF ? "Preparing GIF preview" : "Preparing export")
         work = Task {
             do {
@@ -84,6 +85,11 @@ extension Studio {
                     busy = MediaProgress(video ? "Saving MP4" : "Saving GIF")
                     try await Task.detached { try file.save(to: destination) }.value
                     didExport(file.result, url: destination)
+                } else if action == .copyGIF {
+                    try PreviewFile(draft: file, name: name).copyGIF(to: pasteboard ?? .general)
+                    let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
+                    copyNotice = "GIF copied · \(size)"
+                    complete()
                 } else {
                     preview = PreviewFile(draft: file, name: name)
                     complete()

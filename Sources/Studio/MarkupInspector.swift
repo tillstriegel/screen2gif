@@ -91,9 +91,9 @@ struct MarkupInspector: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
             Divider()
-            Button { studio.export(.previewGIF) } label: {
-                Label("Preview GIF…", systemImage: "play.rectangle").frame(maxWidth: .infinity)
-            }.disabled(!studio.canExport).padding(16)
+            VStack(spacing: 8) {
+                GIFQuickActions(studio: studio, duration: project.timeline.duration)
+            }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
     }
 

@@ -38,6 +38,18 @@ func checkExportWorkflow() async {
         let expected = studio.current!
         let export = folder.appendingPathComponent("selection.gif")
 
+        let direct = NSPasteboard.withUniqueName()
+        defer { direct.releaseGlobally() }
+        direct.setString("Before copy", forType: .string)
+        studio.export(.copyGIF, pasteboard: direct)
+        studio.cancel()
+        await studio.work?.value
+        precondition(direct.string(forType: .string) == "Before copy" && studio.copyNotice == nil)
+        studio.export(.copyGIF, pasteboard: direct)
+        await studio.work?.value
+        precondition(studio.available && studio.current == expected && studio.preview == nil)
+        precondition(studio.copyNotice != nil && studio.error == nil)
+
         studio.export(.previewGIF)
         studio.cancel()
         await studio.work?.value
@@ -50,6 +62,9 @@ func checkExportWorkflow() async {
         precondition(abs(frames.delays.reduce(0, +) - 2) < 0.001)
         precondition(!studio.available && studio.current == expected && studio.current?.exportInfo == nil)
         let bytes = try Data(contentsOf: url)
+        precondition(direct.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes)
+        precondition(studio.copyNotice == nil)
+        print("Copy GIF matched the selection preview and cancellation preserved the previous clipboard")
         let pasteboard = NSPasteboard.withUniqueName()
         try studio.preview?.copyGIF(to: pasteboard)
         do {

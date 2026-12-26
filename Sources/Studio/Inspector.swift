@@ -61,11 +61,7 @@ struct Inspector: View {
                     Button { reveal(url) } label: { Label("Show previous export", systemImage: "folder") }
                         .buttonStyle(.borderless).help("Reveal the earlier file in Finder. Export again to share this edit.")
                 }
-                ExportRange(playback: studio.playback, selectionOnly: $studio.selectionOnly, duration: project.timeline.duration)
-                Button { studio.export(.previewGIF) } label: {
-                    Label("Preview GIF…", systemImage: "play.rectangle").frame(maxWidth: .infinity)
-                }.disabled(!studio.canExport)
-                    .help("Check the encoded GIF before saving (⌘P)")
+                GIFQuickActions(studio: studio, duration: project.timeline.duration)
                 Button { studio.export(.gif) } label: {
                     Label("Export GIF…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                 }.controlSize(.large).buttonStyle(.borderedProminent).tint(.studio)
@@ -148,6 +144,27 @@ struct Inspector: View {
 
     private func section(_ title: String) -> some View {
         Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    }
+}
+
+struct GIFQuickActions: View {
+    @ObservedObject var studio: Studio
+    let duration: Double
+
+    var body: some View {
+        ExportRange(playback: studio.playback, selectionOnly: $studio.selectionOnly, duration: duration)
+        HStack(spacing: 6) {
+            Button { studio.export(.previewGIF) } label: {
+                Label("Preview…", systemImage: "play.rectangle").frame(maxWidth: .infinity)
+            }
+            .accessibilityLabel("Preview GIF")
+            .help("Check the encoded GIF before saving (⌘P)")
+            Button { studio.export(.copyGIF) } label: {
+                Label("Copy GIF", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity)
+            }
+            .help("Copy the animated GIF without saving a file (⇧⌘C)")
+        }
+        .disabled(!studio.canExport)
     }
 }
 

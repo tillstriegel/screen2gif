@@ -25,6 +25,7 @@ final class Studio: ObservableObject {
     private var sessions: [UUID: EditingSession] = [:]
     @Published var error: String?
     @Published var busy: MediaProgress?
+    @Published var copyNotice: String?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
     @Published var markup: MarkupSession?
@@ -104,6 +105,7 @@ final class Studio: ObservableObject {
             sessions[selected] = EditingSession(state: state, undo: undoStack, redo: redoStack)
         }
         selected = project?.id
+        copyNotice = nil
         UserDefaults.standard.set(selected?.uuidString, forKey: "lastProject")
         let session = selected.flatMap { sessions.removeValue(forKey: $0) }
         selectionOnly = session?.state.selectionOnly ?? false

@@ -88,6 +88,20 @@ struct Workspace: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .top) {
+            if let notice = studio.copyNotice, studio.available {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    .padding(.top, 58).allowsHitTesting(false)
+            }
+        }
+        .task(id: studio.copyNotice) {
+            guard studio.copyNotice != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { studio.copyNotice = nil }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard studio.available, urls.allSatisfy(\.isFileURL) else { return false }
             studio.importFiles(urls)
