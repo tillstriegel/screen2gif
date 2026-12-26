@@ -141,6 +141,72 @@ struct ImageImportTests {
         try await check(files.reversed(), durations: Array(repeating: 1.0 / 2, count: 12), fps: 2)
     }
 
+    @Test func aFolderOpensAsOneOrderedSequenceWithoutFollowingLinksOrSubfolders() async throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: folder) }
+        let nested = folder.appendingPathComponent("Nested.png", isDirectory: true)
+        try files.createDirectory(at: nested, withIntermediateDirectories: false)
+        for (number, color) in [(10, 2), (1, 0), (2, 1)] {
+            let type: UTType = color == 0 ? .jpeg : .png
+            let url = folder.appendingPathComponent("Frame \(number)").appendingPathExtension(for: type)
+            let writer = try #require(CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(writer, try image(color), nil)
+            try #require(CGImageDestinationFinalize(writer))
+        }
+        let still = folder.appendingPathComponent("Frame 2.png")
+        try files.copyItem(at: still, to: nested.appendingPathComponent("Frame 4.png"))
+        try files.copyItem(at: still, to: folder.appendingPathComponent(".hidden.png"))
+        try files.createSymbolicLink(at: folder.appendingPathComponent("Frame 3.png"), withDestinationURL: still)
+        try Data("Notes".utf8).write(to: folder.appendingPathComponent("Read me.txt"))
+        let bare = URL(fileURLWithPath: folder.path, isDirectory: false)
+        let groups = try await ImportMedia.groups([still, bare, still, folder], combineImages: true)
+        #expect(groups == [[still, still], [bare], [folder]])
+        for input in [folder, bare] {
+            let output = folder.appendingPathComponent("result.mov")
+            defer { try? files.removeItem(at: output) }
+            try await ImportMedia.convert([input], to: output, imageFPS: 50, engine: .builtIn)
+            try await checkMovie(output, durations: [0.02, 0.02, 0.02])
+        }
+    }
+
+    @Test func emptyFoldersPackagesAndAnimationsGiveActionableErrors() async throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: folder) }
+        let output = folder.appendingPathComponent("result.mov")
+        func reject(_ item: URL, contains reason: String) async throws {
+            do {
+                try await ImportMedia.convert([item], to: output, imageFPS: 15, engine: .builtIn)
+                Issue.record("Unexpectedly imported \(item.lastPathComponent)")
+            } catch let error as MediaError {
+                #expect(error.localizedDescription.localizedCaseInsensitiveContains(reason))
+            }
+            #expect(!files.fileExists(atPath: output.path))
+        }
+        try await reject(folder, contains: "no images")
+        let package = folder.appendingPathComponent("Demo.app", isDirectory: true)
+        try files.createDirectory(at: package, withIntermediateDirectories: false)
+        let link = folder.appendingPathComponent("Alias", isDirectory: true)
+        try files.createSymbolicLink(at: link, withDestinationURL: package)
+        let still = package.appendingPathComponent("Icon.png")
+        let writer = try #require(CGImageDestinationCreateWithURL(still as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, try image(1), nil)
+        try #require(CGImageDestinationFinalize(writer))
+        try await reject(package, contains: "folder")
+        try await reject(link, contains: "folder")
+        let animation = folder.appendingPathComponent("Intro.png")
+        let target = try #require(CGImageDestinationCreateWithURL(animation as CFURL, UTType.png.identifier as CFString, 2, nil))
+        for index in 0..<2 {
+            let info = [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.3]]
+            CGImageDestinationAddImage(target, try image(index), info as CFDictionary)
+        }
+        try #require(CGImageDestinationFinalize(target))
+        try await reject(folder, contains: "Intro.png")
+    }
+
     @Test func gifFramesKeepShortFlashesAndTheLastHold() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -71,6 +71,11 @@ extension ImportMedia {
                     elapsed += animationDelay(in: info) ?? 0.1
                     ticks = max(1, Int64((elapsed * Double(scale)).rounded()) - written)
                     written += ticks
+                } else if animationDelay(in: info) != nil ||
+                            (CGImageSourceGetCount(source) > 1 && info?[kCGImagePropertyGIFDictionary] != nil) {
+                    // Inspect a folder image when it is open for decoding.
+                    // A separate pass would read every file twice.
+                    throw MediaError("Import \(name) separately. A sequence needs still images.")
                 }
                 let buffer = try autoreleasepool {
                     guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else {
@@ -79,7 +84,9 @@ extension ImportMedia {
                     let orientation = info?[kCGImagePropertyOrientation] as? Int32 ?? 1
                     let input = CIImage(cgImage: image).oriented(forExifOrientation: orientation)
                     if writer == nil { size = input.extent.size }
-                    guard size == input.extent.size else { throw MediaError("Use images with matching dimensions.") }
+                    guard size == input.extent.size else {
+                        throw MediaError("\(name) has a different size. Use images with matching dimensions.")
+                    }
                     let width = Int(ceil(size.width / 2)) * 2
                     let height = Int(ceil(size.height / 2)) * 2
                     if writer == nil {

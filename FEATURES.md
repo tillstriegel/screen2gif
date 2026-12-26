@@ -19,7 +19,7 @@ This project tracks 59 workflows from its original comparison with [Gifox 2.10 f
 - [Record](docs/guide.md#record) in a pinned area, split a take into clips, or stop and copy a GIF with your default preset.
 - [Edit](docs/guide.md#edit) a selection by time or frame, hold a picture, or review and shorten pauses.
 - [Add timed marks](docs/guide.md#markup) with covers, highlights, arrows, captions, and numbered steps.
-- [Check compression](docs/guide.md#preview-and-save) against the edited frame. Export GIF, animated PNG, WebP with FFmpeg, silent MP4, or a single PNG.
+- [Check compression](docs/guide.md#preview-and-save) against the edited frame. Export GIF, animated PNG, WebP with FFmpeg, silent MP4, a single PNG or a numbered PNG sequence.
 - [Manage projects](docs/guide.md#manage-projects) with search, pins, editable copies, combined timelines, and batch export.
 - [Recover](docs/guide.md#recover-your-work) a readable part of an interrupted recording or restore a backup of project settings.
 

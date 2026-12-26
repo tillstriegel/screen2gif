@@ -164,6 +164,7 @@ func checkExportWorkflow() async {
         try await checkPasting(Studio(), gif: bytes, images: images)
         try await checkProjectDocuments(Studio(), source: project, in: folder, images: images)
         try await checkSampleProject(Studio())
+        try await checkImageFolders(Studio(), in: folder.appendingPathComponent("Image exports"))
         exit(0)
     } catch {
         print("Export check failed: \(error)")
@@ -197,6 +198,29 @@ private func checkPNGSequence(_ studio: Studio, in folder: URL) async throws {
     let results = try files.contentsOfDirectory(atPath: target.path)
     precondition(results.count == 2 && studio.current?.exportForSharing != nil)
     print("Selected PNG sequence, cancellation, folder collision and previous GIF passed")
+}
+
+@MainActor
+private func checkImageFolders(_ studio: Studio, in folder: URL) async throws {
+    let files = FileManager.default
+    let outputs = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+    let empty = folder.appendingPathComponent("New frames.v2", isDirectory: true)
+    try files.createDirectory(at: empty, withIntermediateDirectories: false)
+    let count = studio.projects.count
+    studio.imageFPS = 10
+    studio.importFiles(outputs + [empty], combineImages: false)
+    await studio.work?.value
+    guard let report = studio.importReport else { throw MediaError("The empty image folder was missed.") }
+    precondition(report.failures.map(\.files) == [[empty]])
+    precondition(report.projects.map(\.title) == outputs.map(\.lastPathComponent))
+    precondition(report.projects.count == 2 && report.projects.allSatisfy { $0.seconds == 1.5 })
+    try files.copyItem(at: outputs[0].appendingPathComponent("Frame-0001.png"),
+                       to: empty.appendingPathComponent("New.png"))
+    studio.retryImports()
+    await studio.work?.value
+    precondition(studio.available && studio.current?.title == "New frames.v2")
+    precondition(studio.projects.count == count + 3 && studio.current?.seconds == 0.1)
+    print("Reimported both PNG folders with original timing and retried only the empty folder")
 }
 
 @MainActor

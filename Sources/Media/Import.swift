@@ -26,7 +26,7 @@ public enum ImportMedia {
         var sequence: Int?
         for file in files {
             try Task.checkCancellation()
-            if combineImages && !file.hasDirectoryPath && kind(of: file) == .still {
+            if combineImages && !isFolder(file) && kind(of: file) == .still {
                 if let sequence {
                     groups[sequence].append(file)
                     continue
@@ -38,21 +38,65 @@ public enum ImportMedia {
         return groups
     }
 
+    /// A file URL on the pasteboard may omit the final slash.
+    public static func isFolder(_ url: URL) -> Bool {
+        url.hasDirectoryPath || (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    /// Only read visible pictures directly inside the selected folder.
+    /// In particular, never descend into a project package or follow aliases.
+    private static func images(in folder: URL) throws -> [URL] {
+        let info = try folder.resourceValues(forKeys: [.isPackageKey, .isSymbolicLinkKey])
+        guard info.isPackage != true, info.isSymbolicLink != true else {
+            throw MediaError("Choose the original folder of still images.")
+        }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isAliasFileKey]
+        let contents = try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        var images: [URL] = []
+        for file in contents {
+            try Task.checkCancellation()
+            guard UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true ||
+                    file.pathExtension.lowercased() == "apng" else { continue }
+            let values = try file.resourceValues(forKeys: keys)
+            guard values.isRegularFile == true, values.isSymbolicLink != true,
+                  values.isAliasFile != true else { continue }
+            images.append(file)
+        }
+        guard !images.isEmpty else { throw MediaError("This folder contains no images. Choose a folder of still images.") }
+        return images
+    }
+
     public static func convert(_ files: [URL], to destination: URL, imageFPS: Int,
                                engine: MediaEngine = .preferred,
                                progress: (MediaProgress) -> Void = { _ in }) async throws {
-        guard let first = files.first else { throw MediaError("Select a movie or images.") }
-        let input = kind(of: first)
+        try Task.checkCancellation()
+        guard let first = files.first else { throw MediaError("Select a movie, images or an image folder.") }
         guard (1...50).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 50 fps.") }
-        if files.count > 1 && (input != .still || !files.dropFirst().allSatisfy({ kind(of: $0) == .still })) {
-            throw MediaError("Choose a single animation, a video or a sequence of still images.")
+        let folder = files.count == 1 && isFolder(first)
+        let sources = folder ? try images(in: first) : files
+        let input = folder || files.count > 1 ? .still : kind(of: first)
+        if files.count > 1 {
+            for file in files {
+                try Task.checkCancellation()
+                guard kind(of: file) == .still else {
+                    throw MediaError("Import \(file.lastPathComponent) separately. A sequence needs still images.")
+                }
+            }
         }
         try Task.checkCancellation()
         let output = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(destination.pathExtension)
         defer { try? FileManager.default.removeItem(at: output) }
         if input != .movie {
-            let ordered = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            // Finder sorting creates temporary strings for every comparison.
+            // Release them as we go, including on very large sequences.
+            let ordered = try sources.sorted { lhs, rhs in
+                try Task.checkCancellation()
+                return autoreleasepool {
+                    lhs.lastPathComponent.localizedStandardCompare(rhs.lastPathComponent) == .orderedAscending
+                }
+            }
             try await importImages(ordered, animated: input == .animation, imageFPS: imageFPS, to: output,
                                    engine: engine, progress: progress)
         } else {

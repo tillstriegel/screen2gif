@@ -32,7 +32,9 @@ Use **Settings → Shortcuts** to enable or change the global shortcuts. The def
 Press **⌘O**, drop files on the window or menu bar icon, or use Finder’s **Open With**. Paste an image, a screenshot, or files copied in Finder with **⌘V**.
 
 - Each movie or timed animation opens as a separate project. The app creates a silent editing copy and leaves the original in place.
-- Still images of the same dimensions form a sequence in filename order, so frame 2 precedes frame 10. Set **Settings → Media → Image sequence speed** first. Clear **Combine still images into one sequence** in the import panel for separate projects.
+- Still images of the same dimensions form a sequence in filename order, so frame 2 precedes frame 10. Clear **Combine selected stills into one sequence** in the import panel for separate projects.
+- Choose or drop a folder to import its still images as one sequence. Each folder becomes a separate project. The app skips hidden files, links and subfolders. Import animations separately.
+- Choose **Image sequence speed** in the import panel or in **Settings → Media**. The app remembers the speed for future imports, including files you paste or drop.
 - Imported GIF, animated PNG, and animated WebP files use their frame delays. FFmpeg can open additional movie formats.
 - If an import fails, review the affected items and retry them. Completed projects stay in the library.
 

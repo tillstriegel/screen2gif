@@ -62,7 +62,10 @@ struct ImportReport: Identifiable {
         for (index, group) in groups.enumerated() {
             if Task.isCancelled { break }
             guard let first = group.first else { continue }
-            let name = group.count > 1 ? "Image sequence" : first.deletingPathExtension().lastPathComponent
+            let name: String
+            if group.count > 1 { name = "Image sequence" }
+            else if ImportMedia.isFolder(first) && !ProjectDocument.recognizes(first) { name = first.lastPathComponent }
+            else { name = first.deletingPathExtension().lastPathComponent }
             func update(_ stage: MediaProgress) {
                 guard groups.count > 1 else { progress(stage); return }
                 let fraction = (Double(index) + (stage.fraction ?? 0)) / Double(groups.count)
@@ -96,19 +99,33 @@ extension Studio {
         guard available else { return }
         show()
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie, ProjectDocument.type]
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = [.movie, .image, .folder, .mpeg4Movie, .quickTimeMovie, ProjectDocument.type]
         if let apng = UTType(filenameExtension: "apng") { panel.allowedContentTypes.append(apng) }
         if mediaEngine == .ffmpeg {
             panel.allowedContentTypes += ["mkv", "webm", "avi"].compactMap { UTType(filenameExtension: $0) }
         }
         panel.allowsMultipleSelection = true
-        panel.message = "Choose videos, images or screen2gif projects."
-        let combine = NSButton(checkboxWithTitle: "Combine still images into one sequence", target: nil, action: nil)
+        panel.message = "Choose videos, images or screen2gif projects. Each image folder opens as one sequence."
+        let combine = NSButton(checkboxWithTitle: "Combine selected stills into one sequence", target: nil, action: nil)
         combine.state = .on
-        combine.sizeToFit()
-        panel.accessoryView = combine
+        let speed = NSPopUpButton(frame: .zero, pullsDown: false)
+        speed.setAccessibilityLabel("Image sequence speed")
+        for fps in ExportPresets.imageRates {
+            speed.addItem(withTitle: "\(fps) fps")
+            speed.lastItem?.tag = fps
+        }
+        speed.selectItem(withTag: imageFPS)
+        let row = NSStackView(views: [NSTextField(labelWithString: "Image sequence speed"), speed])
+        let options = NSStackView(views: [combine, row])
+        options.orientation = .vertical
+        options.alignment = .leading
+        options.setFrameSize(options.fittingSize)
+        panel.accessoryView = options
         panel.isAccessoryViewDisclosed = true
-        if panel.runModal() == .OK { importFiles(panel.urls, combineImages: combine.state == .on) }
+        guard panel.runModal() == .OK else { return }
+        imageFPS = speed.selectedTag()
+        importFiles(panel.urls, combineImages: combine.state == .on)
     }
 
     func importFiles(_ files: [URL], combineImages: Bool = true) {

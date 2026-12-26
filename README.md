@@ -21,7 +21,7 @@ cd screen2gif
 open dist/screen2gif.app
 ```
 
-GIF, animated PNG, still PNG, and silent MP4 export work with macOS alone. Install FFmpeg with `brew install ffmpeg` for WebP export, manual GIF palette and dithering controls, and additional import formats. If FFmpeg is installed, the app selects it by default. Change this in **Settings → Media → Media processing**.
+GIF, animated PNG, still PNG, numbered PNG sequences, and silent MP4 export work with macOS alone. Install FFmpeg with `brew install ffmpeg` for WebP export, manual GIF palette and dithering controls, and additional import formats. If FFmpeg is installed, the app selects it by default. Change this in **Settings → Media → Media processing**.
 
 ## Make your own recording
 
