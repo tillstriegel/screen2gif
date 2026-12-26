@@ -54,14 +54,25 @@ final class Studio: ObservableObject {
     }
     private let shortcuts = Shortcuts()
     @Published private(set) var globalKeys = false
-    func setGlobalKeys(_ enabled: Bool) {
+    @Published private(set) var bindings = ShortcutBindings.load()
+    @Published var shortcutIssue: String?
+
+    func setGlobalKeys(_ enabled: Bool) { setShortcuts(bindings, enabled: enabled) }
+
+    func setShortcuts(_ proposed: ShortcutBindings, enabled: Bool) {
         do {
-            if enabled { try shortcuts.enable(for: capture) }
+            let active = try proposed.active()
+            guard !enabled || !active.isEmpty else { throw MediaError("Choose at least one shortcut first.") }
+            let data = try JSONEncoder().encode(proposed)
+            if enabled { try shortcuts.enable(for: capture, bindings: proposed) }
             else { shortcuts.disable() }
+            bindings = proposed
             globalKeys = enabled
+            shortcutIssue = nil
+            UserDefaults.standard.set(data, forKey: "captureShortcuts")
         } catch {
-            globalKeys = false
-            report(error)
+            if settingsOpen { shortcutIssue = error.localizedDescription }
+            else { report(error) }
         }
         UserDefaults.standard.set(globalKeys, forKey: "globalKeys")
     }
