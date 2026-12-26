@@ -8,6 +8,7 @@ struct RecordingClock {
     private var frames: Int64 = 0
     private(set) var paused = false
     var finished: Bool { frames == limit }
+    var recordedDuration: Double { Double(frames) / Double(fps) }
 
     init(fps: Int, duration: Int) {
         self.fps = Int64(fps)
@@ -33,6 +34,6 @@ struct RecordingClock {
         frames = index + 1
         // Refresh the display at 5 Hz, including after a missed timer event.
         guard previous == 0 || frames * 5 / fps > previous * 5 / fps || finished else { return nil }
-        return Double(frames) / Double(fps)
+        return recordedDuration
     }
 }

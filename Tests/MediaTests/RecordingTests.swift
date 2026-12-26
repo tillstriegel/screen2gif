@@ -99,6 +99,44 @@ struct RecordingTests {
         #expect(clock.finished)
     }
 
+    @Test func splitsFollowAcceptedFramesBetweenDisplayUpdates() {
+        var clock = RecordingClock(fps: 60, duration: 0)
+        #expect(clock.recordedDuration == 0)
+        _ = clock.tick(at: 100) { $0 == 0 }
+        #expect(clock.tick(at: 100.05) { $0 == 3 } == nil)
+        #expect(clock.recordedDuration == 4.0 / 60)
+        _ = clock.tick(at: 100.1) { _ in false }
+        #expect(clock.recordedDuration == 4.0 / 60)
+        clock.setPaused(true)
+        _ = clock.tick(at: 900) { _ in true }
+        #expect(clock.recordedDuration == 4.0 / 60)
+        clock.setPaused(false)
+        _ = clock.tick(at: 1000) { $0 == 4 }
+        #expect(clock.recordedDuration == 5.0 / 60)
+    }
+
+    @Test func recordingSplitsSurviveInterruptionAndIgnoreEmptyClips() throws {
+        let root = folder
+        defer { try? files.removeItem(at: root) }
+        var recording: RecordingDraft? = try RecordingDraft.start(in: root)
+        let url = try #require(recording?.movie)
+        try Data([1]).write(to: url)
+        for time in [0, 0.125, 0.125, 0.1, 0.25, Double.infinity, 0.5] {
+            recording?.split(at: time)
+        }
+        #expect(recording?.splits == [0.125, 0.25, 0.5])
+        recording?.undoSplit()
+        recording?.split(at: 0.75)
+        recording = nil
+        let recovered = try #require(try RecordingDraft.unfinished(in: root).first)
+        #expect(recovered.splits == [0.125, 0.25, 0.75])
+        let timeline = Timeline(duration: 0.5, clipStarts: recovered.splits)
+        #expect(timeline.clipRanges == [0..<0.125, 0.125..<0.25, 0.25..<0.5])
+        #expect(timeline.clips.map(\.start) == [0, 0.125, 0.25])
+        try recovered.discard()
+        #expect(try files.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
     @Test func activeAndDiscardedRecordingsStayOutOfRecovery() throws {
         let root = folder
         defer { try? files.removeItem(at: root) }

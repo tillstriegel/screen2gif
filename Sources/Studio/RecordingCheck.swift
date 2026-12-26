@@ -46,16 +46,25 @@ func checkRecording() async {
         try await recorder.begin()
         try await Task.sleep(for: .milliseconds(850))
         recorder.setPaused(true)
+        let split = recorder.recordedDuration
         fill(0, 1, 0)
         try await Task.sleep(for: .milliseconds(600))
         fill(0, 0, 1)
         try await Task.sleep(for: .milliseconds(150))
+        guard split > 0, split == recorder.recordedDuration else {
+            throw MediaError("The clip boundary moved while paused.")
+        }
         recorder.setPaused(false)
         try await Task.sleep(for: .milliseconds(850))
         try await recorder.finish()
         let asset = AVURLAsset(url: movie)
         let duration = try await asset.load(.duration).seconds
         guard (1.2...2.1).contains(duration) else { throw MediaError("Unexpected duration \(duration)") }
+        let timeline = Timeline(duration: duration, clipStarts: [split])
+        guard timeline.clips.count == 2, abs(duration - recorder.recordedDuration) < 0.00001 else {
+            throw MediaError("The clip boundary does not match the recorded frames.")
+        }
+        print("Recording split at \(split) s matched the pause and the final duration")
         let reader = AVAssetImageGenerator(asset: asset)
         reader.requestedTimeToleranceBefore = .zero
         reader.requestedTimeToleranceAfter = .zero
@@ -68,7 +77,7 @@ func checkRecording() async {
         var settings = ExportSettings()
         settings.width = 240
         let draft = try await Export.prepare(source: movie, size: CGSize(width: 480, height: 240),
-                                             timeline: Timeline(duration: duration), settings: settings, engine: .builtIn)
+                                             timeline: timeline, settings: settings, engine: .builtIn)
         let gif = try await GIFFrames(url: draft.url)
         guard gif.size == CGSize(width: 240, height: 120), gif.playCount == 0,
               abs(gif.delays.reduce(0, +) - duration) < 1 / Double(settings.fps) else {

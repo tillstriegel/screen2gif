@@ -64,7 +64,7 @@ struct Project: Identifiable, Codable, Equatable {
     }
 
     static func create(from movie: URL, title: String, presets: ExportPresets? = nil,
-                       clipStarts: [Double] = []) async throws -> Project {
+                       clipStarts: [Double] = [], alreadyFramed: Bool = false) async throws -> Project {
         let asset = AVURLAsset(url: movie)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw MediaError("This file has no video track.")
@@ -75,17 +75,16 @@ struct Project: Identifiable, Codable, Equatable {
             throw MediaError("The video is empty.")
         }
         var project = Project(id: UUID(), title: title, created: Date(), size: size, seconds: seconds,
-                              timeline: Timeline(duration: seconds))
+                              timeline: Timeline(duration: seconds, clipStarts: clipStarts))
         if let presets {
             project.settings = await presets.initialSettings(for: size)
         } else {
             project.settings.width = min(project.settings.width, Int(size.width))
         }
-        if !clipStarts.isEmpty {
+        if alreadyFramed {
             // Combined clips already include their original backgrounds.
             project.settings.backdrop = nil
             project.settings.width = min(project.settings.width, Int(size.width))
-            for start in clipStarts { project.timeline.split(at: start) }
         }
         try await project.install(movie: movie, asset: asset)
         return project

@@ -83,8 +83,16 @@ public struct Timeline: Codable, Equatable, Sendable {
     public var crop: CGRect?
     public private(set) var annotations: [Annotation] = []
 
-    public init(duration: Double) {
-        clips = [Clip(start: 0, length: duration)]
+    /// Build the initial clips in one pass. An interrupted recording can
+    /// end before the last split saved by the recorder.
+    public init(duration: Double, clipStarts: [Double] = []) {
+        var start = 0.0
+        clips = []
+        for end in clipStarts where end > start + 0.00001 && end < duration - 0.00001 {
+            clips.append(Clip(start: start, length: end - start))
+            start = end
+        }
+        clips.append(Clip(start: start, length: duration - start))
     }
 
     public init(from decoder: Decoder) throws {

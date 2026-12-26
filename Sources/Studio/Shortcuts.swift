@@ -86,17 +86,13 @@ final class Shortcuts {
         guard key.signature == signature, let session, let command = keys.command(for: key.id) else {
             return OSStatus(eventNotHandledErr)
         }
-        if command == .pause {
-            session.pause()
-        } else if session.active || session.phase == .countdown {
-            session.stop()
-        } else {
-            switch command {
-            case .area: session.select(.area)
-            case .window: session.select(.window)
-            case .display: session.select(.display)
-            case .pause: break
-            }
+        switch command {
+        case .pause: session.pause()
+        case .split: session.splitClip()
+        case _ where session.active || session.phase == .countdown: session.stop()
+        case .area: session.select(.area)
+        case .window: session.select(.window)
+        case .display: session.select(.display)
         }
         return noErr
     }

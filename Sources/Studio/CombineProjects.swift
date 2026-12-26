@@ -59,7 +59,7 @@ struct CombinedProject: Identifiable {
         defer { try? FileManager.default.removeItem(at: file) }
         let clips = try await sequence.write(to: file, progress: progress)
         progress(MediaProgress("Adding to the library"))
-        return try await Project.create(from: file, title: name, presets: presets, clipStarts: clips)
+        return try await Project.create(from: file, title: name, presets: presets, clipStarts: clips, alreadyFramed: true)
     }
 }
 

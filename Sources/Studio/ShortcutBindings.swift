@@ -3,7 +3,7 @@ import Foundation
 import Media
 
 enum CaptureCommand: String, CaseIterable, Codable {
-    case area, window, display, pause
+    case area, window, display, pause, split
 
     var title: String {
         switch self {
@@ -11,15 +11,17 @@ enum CaptureCommand: String, CaseIterable, Codable {
         case .window: return "Record window"
         case .display: return "Record display"
         case .pause: return "Pause or resume"
+        case .split: return "Split clip"
         }
     }
 
-    var defaultCode: Int {
+    var defaultShortcut: CaptureShortcut {
         switch self {
-        case .area: return kVK_ANSI_1
-        case .window: return kVK_ANSI_2
-        case .display: return kVK_ANSI_3
-        case .pause: return kVK_ANSI_P
+        case .area: return CaptureShortcut(code: kVK_ANSI_1)
+        case .window: return CaptureShortcut(code: kVK_ANSI_2)
+        case .display: return CaptureShortcut(code: kVK_ANSI_3)
+        case .pause: return CaptureShortcut(code: kVK_ANSI_P)
+        case .split: return CaptureShortcut(code: kVK_ANSI_B, modifiers: 0)
         }
     }
 }
@@ -62,9 +64,9 @@ struct ShortcutBindings: Codable, Equatable {
     private var values: [CaptureCommand: CaptureShortcut] = [:]
 
     subscript(command: CaptureCommand) -> CaptureShortcut {
-        get { values[command] ?? CaptureShortcut(code: command.defaultCode) }
+        get { values[command] ?? command.defaultShortcut }
         set {
-            values[command] = newValue == CaptureShortcut(code: command.defaultCode) ? nil : newValue
+            values[command] = newValue == command.defaultShortcut ? nil : newValue
         }
     }
 

@@ -8,6 +8,7 @@ final class CaptureSession: ObservableObject {
     enum Phase { case idle, selecting, countdown, starting, recording, paused, finishing }
     @Published var phase = Phase.idle
     @Published var seconds = 0.0
+    @Published private(set) var splitCount = 0
     @Published private(set) var pausedForSleep = false
     @Published var countdown = 0
     @Published var options = CaptureOptions() {
@@ -99,6 +100,7 @@ final class CaptureSession: ObservableObject {
     private func start(_ target: CaptureTarget, content: SCShareableContent) {
         lastTarget = (target, content)
         seconds = 0
+        splitCount = 0
         countdown = options.countdown
         phase = .countdown
         showControls()
@@ -139,7 +141,7 @@ final class CaptureSession: ObservableObject {
     }
 
     private func showControls() {
-        let panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 252, height: 48),
+        let panel = OverlayPanel(contentRect: NSRect(origin: .zero, size: RecordingControls.size),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -148,10 +150,22 @@ final class CaptureSession: ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: RecordingControls(session: self))
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
-            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 126, y: screen.visibleFrame.maxY - 68))
+            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - panel.frame.width / 2, y: screen.visibleFrame.maxY - 68))
         }
         control = panel
         panel.orderFrontRegardless()
+    }
+
+    func splitClip() {
+        guard active, let draft, let recorder else { return }
+        draft.split(at: recorder.recordedDuration)
+        splitCount = draft.splits.count
+    }
+
+    func undoSplit() {
+        guard active, let draft else { return }
+        draft.undoSplit()
+        splitCount = draft.splits.count
     }
 
     func pause() {
@@ -212,33 +226,46 @@ final class CaptureSession: ObservableObject {
 }
 
 struct RecordingControls: View {
+    static let size = CGSize(width: 276, height: 48)
     @ObservedObject var session: CaptureSession
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 8) {
             Image(systemName: "circle.fill").foregroundStyle(session.phase == .paused ? .orange : .red)
+                .accessibilityHidden(true)
             if session.phase == .countdown {
                 Text("Starting in \(session.countdown)").fontWeight(.medium)
                 Button("Cancel") { session.stop() }
             } else if session.active {
-                VStack(spacing: 0) {
+                VStack(spacing: 1) {
                     if session.phase == .paused {
-                        Text(session.pausedForSleep ? "Paused for sleep" : "Paused")
+                        Text(session.pausedForSleep ? "Paused for sleep" : "Paused · Clip \(session.splitCount + 1)")
                             .font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                    } else {
+                        Text("Clip \(session.splitCount + 1)").font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
                     }
                     Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
-                }
+                }.lineLimit(1).minimumScaleFactor(0.85).frame(width: 90)
+                Button { session.splitClip() } label: { icon("scissors") }
+                    .accessibilityLabel("Split clip here").help("Start a new clip in the same recording")
                 Button { session.pause() } label: {
-                    Image(systemName: session.phase == .paused ? "play.fill" : "pause.fill")
+                    icon(session.phase == .paused ? "play.fill" : "pause.fill")
                 }.accessibilityLabel(session.phase == .paused ? "Resume" : "Pause").help("Pause or resume")
-                Button { session.stop() } label: { Image(systemName: "stop.fill") }
+                Button { session.stop() } label: { icon("stop.fill") }
                     .accessibilityLabel("Stop and edit").help("Stop and edit")
                 Menu {
+                    Button("Undo Last Split") { session.undoSplit() }.disabled(session.splitCount == 0)
+                    Divider()
                     Button("Discard and restart", role: .destructive) { session.stop(restart: true) }
                     Button("Discard recording", role: .destructive) { session.stop(discard: true) }
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
                     .accessibilityLabel("Recording options")
             } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
-        }.buttonStyle(.plain).padding(.horizontal, 16).frame(width: 252, height: 48)
+        }.buttonStyle(.plain).padding(.horizontal, 12).frame(width: Self.size.width, height: Self.size.height)
             .background(.ultraThickMaterial, in: Capsule()).environment(\.colorScheme, .dark)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).frame(width: 25, height: 32).contentShape(Rectangle())
     }
 }

@@ -13,6 +13,8 @@ final class RecordingDraft: Identifiable {
     private let lock: Int32
     var id: URL { directory }
     var movie: URL { directory.appendingPathComponent("Recording.mov") }
+    private var splitFile: URL { directory.appendingPathComponent("Splits.json") }
+    private(set) var splits: [Double] = []
 
     private init(directory: URL) throws {
         self.directory = directory
@@ -24,6 +26,10 @@ final class RecordingDraft: Identifiable {
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         lock = fd
+        if fileType(splitFile) == .typeRegular, let data = try? Data(contentsOf: splitFile),
+           let times = try? JSONDecoder().decode([Double].self, from: data) {
+            splits = times
+        }
     }
 
     deinit {
@@ -60,25 +66,46 @@ final class RecordingDraft: Identifiable {
         }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
+    func split(at seconds: Double) {
+        guard seconds.isFinite, seconds > (splits.last ?? 0) else { return }
+        splits.append(seconds)
+        saveSplits()
+    }
+
+    func undoSplit() {
+        guard splits.popLast() != nil else { return }
+        saveSplits()
+    }
+
+    private func saveSplits() {
+        // Keep the in-memory edit even if the recovery copy cannot be written.
+        try? JSONEncoder().encode(splits).write(to: splitFile, options: .atomic)
+    }
+
+    private func removeEmptyDraft() {
+        unlink(splitFile.path)
+        rmdir(directory.path)
+    }
+
     func discard() throws {
         if unlink(movie.path) != 0 && errno != ENOENT {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        rmdir(directory.path)
+        removeEmptyDraft()
     }
 
     func moveToTrash() throws {
         guard details != nil else { throw MediaError("The recording file is missing.") }
         try FileManager.default.trashItem(at: movie, resultingItemURL: nil)
-        rmdir(directory.path)
+        removeEmptyDraft()
     }
 
     func makeProject(recovered: Bool, presets: ExportPresets) async throws -> Project {
         guard let details else { throw MediaError("The recording file is empty or missing.") }
         let date = details.date.formatted(date: .abbreviated, time: .standard).replacingOccurrences(of: ":", with: ".")
         let title = recovered ? "Recovered \(date)" : "Recording \(date)"
-        let project = try await Project.create(from: movie, title: title, presets: presets)
-        rmdir(directory.path)
+        let project = try await Project.create(from: movie, title: title, presets: presets, clipStarts: splits)
+        removeEmptyDraft()
         return project
     }
 }

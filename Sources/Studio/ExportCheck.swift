@@ -593,6 +593,9 @@ private func checkRecovery(_ original: Project) async throws {
     let files = FileManager.default
     let draft = try RecordingDraft.start()
     try files.copyItem(at: original.movie, to: draft.movie)
+    draft.split(at: 0.5)
+    draft.split(at: 1.25)
+    draft.split(at: original.seconds)
     let studio = Studio()
     precondition(studio.recordings.isEmpty)
     studio.keepForRecovery(draft)
@@ -604,7 +607,9 @@ private func checkRecovery(_ original: Project) async throws {
     precondition(studio.current!.settings.fps == 25 && studio.current!.settings.width == Int(original.size.width))
     precondition(studio.available && studio.recordings.isEmpty && studio.projects.count == 2)
     precondition(studio.current!.seconds == original.seconds && studio.current!.id != original.id)
+    precondition(studio.current!.timeline.clips.map(\.start) == [0, 0.5, 1.25])
     precondition(studio.current!.exportForSharing == nil && !files.fileExists(atPath: draft.movie.path))
+    precondition(!files.fileExists(atPath: draft.id.path))
     let projects = try Project.loadAll()
     precondition(projects.count == 2 && projects.first == studio.current)
 
@@ -618,7 +623,7 @@ private func checkRecovery(_ original: Project) async throws {
         precondition(studio.projects.count == 2 && studio.recordings.count == 1)
         precondition(files.fileExists(atPath: broken.movie.path))
     }
-    print("Recording recovery, failed retry and project reload passed")
+    print("Recording recovery, saved splits, failed retry and project reload passed")
 }
 
 @MainActor

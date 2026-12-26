@@ -191,6 +191,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    // The timer in the controls refreshes at 5 Hz. Split at the end of the
+    // last accepted frame, even when the display has not caught up yet.
+    var recordedDuration: Double { queue.sync { frames.recordedDuration } }
+
     func setPaused(_ value: Bool) {
         queue.sync {
             if !stopped { frames.setPaused(value) }
