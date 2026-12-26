@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import VideoToolbox
 
 struct FrameReadTimeout: LocalizedError {
@@ -42,7 +43,9 @@ extension MovieComposition {
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
-        output.videoComposition = instructions(crop: crop, size: size, fps: fps)
+        // Keep the crop at source resolution. The system compositor can
+        // skip thin lines entirely when it reduces a screen to a small GIF.
+        output.videoComposition = instructions(crop: crop, size: crop.size, fps: fps)
         guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
         reader.add(output)
         let watchdog = FrameReadWatchdog { reader.cancelReading() }
@@ -81,7 +84,8 @@ extension MovieComposition {
                               VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
                               let frame else { throw MediaError("Cannot read a video frame.") }
                         // Small untagged videos can inherit an NTSC profile.
-                        latest = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
+                        let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
+                        latest = try scaled(tagged, from: buffer, to: size)
                         if timestamp >= time { break }
                     }
                 }
@@ -98,5 +102,26 @@ extension MovieComposition {
         } onCancel: {
             watchdog.interrupt()
         }
+    }
+
+    /// Scale the four interleaved BGRA channels before drawing text and shapes.
+    private func scaled(_ frame: CGImage, from buffer: CVPixelBuffer, to size: CGSize) throws -> CGImage {
+        let width = Int(size.width), height = Int(size.height)
+        if width == frame.width && height == frame.height { return frame }
+        let error = MediaError("Cannot resize the video frame. Try a smaller width.")
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                          CGBitmapInfo.byteOrder32Little.rawValue),
+              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw error }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let source = CVPixelBufferGetBaseAddress(buffer), let destination = context.data else { throw error }
+        var input = vImage_Buffer(data: source, height: vImagePixelCount(frame.height), width: vImagePixelCount(frame.width),
+                                  rowBytes: CVPixelBufferGetBytesPerRow(buffer))
+        var output = vImage_Buffer(data: destination, height: vImagePixelCount(height), width: vImagePixelCount(width),
+                                   rowBytes: context.bytesPerRow)
+        guard vImageScale_ARGB8888(&input, &output, nil, vImage_Flags(kvImageNoFlags)) == kvImageNoError,
+              let result = context.makeImage() else { throw error }
+        return result
     }
 }

@@ -33,6 +33,46 @@ struct MarkupRenderTests {
         }
     }
 
+    @Test func reducingToOneThirdKeepsThinLines() async throws {
+        // A one-pixel vertical line every three pixels should become gray.
+        // Sampling just the center column turns the screen almost white.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let context = try #require(CGContext(data: nil, width: 240, height: 120, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 240, height: 120))
+        context.setFillColor(gray: 1, alpha: 1)
+        for x in stride(from: 1, to: 240, by: 3) {
+            context.fill(CGRect(x: x, y: 0, width: 1, height: 120))
+        }
+        let image = try #require(context.makeImage())
+        let writer = try FrameWriter(url: url, width: 240, height: 120, fps: 10, realTime: false)
+        for _ in 0..<4 { try await writer.appendWhenReady(image) }
+        try await writer.finish()
+        var settings = ExportSettings()
+        settings.width = 80
+        settings.fps = 10
+        let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
+        for engine in engines {
+            for video in [false, true] {
+                let file = try await Export.prepare(source: url, size: CGSize(width: 240, height: 120),
+                                                    timeline: Timeline(duration: 0.4), settings: settings,
+                                                    video: video, engine: engine)
+                let first: CGImage
+                if video {
+                    let movie = AVAssetImageGenerator(asset: AVURLAsset(url: file.url))
+                    first = try await movie.image(at: .zero).image
+                } else {
+                    first = try await GIFFrames(url: file.url).image(at: 0)
+                }
+                let intensity = try pixel(first, 40, 20)[0]
+                #expect((50...125).contains(intensity), "Engine \(engine), video \(video)")
+            }
+        }
+    }
+
     @Test func frameBoundariesRoundOutForCoversOnly() throws {
         var timeline = Timeline(duration: 2)
         timeline.setAnnotation(cover, during: 0.35..<1.22)

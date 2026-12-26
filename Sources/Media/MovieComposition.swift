@@ -95,7 +95,7 @@ public struct MovieComposition {
 
     func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int,
                     progress: (String) -> Void = { _ in }) async throws {
-        if !annotations.isEmpty {
+        if !annotations.isEmpty || crop.size != size {
             let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
                                          fps: fps, realTime: false)
             defer { writer.cancel() }
