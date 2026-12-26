@@ -25,6 +25,31 @@ public struct MovieStills {
 }
 
 extension Export {
+    /// Render one picture before GIF compression, including the same resize,
+    /// frame-based markup timing and background as a full export.
+    public static func gifReferenceFrame(source: URL, timeline: Timeline, settings: ExportSettings,
+                                         at index: Int) async throws -> CGImage {
+        try Task.checkCancellation()
+        let movie = try await MovieComposition(source: source, timeline: timeline)
+        let bounds = CGRect(origin: .zero, size: movie.bounds.size)
+        let crop = timeline.crop ?? bounds
+        let fps = settings.fps
+        let count = movie.frameCount(fps: fps)
+        let error = MediaError("Cannot locate this GIF frame in the project.")
+        guard (1...50).contains(fps), (0..<count).contains(index), settings.width >= 2,
+              bounds.contains(crop), crop.width >= 2, crop.height >= 2 else { throw error }
+        let size = settings.outputSize(for: crop.size)
+        var image: CGImage?
+        try await movie.composedFrames(crop: crop, size: size, fps: fps, count: count,
+                                       backdrop: settings.backdrop, direction: settings.direction,
+                                       onlyFrame: index) { _, frame in
+            image = try frame.rendered()
+        }
+        try Task.checkCancellation()
+        guard let image else { throw error }
+        return image
+    }
+
     /// Capture the edited playhead at the original pixel size. A still uses
     /// the marks visible at that instant, independent of the GIF frame rate.
     public static func png(source: URL, timeline: Timeline, at position: Double,

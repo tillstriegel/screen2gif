@@ -96,7 +96,7 @@ extension MovieComposition {
     /// Keep full-size movie frames in their pixel buffers. The other encoders
     /// turn each new buffer into an image for scaling, markup and backgrounds.
     func sampledFrames<Frame>(crop: CGRect, size: CGSize, fps: Int, count: Int,
-                              direction: ExportDirection = .forward,
+                              direction: ExportDirection = .forward, onlyFrame: Int? = nil,
                               decode: (CVPixelBuffer) throws -> Frame,
                               consume: (Int, Frame) async throws -> Void) async throws {
         // Keep reverse batches near 64 MiB. For large output frames, copying
@@ -104,6 +104,11 @@ extension MovieComposition {
         let frameBytes = max(1, Int(size.width) * Int(size.height) * 4)
         let batchSize = max(1, min(120, 64 * 1024 * 1024 / frameBytes))
         let reader = try FrameSource(movie: self, crop: crop, fps: fps, frameBytes: frameBytes)
+
+        if let index = onlyFrame {
+            try await readFrames(index..<(index + 1), source: reader, decode: decode, consume: consume)
+            return
+        }
 
         // A cut between output times takes effect on the next output frame.
         var cuts = decoderRestarts.map { time in
@@ -187,7 +192,8 @@ extension MovieComposition {
     }
 
     func composedFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop?,
-                        direction: ExportDirection, consume: (Int, VideoFrame) async throws -> Void) async throws {
+                        direction: ExportDirection, onlyFrame: Int? = nil,
+                        consume: (Int, VideoFrame) async throws -> Void) async throws {
         let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
         let contentSize = border?.layout.content.size ?? size
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -215,7 +221,7 @@ extension MovieComposition {
 
         var outputIndex = 0
         try await sampledFrames(crop: crop, size: contentSize, fps: fps, count: count,
-                                direction: direction, decode: image) { index, image in
+                                direction: direction, onlyFrame: onlyFrame, decode: image) { index, image in
             let visible = schedule.compactMap { entry in
                 entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
             }

@@ -91,6 +91,16 @@ func checkExportWorkflow() async {
         precondition(studio.preview?.url == export && studio.preview?.draft == nil)
         precondition(studio.preview?.source?.gifSHA256?.count == 32)
         precondition(studio.preview?.source == reloaded.first?.exportInfo?.preview)
+        guard let savedProject = studio.current, var mapping = studio.preview?.source,
+              let reference = GIFReference(project: savedProject, source: mapping, selectionOnly: true, frames: frames) else {
+            throw MediaError("The saved GIF comparison lost its selection.")
+        }
+        precondition(reference.timeline == savedProject.timeline.excerpt(0.5..<2))
+        precondition(reference.settings.fps == 10 && savedProject.settings.fps == 20)
+        let picture = try await reference.image(at: 8)
+        precondition(picture.width == Int(frames.size.width) && picture.height == Int(frames.size.height))
+        mapping.selectionEnd = nil
+        precondition(GIFReference(project: savedProject, source: mapping, selectionOnly: true, frames: frames) == nil)
         studio.editPreviewFrame(8, count: 15)
         precondition(studio.preview == nil && studio.playback.position == 1.3)
         studio.update { $0.settings.fps = 10 }

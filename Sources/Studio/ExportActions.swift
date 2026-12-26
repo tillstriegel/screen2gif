@@ -21,25 +21,29 @@ struct PreviewSource: Codable, Equatable {
     let fps: Int
     let direction: ExportDirection
     var gifSHA256: Data?
+    var selectionEnd: Double?
 
-    static func forExport(_ result: ExportResult, timeline: Timeline, start: Double) -> Self? {
+    static func forExport(_ result: ExportResult, timeline: Timeline, start: Double, selectionEnd: Double? = nil) -> Self? {
         guard let checksum = result.gifSHA256 else { return nil }
         let settings = result.settings
         return Self(start: start, samples: timeline.frameCount(fps: settings.fps), fps: settings.fps,
-                    direction: settings.direction, gifSHA256: checksum)
+                    direction: settings.direction, gifSHA256: checksum, selectionEnd: selectionEnd)
     }
 
     func time(for frame: Int, count: Int) -> Double? {
+        guard let index = sample(for: frame, count: count) else { return nil }
+        return start + Double(index) / Double(fps)
+    }
+
+    func sample(for frame: Int, count: Int) -> Int? {
         guard start.isFinite, start >= 0, (1...50).contains(fps), samples > 0, samples <= count,
               samples <= Int.max / 2, count == direction.frameCount(for: samples),
               (0..<count).contains(frame) else { return nil }
-        let index: Int
         switch direction {
-        case .forward: index = frame
-        case .reverse: index = samples - 1 - frame
-        case .bounce: index = frame < samples ? frame : count - frame
+        case .forward: return frame
+        case .reverse: return samples - 1 - frame
+        case .bounce: return frame < samples ? frame : count - frame
         }
-        return start + Double(index) / Double(fps)
     }
 }
 
@@ -113,6 +117,7 @@ extension Studio {
             timeline = project.timeline
         }
         let start = selectionOnly ? playback.selection.lowerBound : 0
+        let selectionEnd = selectionOnly ? playback.selection.upperBound : nil
         let suffix = selectionOnly ? " – Selection" : ""
         let format: ExportFormat = if case .save(let choice) = action { choice } else { .gif }
         let name = BatchExport.filename(project.title) + suffix + "." + format.rawValue
@@ -133,7 +138,7 @@ extension Studio {
                                              settings: project.settings, format: format, engine: engine, progress: progress)
                 }
                 try Task.checkCancellation()
-                let source = PreviewSource.forExport(file.result, timeline: timeline, start: start)
+                let source = PreviewSource.forExport(file.result, timeline: timeline, start: start, selectionEnd: selectionEnd)
                 if let destination {
                     // The save replaces a file atomically. Stop offering
                     // cancellation once this final step has started.

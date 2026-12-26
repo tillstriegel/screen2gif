@@ -7,6 +7,8 @@ struct GIFPreview: View {
     @Environment(\.dismiss) private var dismiss
     @State private var frames: GIFFrames?
     @State private var displayed: Int?
+    @State private var reference: GIFReference?
+    @State private var comparing = false
     @State private var saving = false
     @State private var copied = false
     @State private var error: String?
@@ -18,6 +20,11 @@ struct GIFPreview: View {
                 Text(file.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if let frames, let displayed, file.source?.time(for: displayed, count: frames.delays.count) != nil {
+                    if reference != nil {
+                        Toggle(isOn: $comparing) { Label("Compare", systemImage: "rectangle.split.2x1") }
+                            .toggleStyle(.button).tint(.studio)
+                            .help("Pause and drag across the frame to check GIF compression")
+                    }
                     Button("Edit This Frame") {
                         studio.editPreviewFrame(displayed, count: frames.delays.count)
                     }
@@ -28,7 +35,8 @@ struct GIFPreview: View {
             }.padding()
             Divider()
             if let frames {
-                GIFPlayback(frames: frames, displayed: $displayed, error: $error)
+                GIFPlayback(frames: frames, reference: reference, comparing: $comparing,
+                            displayed: $displayed, error: $error)
                 Divider()
                 HStack(spacing: 12) {
                     let bytes = ByteCountFormatter.string(fromByteCount: Int64(frames.bytes), countStyle: .file)
@@ -63,6 +71,10 @@ struct GIFPreview: View {
                 do {
                     if let draft = file.draft { frames = try await GIFFrames(preview: draft) }
                     else { frames = try await GIFFrames(url: file.url, matching: file.source?.gifSHA256) }
+                    if let frames, let project = studio.current, let source = file.source {
+                        let selectionOnly = file.draft == nil ? project.exportInfo?.selectionOnly == true : studio.selectionOnly
+                        reference = GIFReference(project: project, source: source, selectionOnly: selectionOnly, frames: frames)
+                    }
                 } catch { self.error = error.localizedDescription }
             }
             .alert("GIF preview", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -87,12 +99,35 @@ struct GIFPreview: View {
     }
 }
 
+/// Keep one step back for quick comparisons. A full-size 4K picture
+/// already uses about 32 MiB, so only retain a small previous frame.
+struct PreviewPictures {
+    private var current: (index: Int, image: CGImage)?
+    private var previous: (index: Int, image: CGImage)?
+
+    subscript(index: Int) -> CGImage? {
+        if current?.index == index { return current?.image }
+        return previous?.index == index ? previous?.image : nil
+    }
+
+    mutating func show(_ image: CGImage, at index: Int) {
+        guard current?.index != index else { return }
+        previous = nil
+        if let current, current.image.bytesPerRow * current.image.height <= 8 * 1024 * 1024 {
+            previous = current
+        }
+        current = (index, image)
+    }
+}
+
 private struct GIFPlayback: View {
     let frames: GIFFrames
+    let reference: GIFReference?
+    @Binding var comparing: Bool
     @Binding var displayed: Int?
     @Binding var error: String?
     @State private var zoom = PreviewZoom()
-    @State private var image: CGImage?
+    @State private var pictures = PreviewPictures()
     @State private var position = 0.0
     @State private var started: ContinuousClock.Instant?
     @State private var playing = true
@@ -106,20 +141,29 @@ private struct GIFPlayback: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PreviewCanvas(source: source, settings: nil, editing: false, zoom: $zoom) { visible, _ in
-                if let image {
+            PreviewCanvas(source: source, settings: nil, editing: comparing, zoom: $zoom) { visible, _ in
+                if let displayed, let image = pictures[displayed] {
                     let picture = visible == source ? image : image.cropping(to: visible) ?? image
+                    let interpolation: Image.Interpolation = zoom.scale == nil ? .high : .none
                     Image(decorative: picture, scale: 1).resizable()
-                        .interpolation(zoom.scale == nil ? .high : .none)
+                        .interpolation(interpolation)
+                    if comparing, let reference {
+                        GIFComparison(reference: reference, frame: displayed, visible: visible,
+                                      interpolation: interpolation, comparing: $comparing, error: $error)
+                    }
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
             HStack(spacing: 14) {
                 controls.disabled(last == 0)
-                PreviewScaleMenu(zoom: $zoom, focus: CGPoint(x: source.midX, y: source.midY), editing: false)
+                PreviewScaleMenu(zoom: $zoom, focus: CGPoint(x: source.midX, y: source.midY), editing: comparing)
             }
             .buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 44)
+        }
+        .onChange(of: comparing) {
+            zoom.hand = false
+            if comparing, let displayed { seek(frames.starts[displayed], restart: false) }
         }
         .task(id: revision) { await displayFrames() }
     }
@@ -172,6 +216,7 @@ private struct GIFPlayback: View {
     }
 
     private func seek(_ time: Double, play: Bool = false, restart: Bool = true) {
+        if play { comparing = false }
         started = nil
         position = min(frames.duration, max(0, time))
         playing = play
@@ -202,11 +247,11 @@ private struct GIFPlayback: View {
         do {
             while !Task.isCancelled {
                 let frame: CGImage
-                if displayed == next, let image { frame = image }
+                if let image = pictures[next] { frame = image }
                 else { frame = try await frames.image(at: next) }
                 if let deadline { try await Task.sleep(until: deadline, clock: .continuous) }
                 guard !Task.isCancelled, request == revision else { return }
-                image = frame
+                pictures.show(frame, at: next)
                 displayed = next
                 position = time
                 loops = completed

@@ -151,6 +151,16 @@ struct MarkupRenderTests {
                 #expect(corner[0] > 170 && corner[1] < 100)
             }
         }
+        // Even a partially covered GIF frame must keep the cover when
+        // comparing it to the picture before compression.
+        for index in [2, 3, 7, 8, 12, 13, 19] {
+            let frame = try await Export.gifReferenceFrame(source: source, timeline: timeline,
+                                                           settings: settings, at: index)
+            #expect(frame.width == 120 && frame.height == (framed ? 84 : 80))
+            let green = try pixel(frame, 50, 20)[1]
+            #expect((3..<13).contains(index) ? green < 60 : green > 200)
+            #expect(try pixel(frame, 50, 60)[1] > 200)
+        }
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
             for format in ExportFormat.available(using: engine) {
