@@ -111,6 +111,31 @@ struct FrameTimingTests {
         #expect(changes == [0, 20, 60])
     }
 
+    @Test func aMissingPictureIsReadAgainButAHoldReusesThePreviousPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 10, realTime: false)
+        try await writer.appendWhenReady(try solid(0xffff0000), at: 0)
+        try await writer.appendWhenReady(try solid(0xff00ff00), at: 10)
+        try await writer.appendWhenReady(try solid(0xff0000ff), at: 20)
+        try await writer.finish()
+        let movie = try await MovieComposition(source: url)
+        let source = try FrameSource(movie: movie, crop: movie.bounds, fps: 10, frameBytes: 160 * 90 * 4)
+        let start = CMTime(value: 999, timescale: 1000)
+        let held = try await movie.checkedSample(nil, after: .zero, at: start, source: source)
+        #expect(held == nil)
+
+        // A seek can clip the red sample to 0.999 s. If the decoder then
+        // skips green, the next request must still show green at 1.001 s.
+        let time = CMTime(value: 1001, timescale: 1000)
+        let recovered = try await movie.checkedSample(nil, after: start, at: time, source: source)
+        let pixel = try #require(recovered?.imageBuffer)
+        try #require(CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
+        let bytes = try #require(CVPixelBufferGetBaseAddress(pixel)?.assumingMemoryBound(to: UInt8.self))
+        #expect(bytes[0] < 60 && bytes[1] > 200 && bytes[2] < 60)
+    }
+
     @Test func steppingInAnImportedMoviePreservesTheFirstFrames() async throws {
         guard FFmpeg.executable != nil else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
@@ -119,7 +144,14 @@ struct FrameTimingTests {
                         "-c:v", "libx264", "-bf", "3", url.path])
         var timeline = Timeline(duration: 1)
         timeline.apply(.cut, to: 0.125..<0.5)
-        let stepper = try await MovieComposition(source: url, timeline: timeline).stepper
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let stepper = movie.stepper
+        let samples = try #require(SampleTimes(movie))
+        for i in [0, 40, 2, 1, 58] {
+            let last = CMTime(value: Int64(i), timescale: 60)
+            #expect(samples.missedPicture(after: last, at: last + CMTime(value: 1, timescale: 60)))
+            #expect(!samples.missedPicture(after: last, at: last + CMTime(value: 1, timescale: 120)))
+        }
         let first = (0..<8).map { Double($0) / 60 }
         let second = (0...30).map { 0.125 + Double($0) / 60 }
         checkSteps(stepper, times: first + second)

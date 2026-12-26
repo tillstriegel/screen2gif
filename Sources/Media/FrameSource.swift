@@ -1,16 +1,44 @@
 import AVFoundation
 import VideoToolbox
 
+/// A decoder can skip a picture and still report success. Check the original
+/// timestamps to distinguish a missing picture from a deliberate hold.
+struct SampleTimes {
+    private let cursor: AVSampleCursor
+    private let offset: CMTime
+
+    init?(_ movie: MovieComposition) {
+        guard let offset = movie.sampleOffset,
+              let cursor = movie.originalTrack.makeSampleCursor(presentationTimeStamp: movie.stills.start + offset)
+        else { return nil }
+        self.cursor = cursor
+        self.offset = offset
+    }
+
+    func missedPicture(after last: CMTime?, at time: CMTime) -> Bool {
+        guard let last else { return true }
+        guard time > last else { return false }
+        // Reuse the cursor. Creating one per output frame can repeatedly
+        // scan a long movie with reordered H.264 frames.
+        let target = time + offset
+        _ = cursor.step(byPresentationTime: target - cursor.presentationTimeStamp, wasPinned: nil)
+        let expected = cursor.presentationTimeStamp
+        return expected > last + offset && expected <= target
+    }
+}
+
 /// Read upright footage without a compositor. Rendering a crop in the
 /// compositor can change both fine lines and the picture at a timestamp.
 struct FrameSource {
     let fps: Int
     let converter: PixelConverter?
+    let samples: SampleTimes?
     private let video: AVVideoComposition?
     private let copySamples: Bool
 
     init(movie: MovieComposition, crop: CGRect, fps: Int, frameBytes: Int) throws {
         self.fps = fps
+        samples = SampleTimes(movie)
         if movie.uprightPixels {
             video = nil
             // From 1080p up, a queue of BGRA pictures can cost hundreds of MiB.

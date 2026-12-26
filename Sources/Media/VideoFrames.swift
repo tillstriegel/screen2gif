@@ -155,6 +155,7 @@ extension MovieComposition {
         }
         try await readSamples(from: output, in: stills.asset, start: frameTime(indices.lowerBound)) { next in
             var latest: Frame?
+            var latestTime: CMTime?
             var pending: CMSampleBuffer?
             for index in indices {
                 try Task.checkCancellation()
@@ -166,18 +167,34 @@ extension MovieComposition {
                     if pending == nil { pending = try await next() }
                     guard let sample = pending else { break }
                     let timestamp = sample.presentationTimeStamp
-                    if timestamp > time && (selected != nil || latest != nil) { break }
+                    if timestamp > time && (selected != nil || latest != nil || source.samples != nil) { break }
                     pending = nil
                     selected = sample
                     if timestamp >= time { break }
                 }
-                if let selected {
-                    guard let buffer = selected.imageBuffer else { throw MediaError("Cannot read a video frame.") }
+                if let frame = try await checkedSample(selected, after: latestTime, at: time, source: source) {
+                    latestTime = frame.presentationTimeStamp
+                    guard let buffer = frame.imageBuffer else { throw MediaError("Cannot read a video frame.") }
                     latest = try autoreleasepool { try decode(source.converter?.convert(buffer) ?? buffer) }
                 }
                 guard let latest else { throw MediaError("No video frames in the selected range.") }
                 try await consume(index, latest)
             }
+        }
+    }
+
+    /// Seek once for a missing picture. Leave the next frame queued on
+    /// the original reader so the export can continue from there.
+    func checkedSample(_ selected: CMSampleBuffer?, after latestTime: CMTime?, at time: CMTime,
+                       source: FrameSource) async throws -> CMSampleBuffer? {
+        let last = selected?.presentationTimeStamp ?? latestTime
+        guard source.samples?.missedPicture(after: last, at: time) == true else { return selected }
+        let retry = source.output(for: originalTrack)
+        return try await readSamples(from: retry, in: stills.asset, start: time) { next in
+            guard let frame = try await next(), frame.presentationTimeStamp <= time else {
+                throw MediaError("Cannot read the requested frame. Try importing the movie again.")
+            }
+            return frame
         }
     }
 

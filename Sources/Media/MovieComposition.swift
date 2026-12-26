@@ -27,6 +27,7 @@ public struct MovieComposition {
     public let stepper: FrameStepper
     public let stills: MovieStills
     let originalTrack: AVAssetTrack
+    let sampleOffset: CMTime?
     let originalEnd: CMTime
     let track: AVMutableCompositionTrack
     let duration: CMTime
@@ -82,9 +83,17 @@ public struct MovieComposition {
         stills = MovieStills(asset: movie, start: range.start, index: index)
         // A movie edit list can offset reordered H.264 frames. Sample cursors
         // use media timestamps, while the composition uses track timestamps.
-        let segments = try? await input.load(.segments)
+        let segments = (try? await input.load(.segments))?.filter { !$0.isEmpty } ?? []
         let fps = try? await input.load(.nominalFrameRate)
-        let mediaStart = segments?.first(where: { !$0.isEmpty })?.timeMapping.source.start ?? range.start
+        let mediaStart = segments.first?.timeMapping.source.start ?? range.start
+        // Check for missing pictures only when the direct reader and the
+        // sample table have the same clock, apart from a constant offset.
+        if uprightPixels, segments.count == 1, let map = segments.first?.timeMapping,
+           map.source.duration == map.target.duration {
+            sampleOffset = map.source.start - map.target.start
+        } else {
+            sampleOffset = nil
+        }
         stepper = FrameStepper(track: input, start: mediaStart, fps: fps ?? 30, index: index)
         annotations = edits.annotations
         // Use the same clock for cuts, playback and export.
