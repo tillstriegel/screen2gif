@@ -374,8 +374,11 @@ final class Studio: ObservableObject {
         if recoveryCount == 0 { recoveryOpen = false }
     }
 
-    func restoreProject(_ item: UnavailableProject) throws {
-        let project = try item.restore()
+    func restoreProject(_ item: UnavailableProject) async throws {
+        guard busy == nil else { return }
+        busy = MediaProgress("Restoring project")
+        defer { busy = nil }
+        let project = try await item.restore()
         unavailableProjects.removeAll { $0.id == item.id }
         insert(project)
         recoveryOpen = false

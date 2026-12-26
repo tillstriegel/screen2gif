@@ -63,6 +63,22 @@ struct Project: Identifiable, Codable, Equatable {
         try ProjectLibrary().projects
     }
 
+    /// Project source files contain a single video track. Check this before
+    /// accepting a movie from a project copy or rebuilding missing edits.
+    static func readSource(_ movie: URL) async throws -> (asset: AVURLAsset, size: CGSize, seconds: Double) {
+        let asset = AVURLAsset(url: movie, options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue
+        ])
+        let tracks = try await asset.load(.tracks)
+        guard tracks.count == 1, let track = tracks.first, track.mediaType == .video,
+              try await track.load(.isSelfContained), try await track.load(.preferredTransform).isIdentity else {
+            throw MediaError("This file is not a screen2gif source movie.")
+        }
+        let size = try await track.load(.naturalSize)
+        let seconds = try await track.load(.timeRange).duration.seconds
+        return (asset, size, seconds)
+    }
+
     static func create(from movie: URL, title: String, presets: ExportPresets? = nil,
                        clipStarts: [Double] = [], alreadyFramed: Bool = false) async throws -> Project {
         let asset = AVURLAsset(url: movie)

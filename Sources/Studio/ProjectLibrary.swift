@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import Darwin
 import Media
 
@@ -14,12 +14,13 @@ struct ProjectLibrary {
         for folder in folders {
             guard UUID(uuidString: folder.lastPathComponent) != nil,
                   fileType(folder) == .typeDirectory else { continue }
-            let hasMovie = fileType(folder.appendingPathComponent("Source.mov", isDirectory: false)) == .typeRegular
+            let source = fileDetails(folder.appendingPathComponent("Source.mov", isDirectory: false))
+            let hasMovie = source?.type == .typeRegular
             if hasMovie, let project = Project.read(in: folder, name: "Project.json") {
                 projects.append(project)
             } else {
                 let backup = hasMovie ? Project.read(in: folder, name: "Backup.json") : nil
-                unavailable.append(UnavailableProject(directory: folder, hasMovie: hasMovie, backup: backup))
+                unavailable.append(UnavailableProject(directory: folder, source: source, backup: backup))
             }
         }
         projects.sort(by: Project.libraryOrder)
@@ -30,8 +31,16 @@ func fileType(_ url: URL) -> FileAttributeType? {
     fileDetails(url)?.type
 }
 
-/// Read type and size in one call. Do not follow links to other projects.
-func fileDetails(_ url: URL) -> (type: FileAttributeType, size: Int64)? {
+struct FileDetails: Equatable {
+    let type: FileAttributeType
+    let size: Int64
+    let device: dev_t
+    let inode: ino_t
+    let modified: TimeInterval
+}
+
+/// Read the file identity and size in one call. Do not follow links.
+func fileDetails(_ url: URL) -> FileDetails? {
     url.withUnsafeFileSystemRepresentation { path in
         var attributes = stat()
         guard let path, lstat(path, &attributes) == 0 else { return nil }
@@ -41,14 +50,17 @@ func fileDetails(_ url: URL) -> (type: FileAttributeType, size: Int64)? {
         case S_IFLNK: .typeSymbolicLink
         default: .typeUnknown
         }
-        return (type, attributes.st_size)
+        let time = attributes.st_mtimespec
+        return FileDetails(type: type, size: attributes.st_size, device: attributes.st_dev,
+                           inode: attributes.st_ino, modified: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9)
     }
 }
 
 struct UnavailableProject: Identifiable {
     let directory: URL
-    let hasMovie: Bool
+    let source: FileDetails?
     let backup: Project?
+    var hasMovie: Bool { source?.type == .typeRegular }
     var id: URL { directory }
     var folderLabel: String {
         guard let date = try? directory.resourceValues(forKeys: [.creationDateKey]).creationDate else {
@@ -57,24 +69,61 @@ struct UnavailableProject: Identifiable {
         return date.formatted(date: .abbreviated, time: .standard)
     }
 
-    func restore() throws -> Project {
-        guard var project = backup,
-              fileType(directory) == .typeDirectory,
-              fileType(directory.appendingPathComponent("Source.mov")) == .typeRegular,
-              Project.read(in: directory, name: "Backup.json") == project,
+    private var movie: URL { directory.appendingPathComponent("Source.mov") }
+    private var sameMovie: Bool {
+        hasMovie && fileType(directory) == .typeDirectory && fileDetails(movie) == source
+    }
+
+    func restore() async throws -> Project {
+        let project: Project
+        if var backup {
+            // Never share an export from a different revision of the project.
+            backup.lastExport = nil
+            backup.exportInfo = nil
+            project = backup
+        } else {
+            project = try await originalMovie()
+        }
+
+        // The movie check can take time. Another window may have restored
+        // the project since the recovery sheet opened.
+        try Task.checkCancellation()
+        guard sameMovie,
+              Project.read(in: directory, name: "Backup.json") == backup,
               Project.read(in: directory, name: "Project.json") == nil else {
             throw MediaError("The project changed. Reopen the library and try again.")
         }
+        let data = try JSONEncoder().encode(project)
         let metadata = directory.appendingPathComponent("Project.json")
-        if let type = fileType(metadata) {
-            guard type == .typeRegular else { throw MediaError("Check the project file in Finder.") }
-            let copy = directory.appendingPathComponent("Unreadable-\(UUID().uuidString).json")
-            try FileManager.default.copyItem(at: metadata, to: copy)
+        let backupFile = directory.appendingPathComponent("Backup.json")
+        if backup == nil { try preserve(backupFile) }
+        try preserve(metadata)
+        try data.write(to: metadata, options: .atomic)
+        if backup == nil { try? data.write(to: backupFile, options: .atomic) }
+        return project
+    }
+
+    private func preserve(_ file: URL) throws {
+        guard let type = fileType(file) else { return }
+        guard type == .typeRegular else { throw MediaError("Check the project file in Finder.") }
+        let copy = directory.appendingPathComponent("Unreadable-\(UUID().uuidString).json")
+        try FileManager.default.copyItem(at: file, to: copy)
+    }
+
+    private func originalMovie() async throws -> Project {
+        guard sameMovie, let id = UUID(uuidString: directory.lastPathComponent),
+              id.uuidString == directory.lastPathComponent else {
+            throw MediaError("The source movie is missing or changed. Reopen the library and try again.")
         }
-        // Never share an export from a different revision of the project.
-        project.lastExport = nil
-        project.exportInfo = nil
-        try JSONEncoder().encode(project).write(to: metadata, options: .atomic)
+        let (asset, size, seconds) = try await Project.readSource(movie)
+        var project = Project(id: id, title: "Recovered \(folderLabel)", created: .now, size: size,
+                              seconds: seconds, timeline: Timeline(duration: seconds))
+        guard project.validEdits else { throw MediaError("The recording size or duration is invalid.") }
+        project.settings.width = min(project.settings.width, Int(size.width))
+        // Check that at least one picture decodes before replacing the settings.
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 360, height: 220)
+        _ = try await generator.image(at: .zero)
         return project
     }
 }

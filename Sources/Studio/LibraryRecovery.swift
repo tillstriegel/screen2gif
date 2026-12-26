@@ -18,7 +18,7 @@ struct LibraryRecovery: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !studio.unavailableProjects.isEmpty {
-                Text("Some projects couldn’t open. You can restore a local backup when the source movie is still available.")
+                Text("If a project won’t open, restore its backup or recover the original movie without edits.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
@@ -84,16 +84,23 @@ struct LibraryRecovery: View {
         } message: { _ in
             Text("This removes the interrupted recording from the recovery list.")
         }
-        .alert("Restore this backup?", isPresented: Binding(
+        .alert(restore?.backup == nil ? "Recover the original movie?" : "Restore this backup?", isPresented: Binding(
             get: { restore != nil }, set: { if !$0 { restore = nil } }
         ), presenting: restore) { item in
-            Button("Restore") {
-                do { try studio.restoreProject(item) }
-                catch { self.error = error.localizedDescription }
+            Button(item.backup == nil ? "Recover Movie" : "Restore") {
+                error = nil
+                Task {
+                    do { try await studio.restoreProject(item) }
+                    catch { self.error = error.localizedDescription }
+                }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Recent changes may be missing. Check the crop and any covers before sharing. Any unreadable project file stays in its folder.")
+        } message: { item in
+            if item.backup == nil {
+                Text("The full recording will be visible, including anything you cut, cropped or covered. Check it before sharing. Copies of unreadable settings stay in the project folder.")
+            } else {
+                Text("Recent changes may be missing. Check the crop and any covers before sharing. Any unreadable project file stays in its folder.")
+            }
         }
     }
 
@@ -109,8 +116,8 @@ struct LibraryRecovery: View {
                 }
             }
             Spacer()
-            if item.backup != nil {
-                Button("Restore Backup…") { restore = item }
+            if item.hasMovie {
+                Button(item.backup == nil ? "Recover Movie…" : "Restore Backup…") { restore = item }
             }
             Button { reveal(item.directory) } label: { Image(systemName: "magnifyingglass") }
                 .buttonStyle(.borderless).help("Show project folder in Finder")

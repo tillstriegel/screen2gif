@@ -137,7 +137,7 @@ When you switch projects or quit, screen2gif remembers your playhead, selection,
 
 Use **Recover** in the toolbar if a recording was interrupted or a project could not open. Recovery can save a readable part of a recording as a new project. The last seconds may be missing. A very short recording may have no complete video yet.
 
-If project settings are unreadable and the movie is still available, choose **Restore Backup** when offered. Check the crop and all covers before sharing. Recent edits may be missing.
+If project settings are unreadable, choose **Restore Backup** when offered. Recent edits may be missing. If no backup opens, **Recover Movie** rebuilds the project from the full source recording. This removes all cuts, crops and covers from the timeline. Check the result and hide private details again before sharing. Copies of unreadable settings stay in the project folder.
 
 The library lives in `~/Library/Application Support/screen2gif/Library`. **Settings → Media → Show Library in Finder** opens it. Moving a project to the Trash removes its library folder. Original imports and separately saved exports stay in place. Keep free disk space for recordings and temporary export files. The app does not capture audio or log keystrokes.
 

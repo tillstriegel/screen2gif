@@ -1,7 +1,8 @@
+import CoreGraphics
 import Foundation
 import Testing
 import UniformTypeIdentifiers
-import Media
+@testable import Media
 @testable import Studio
 
 struct LibraryTests {
@@ -62,7 +63,63 @@ struct LibraryTests {
         #expect(library.unavailable.first?.hasMovie == false)
     }
 
-    @Test func restoreRequiresTheCorrectSourceAndPreservesDamagedMetadata() throws {
+    @Test(arguments: [false, true])
+    func recoverMovieWhenNeitherSettingsFileIsReadable(damaged: Bool) async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let id = UUID()
+        let folder = root.appendingPathComponent(id.uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let movie = folder.appendingPathComponent("Source.mov")
+        let writer = try FrameWriter(url: movie, width: 120, height: 80, fps: 10)
+        let context = try #require(CGContext(data: nil, width: 120, height: 80, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try #require(context.makeImage())
+        for _ in 0..<12 { try await writer.appendWhenReady(image) }
+        try await writer.finish()
+        let original = try Data(contentsOf: movie)
+        let metadata = folder.appendingPathComponent("Project.json")
+        let backup = folder.appendingPathComponent("Backup.json")
+        if damaged {
+            try Data("damaged settings".utf8).write(to: metadata)
+            try Data("damaged backup".utf8).write(to: backup)
+        }
+        let entry = try #require(ProjectLibrary(root: root).unavailable.first)
+        #expect(entry.hasMovie && entry.backup == nil)
+        let recovered = try await entry.restore()
+        #expect(recovered.id == id && recovered.size == CGSize(width: 120, height: 80))
+        #expect(recovered.seconds == 1.2 && recovered.timeline == Timeline(duration: 1.2))
+        #expect(recovered.settings.width == 120 && recovered.lastExport == nil && recovered.exportInfo == nil)
+        #expect(try Data(contentsOf: movie) == original)
+        #expect(try JSONDecoder().decode(Project.self, from: Data(contentsOf: backup)) == recovered)
+        #expect(try ProjectLibrary(root: root).projects == [recovered])
+        let copies = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("Unreadable-") }
+        let archived = try copies.map { try String(contentsOf: $0, encoding: .utf8) }
+        #expect(archived.sorted() == (damaged ? ["damaged backup", "damaged settings"] : []))
+        await #expect(throws: MediaError.self) { try await entry.restore() }
+    }
+
+    @Test func failedMovieRecoveryLeavesDamagedSettingsInPlace() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let metadata = folder.appendingPathComponent("Project.json")
+        let damaged = Data("damaged settings".utf8)
+        try damaged.write(to: metadata)
+        let movie = folder.appendingPathComponent("Source.mov")
+        try Data("damaged movie".utf8).write(to: movie)
+        let entry = try #require(ProjectLibrary(root: root).unavailable.first)
+        await #expect(throws: (any Error).self) { try await entry.restore() }
+        #expect(try Data(contentsOf: metadata) == damaged)
+        #expect(try files.contentsOfDirectory(atPath: folder.path).sorted() == ["Project.json", "Source.mov"])
+    }
+
+    @Test func restoreRequiresTheCorrectSourceAndPreservesDamagedMetadata() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: root) }
@@ -85,17 +142,35 @@ struct LibraryTests {
         let entry = try #require(ProjectLibrary(root: root).unavailable.first)
         #expect(entry.backup == item)
         try JSONEncoder().encode(project()).write(to: backup)
-        #expect(throws: MediaError.self) { try entry.restore() }
+        await #expect(throws: MediaError.self) { try await entry.restore() }
         #expect(try Data(contentsOf: metadata) == damaged)
         try JSONEncoder().encode(item).write(to: backup)
-        let recovered = try entry.restore()
+        let recovered = try await entry.restore()
         #expect(recovered.timeline == item.timeline)
         #expect(recovered.lastExport == nil && recovered.exportForSharing == nil)
         #expect(try ProjectLibrary(root: root).projects == [recovered])
-        #expect(throws: MediaError.self) { try entry.restore() }
+        await #expect(throws: MediaError.self) { try await entry.restore() }
         let names = try files.contentsOfDirectory(atPath: folder.path)
         let copy = try #require(names.first { $0.hasPrefix("Unreadable-") })
         #expect(try Data(contentsOf: folder.appendingPathComponent(copy)) == damaged)
+    }
+
+    @Test func restoreRejectsMovieReplacementWhileTheSheetIsOpen() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let item = project()
+        let folder = root.appendingPathComponent(item.id.uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let movie = folder.appendingPathComponent("Source.mov")
+        let backup = folder.appendingPathComponent("Backup.json")
+        try JSONEncoder().encode(item).write(to: backup)
+        try Data([1]).write(to: movie)
+        let entry = try #require(ProjectLibrary(root: root).unavailable.first)
+        try Data([2]).write(to: movie, options: .atomic)
+        await #expect(throws: MediaError.self) { try await entry.restore() }
+        #expect(!files.fileExists(atPath: folder.appendingPathComponent("Project.json").path))
+        #expect(try Data(contentsOf: movie) == Data([2]))
     }
 
     @Test func sharingNeverFallsBackToTheSourceMovie() {

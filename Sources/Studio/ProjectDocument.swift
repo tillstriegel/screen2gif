@@ -1,6 +1,6 @@
-import AVFoundation
 import CryptoKit
 import Darwin
+import Foundation
 import Media
 import UniformTypeIdentifiers
 
@@ -84,14 +84,8 @@ struct ProjectDocument: Codable {
             throw MediaError("The recording is incomplete or has changed. Import the original project copy.")
         }
         try Task.checkCancellation()
-        let asset = AVURLAsset(url: movie, options: [
-            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue
-        ])
-        let tracks = try await asset.load(.tracks)
-        guard tracks.count == 1, let track = tracks.first, track.mediaType == .video,
-              try await track.load(.isSelfContained), try await track.load(.preferredTransform).isIdentity,
-              try await track.load(.naturalSize) == project.size,
-              try await track.load(.timeRange).duration.seconds == project.seconds else {
+        let (asset, size, seconds) = try await Project.readSource(movie)
+        guard size == project.size, seconds == project.seconds else {
             throw MediaError("The recording does not match the saved project.")
         }
         try await project.install(movie: movie, asset: asset)
