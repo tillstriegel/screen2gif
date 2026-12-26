@@ -9,6 +9,10 @@ struct LibraryRecovery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Library recovery").font(.title2.bold())
+            if let problem = studio.recordingProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
             if !studio.recordings.isEmpty {
                 Text("Recover the saved part of an interrupted recording as a new project. The last few seconds may be missing.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -245,9 +245,8 @@ final class CaptureSession: ObservableObject {
                 restore()
                 if let problem { studio?.report(problem) }
             } catch {
-                studio?.keepForRecovery(draft)
                 restore()
-                studio?.report(error)
+                studio?.offerRecovery(draft, after: error)
             }
         }
     }

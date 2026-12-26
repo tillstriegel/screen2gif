@@ -50,7 +50,10 @@ final class Studio: ObservableObject {
     @Published var focusLibrarySearch = false
     @Published var settingsOpen = false
     @Published var projectForTrash: Project?
-    @Published var recoveryOpen = false
+    @Published var recoveryOpen = false {
+        didSet { if !recoveryOpen { recordingProblem = nil } }
+    }
+    @Published private(set) var recordingProblem: String?
     @Published private(set) var recordings: [RecordingDraft] = []
     @Published private(set) var unavailableProjects: [UnavailableProject] = []
     var recoveryCount: Int { recordings.count + unavailableProjects.count }
@@ -324,9 +327,13 @@ final class Studio: ObservableObject {
         select(project)
     }
 
-    func keepForRecovery(_ draft: RecordingDraft) {
-        guard draft.details != nil, !recordings.contains(where: { $0.id == draft.id }) else { return }
-        recordings.insert(draft, at: 0)
+    func offerRecovery(_ draft: RecordingDraft, after problem: Error) {
+        guard draft.details != nil else { report(problem); return }
+        if !recordings.contains(where: { $0.id == draft.id }) { recordings.insert(draft, at: 0) }
+        let error = problem as NSError
+        recordingProblem = [error.localizedDescription, error.localizedRecoverySuggestion]
+            .compactMap { $0 }.joined(separator: " ")
+        recoveryOpen = true
     }
 
     func addRecording(_ draft: RecordingDraft, recovered: Bool = false) async throws {

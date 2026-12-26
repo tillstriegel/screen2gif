@@ -598,14 +598,17 @@ private func checkRecovery(_ original: Project) async throws {
     draft.split(at: original.seconds)
     let studio = Studio()
     precondition(studio.recordings.isEmpty)
-    studio.keepForRecovery(draft)
-    studio.recoveryOpen = true
+    let problem = MediaError("Recording interrupted")
+    studio.offerRecovery(draft, after: problem)
+    studio.offerRecovery(draft, after: problem)
+    precondition(studio.recoveryOpen && studio.recordingProblem == problem.localizedDescription)
     studio.presets.preferred = .detailed
     precondition(!studio.available && studio.recordings.count == 1)
     try await studio.addRecording(draft, recovered: true)
     studio.presets.preferred = .balanced
     precondition(studio.current!.settings.fps == 25 && studio.current!.settings.width == Int(original.size.width))
     precondition(studio.available && studio.recordings.isEmpty && studio.projects.count == 2)
+    precondition(studio.recordingProblem == nil)
     precondition(studio.current!.seconds == original.seconds && studio.current!.id != original.id)
     precondition(studio.current!.timeline.clips.map(\.start) == [0, 0.5, 1.25])
     precondition(studio.current!.exportForSharing == nil && !files.fileExists(atPath: draft.movie.path))
@@ -614,8 +617,12 @@ private func checkRecovery(_ original: Project) async throws {
     precondition(projects.count == 2 && projects.first == studio.current)
 
     let broken = try RecordingDraft.start()
+    studio.offerRecovery(broken, after: problem)
+    precondition(!studio.recoveryOpen && studio.recordings.isEmpty && studio.error == problem.localizedDescription)
+    studio.error = nil
     try Data("incomplete".utf8).write(to: broken.movie)
-    studio.keepForRecovery(broken)
+    studio.offerRecovery(broken, after: problem)
+    precondition(studio.recoveryOpen && studio.error == nil)
     do {
         try await studio.addRecording(broken, recovered: true)
         preconditionFailure("An unreadable recording was added to the library.")
@@ -623,6 +630,8 @@ private func checkRecovery(_ original: Project) async throws {
         precondition(studio.projects.count == 2 && studio.recordings.count == 1)
         precondition(files.fileExists(atPath: broken.movie.path))
     }
+    studio.recoveryOpen = false
+    precondition(studio.recordingProblem == nil && studio.available)
     print("Recording recovery, saved splits, failed retry and project reload passed")
 }
 
