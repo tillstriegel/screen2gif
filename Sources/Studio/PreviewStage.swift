@@ -28,7 +28,7 @@ struct PreviewScaleMenu: View {
         }
         .menuStyle(.borderlessButton).fixedSize().monospacedDigit()
         .accessibilityLabel("Preview zoom")
-        .help("Pinch to zoom. Scroll to pan. Fit shows the full preview with its background.")
+        .help("Pinch to zoom. Scroll or drag to pan. Fit shows the full preview.")
     }
 }
 
@@ -38,6 +38,36 @@ struct PreviewStage: View {
     let source: CGRect
     let position: Double
     @Binding var zoom: PreviewZoom
+
+    var body: some View {
+        let editing = studio.cropping || studio.markup != nil
+        PreviewCanvas(source: source, settings: studio.cropping ? nil : project.settings, editing: editing,
+                      zoom: $zoom) { visible, radius in
+            MovieSurface(player: studio.playback.player, size: project.size, crop: visible, cornerRadius: radius)
+                .overlay {
+                    MarkupOverlay(studio: studio, project: project, viewport: visible, position: position)
+                        .id(studio.markup != nil)
+                    if studio.cropping {
+                        CropOverlay(rect: $studio.cropRect, size: project.size, viewport: visible,
+                                    ratio: studio.cropAspect.ratio)
+                    }
+                }
+        }
+        .onChange(of: project.id) { zoom = PreviewZoom() }
+        .onChange(of: studio.cropping) { zoom.hand = false }
+        .onChange(of: studio.markup != nil) { zoom.hand = false }
+        .onChange(of: studio.markup?.tool) { zoom.hand = false }
+    }
+}
+
+/// Use the same pixel scale, pinch location and pan limits in the editor
+/// and in the encoded GIF. The GIF already includes its background.
+struct PreviewCanvas<Content: View>: View {
+    let source: CGRect
+    let settings: ExportSettings?
+    let editing: Bool
+    @Binding var zoom: PreviewZoom
+    @ViewBuilder let content: (CGRect, CGFloat) -> Content
     @Environment(\.displayScale) private var displayScale
     @State private var dragStart: CGPoint?
 
@@ -47,19 +77,20 @@ struct PreviewStage: View {
             let frame = zoom.scale.map { scale in
                 CGSize(width: visible.width * scale / displayScale, height: visible.height * scale / displayScale)
             } ?? proxy.size
-            let settings = zoom.scale == nil && !studio.cropping ? project.settings : nil
-            FramedPreview(source: visible.size, settings: settings) { radius in
-                MovieSurface(player: studio.playback.player, size: project.size, crop: visible, cornerRadius: radius)
-                    .overlay {
-                        GeometryReader { image in
-                            let scale = image.size.width / visible.width
-                            tools(visible: visible, scale: scale)
-                                .environment(\.previewGestures, gestures(visible: visible, scale: scale, size: proxy.size))
-                        }
+            let style = zoom.scale == nil ? settings : nil
+            FramedPreview(source: visible.size, settings: style) { radius in
+                GeometryReader { image in
+                    let scale = image.size.width / visible.width
+                    ZStack {
+                        content(visible, radius)
+                        if !editing || zoom.hand { pan(visible: visible, scale: scale) }
                     }
+                    .environment(\.previewGestures, gestures(visible: visible, scale: scale, size: proxy.size))
+                    .clipped()
+                }
             }
             .frame(width: frame.width, height: frame.height)
-            .shadow(color: settings?.backdrop == nil ? .black.opacity(0.35) : .clear, radius: 12, y: 4)
+            .shadow(color: style?.backdrop == nil ? .black.opacity(0.35) : .clear, radius: 12, y: 4)
             .overlay(alignment: .bottom) {
                 if visible.width < source.width {
                     PreviewScroller(axis: .horizontal, source: source, visible: visible, zoom: $zoom)
@@ -77,33 +108,17 @@ struct PreviewStage: View {
         .padding(18)
         .background(Color.stage)
         .clipped()
-        .onChange(of: project.id) { zoom = PreviewZoom() }
         .onChange(of: source) { zoom = PreviewZoom() }
-        .onChange(of: studio.cropping) { zoom.hand = false }
-        .onChange(of: studio.markup != nil) { zoom.hand = false }
-        .onChange(of: studio.markup?.tool) { zoom.hand = false }
     }
 
-    private func tools(visible: CGRect, scale: CGFloat) -> some View {
-        let editing = studio.cropping || studio.markup != nil
-        let panning = !editing || zoom.hand
-        return ZStack {
-            MarkupOverlay(studio: studio, project: project, viewport: visible, position: position)
-                .id(studio.markup != nil)
-            if studio.cropping {
-                CropOverlay(rect: $studio.cropRect, size: project.size, viewport: visible, ratio: studio.cropAspect.ratio)
-            }
-            if panning {
-                let cursor: NSCursor = zoom.scale == nil ? .arrow : dragStart == nil ? .openHand : .closedHand
-                DragSurface(cursor: cursor, changed: { drag in
-                    guard zoom.scale != nil else { return }
-                    let start = dragStart ?? CGPoint(x: visible.midX, y: visible.midY)
-                    dragStart = start
-                    zoom.pan(from: start, by: drag.translation, in: source, visible: visible.size, pointsPerPixel: scale)
-                }, ended: { _ in dragStart = nil })
-            }
-        }
-        .clipped()
+    private func pan(visible: CGRect, scale: CGFloat) -> some View {
+        let cursor: NSCursor = zoom.scale == nil ? .arrow : dragStart == nil ? .openHand : .closedHand
+        return DragSurface(cursor: cursor, changed: { drag in
+            guard zoom.scale != nil else { return }
+            let start = dragStart ?? CGPoint(x: visible.midX, y: visible.midY)
+            dragStart = start
+            zoom.pan(from: start, by: drag.translation, in: source, visible: visible.size, pointsPerPixel: scale)
+        }, ended: { _ in dragStart = nil })
     }
 
     private func gestures(visible: CGRect, scale: CGFloat, size: CGSize) -> PreviewGestures {
