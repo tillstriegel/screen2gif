@@ -56,6 +56,77 @@ struct MarkupRenderTests {
         }
     }
 
+    @Test func smallPalettesOnlyReserveColorsForVisibleMarkup() throws {
+        var settings = ExportSettings()
+        settings.colors = 8
+        settings.fps = 10
+        var timeline = Timeline(duration: 1)
+        func filter() throws -> String {
+            try settings.paletteFilter(for: timeline.annotations, crop: crop, count: 10)
+        }
+        let empty = try filter()
+        timeline.setAnnotation(cover)
+        timeline.setAnnotation(Annotation(kind: .arrow, from: .zero, to: CGPoint(x: 10, y: 10), color: .yellow))
+        timeline.setAnnotation(Annotation(kind: .highlight, from: cover.from, to: cover.to, color: .blue),
+                               during: 0.02..<0.09)
+        #expect(try filter() == empty)
+        let arrow = Annotation(kind: .arrow, from: CGPoint(x: 100, y: 80), to: CGPoint(x: 100, y: 120), color: .red)
+        timeline.setAnnotation(arrow)
+        let one = try filter()
+        #expect(one != empty)
+        timeline.setAnnotation(Annotation(kind: .caption, from: cover.from, to: cover.to, color: .blue, text: "Next"))
+        #expect(try filter() == one)
+        settings.colors = 4
+        #expect(try filter() == settings.paletteFilter(for: [], crop: crop, count: 10))
+        settings.colors = 3
+        #expect(throws: MediaError.self) { try filter() }
+    }
+
+    @Test func aBriefArrowKeepsItsColorInASmallGIFPalette() async throws {
+        guard FFmpeg.executable != nil else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // The gradient can fill the palette before the arrow appears.
+        let context = try #require(CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for x in 0..<320 {
+            let value = CGFloat(x) / 320
+            context.setFillColor(red: value * 0.55, green: 0.22 + value * 0.72, blue: 0.4 + value * 0.46, alpha: 1)
+            context.fill(CGRect(x: x, y: 0, width: 1, height: 180))
+        }
+        let image = try #require(context.makeImage())
+        let writer = try FrameWriter(url: url, width: 320, height: 180, fps: 10, realTime: false)
+        for _ in 0..<10 { try await writer.appendWhenReady(image) }
+        try await writer.finish()
+        var timeline = Timeline(duration: 1)
+        let arrow = Annotation(kind: .arrow, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 200, y: 90), color: .red)
+        timeline.setAnnotation(arrow, during: 0.4..<0.5)
+        var settings = ExportSettings()
+        settings.fps = 10
+        settings.colors = 8
+        settings.dither = .none
+        let file = try await Export.prepare(source: url, size: size, timeline: timeline,
+                                            settings: settings, format: .gif, engine: .ffmpeg)
+        defer { file.discard() }
+        let frames = try await GIFFrames(preview: file)
+        let before = try pixel(await frames.image(at: 3), 150, 90)
+        let during = try pixel(await frames.image(at: 4), 150, 90)
+        let after = try pixel(await frames.image(at: 5), 150, 90)
+        #expect(before == after)
+        #expect(before[0] < 110)
+        #expect(during == [255, 71, 64, 255])
+        var gif = try GIFOutput(data: Data(contentsOf: file.url))
+        var opaque = Set<Data>()
+        while let frame = try gif.next() {
+            for index in Set(try frame.indices.decoded()) where Int(index) != frame.transparent {
+                let start = frame.palette.startIndex + Int(index) * 3
+                opaque.insert(frame.palette[start..<(start + 3)])
+            }
+        }
+        #expect(opaque.count < settings.colors) // One slot is reserved for transparency.
+    }
+
     @Test func reducingToOneThirdKeepsThinLines() async throws {
         // A one-pixel vertical line every three pixels should become gray.
         // Sampling just the center column turns the screen almost white.

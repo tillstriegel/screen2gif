@@ -74,7 +74,7 @@ extension MovieComposition {
                                  count: settings.direction.frameCount(for: count), settings: settings)
         } else {
             let palette = output.deletingLastPathComponent().appendingPathComponent("colors.png")
-            let colors = "palettegen=max_colors=\(settings.colors):reserve_transparent=1"
+            let colors = try settings.paletteFilter(for: annotations, crop: crop, count: count)
             try await run("Choosing \(settings.colors) colors", ["-vf", colors, "-frames:v", "1",
                                                                  "-update", "1", palette.path])
             let filter = "paletteuse=dither=\(settings.dither.rawValue):diff_mode=rectangle"
@@ -84,5 +84,34 @@ extension MovieComposition {
                                                "-loop", String(settings.loop), "-final_delay", String(delay), output.path],
                           pass: 2)
         }
+    }
+}
+
+extension ExportSettings {
+    /// A short, thin arrow can disappear when the rest of the movie uses
+    /// similar colors. Keep up to one eighth of the palette for markup.
+    func paletteFilter(for marks: [Annotation], crop: CGRect, count: Int) throws -> String {
+        guard (4...256).contains(colors) else { throw MediaError("Choose 4 to 256 GIF colors.") }
+        var accents: [Annotation.Color] = []
+        let limit = colors / 8
+        // Prefer fine strokes, then the frontmost marks.
+        for strokes in [true, false] {
+            for mark in marks.reversed() {
+                if accents.count == limit { break }
+                guard (mark.kind == .arrow || mark.kind == .highlight) == strokes,
+                      mark.color != .black, mark.color != .white, !accents.contains(mark.color),
+                      mark.bounds.insetBy(dx: -1, dy: -1).intersects(crop),
+                      !mark.frameRanges(fps: fps, count: count).isEmpty else { continue }
+                accents.append(mark.color)
+            }
+        }
+        var filter = "palettegen=max_colors=\(colors - accents.count):reserve_transparent=1"
+        // FFmpeg pads the 16 × 16 palette with copies of its last color.
+        // Replace padding from right to left, leaving pixel (15, 15) transparent.
+        for (index, color) in accents.enumerated() {
+            let rgb = color.cgColor.components!.prefix(3).map { String(format: "%02x", Int(($0 * 255).rounded())) }
+            filter += ",drawbox=x=\(14 - index):y=15:w=1:h=1:color=0x\(rgb.joined()):t=fill"
+        }
+        return filter
     }
 }
