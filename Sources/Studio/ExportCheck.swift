@@ -118,11 +118,53 @@ func checkExportWorkflow() async {
         try checkTimelineZoom(studio)
         try await checkRecovery(project)
         try await checkProjectCopies(studio)
+        try await checkPauses(studio)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkPauses(_ studio: Studio) async throws {
+    let length = studio.current!.seconds
+    // The animation is on the right. Only the left strip is still.
+    studio.replace(Timeline(duration: length))
+    studio.findPauses()
+    await studio.work?.value
+    precondition(studio.pauseReview?.pauses == [])
+    studio.pauseReview = nil
+    studio.crop(CGRect(x: 0, y: 0, width: 32, height: 240))
+    let before = studio.current!
+    let undoCount = studio.undoStack.count
+    studio.playback.selection = 0.25..<2.75
+    studio.selectionOnly = true
+    studio.playback.seek(1.75)
+    studio.findPauses()
+    studio.cancel()
+    await studio.work?.value
+    precondition(studio.pauseReview == nil && studio.available && studio.error == nil)
+    studio.findPauses()
+    await studio.work?.value
+    guard let review = studio.pauseReview else { throw MediaError(studio.error ?? "No pause review.") }
+    precondition(review.pauses == [0.25..<2.75] && !studio.available)
+    precondition(studio.current == before && studio.undoStack.count == undoCount)
+    let edits = PauseEdits(pauses: review.pauses, keeping: 1)
+    precondition(edits.cuts == [0.75..<2.25] && edits.saved == 1.5)
+    precondition(edits.preview(before, around: review.pauses[0])?.timeline.duration == 1.5)
+    studio.shortenPauses(edits)
+    precondition(studio.available && studio.selectionOnly && studio.undoStack.count == undoCount + 1)
+    precondition(studio.current?.timeline.duration == 1.5 && studio.playback.selection == 0.25..<1.25)
+    precondition(studio.playback.position == 0.75)
+    let saved = try Project.loadAll().first { $0.id == before.id }
+    precondition(saved?.timeline == studio.current?.timeline)
+    studio.undo()
+    precondition(studio.current?.timeline == before.timeline && studio.playback.selection == 0.25..<2.75)
+    precondition(studio.playback.position == 1.75 && studio.selectionOnly)
+    studio.redo()
+    precondition(studio.current?.timeline.duration == 1.5 && studio.playback.position == 0.75)
+    print("Pause review, cancellation, selection, crop, save and undo passed")
 }
 
 @MainActor

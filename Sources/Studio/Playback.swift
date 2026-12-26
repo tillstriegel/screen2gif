@@ -39,12 +39,18 @@ final class Playback: ObservableObject {
         }
     }
 
-    func load(_ project: Project?, at time: Double = 0, window: TimelineWindow? = nil,
+    deinit {
+        if let observer { player.removeTimeObserver(observer) }
+        if let end { NotificationCenter.default.removeObserver(end) }
+    }
+
+    func load(_ project: Project?, at time: Double = 0, window: TimelineWindow? = nil, thumbnails: Bool = true,
               failed: @escaping (Error) -> Void) {
         pause()
         loading?.cancel()
-        thumbnails?.cancel()
+        self.thumbnails?.cancel()
         if let end { NotificationCenter.default.removeObserver(end) }
+        end = nil
         player.replaceCurrentItem(with: nil)
         frames = [:]
         stepper = nil
@@ -77,7 +83,7 @@ final class Playback: ObservableObject {
                             }
                         }
                     }
-                loadThumbnails()
+                if thumbnails { loadThumbnails() }
             } catch {
                 if !Task.isCancelled && player.currentItem == nil { failed(error) }
             }

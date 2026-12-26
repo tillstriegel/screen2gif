@@ -1,6 +1,7 @@
 import AVFoundation
 import Testing
 @testable import Media
+@testable import Studio
 
 struct PauseFinderTests {
     private let caption = Annotation(kind: .caption, from: CGPoint(x: 10, y: 8), to: CGPoint(x: 70, y: 25),
@@ -40,6 +41,28 @@ struct PauseFinderTests {
             }
         }
         await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
+    @Test func thePreviewMatchesTheFinalCutAndIncludesTheActionOnBothSides() throws {
+        var timeline = Timeline(duration: 16)
+        timeline.setAnnotation(caption, during: 7..<12)
+        let project = Project(id: UUID(), title: "Test", created: .now, size: CGSize(width: 160, height: 90),
+                              seconds: 16, timeline: timeline)
+        let edits = PauseEdits(pauses: [1..<5, 8..<12], keeping: 1)
+        #expect(edits.cuts == [1.5..<4.5, 8.5..<11.5])
+        #expect(edits.saved == 6)
+        #expect(edits.position(1) == 1)
+        #expect(edits.position(7) == 4)
+        #expect(edits.position(9) == 5.5)
+        #expect(edits.position(16) == 10)
+        let preview = try #require(edits.preview(project, around: 8..<12))
+        #expect(preview.timeline.duration == 2.5)
+        #expect(preview.timeline.clips.map(\.start) == [7.25, 11.5])
+        #expect(preview.timeline.annotations.first?.ranges == [0..<1.75])
+        let original = try #require(PauseEdits(pauses: [], keeping: 0).preview(project, around: 8..<12))
+        #expect(original.timeline.duration == 5.5)
+        #expect(original.timeline.clips.map(\.start) == [7.25])
+        #expect(project.timeline == timeline)
     }
 
     @Test func batchedCutsKeepTheOriginalCoordinatesAndMarkTiming() throws {

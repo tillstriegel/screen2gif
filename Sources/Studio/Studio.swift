@@ -30,6 +30,7 @@ final class Studio: ObservableObject {
     @Published var cropRect = CGRect.zero
     @Published var markup: MarkupSession?
     @Published var captionDraft: CaptionDraft?
+    @Published var pauseReview: PauseReview?
     @Published var preview: PreviewFile? {
         didSet {
             // AppKit can retain the sheet after dismissal. Discard its draft now.
@@ -72,7 +73,7 @@ final class Studio: ObservableObject {
     var current: Project? { projects.first { $0.id == selected } }
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
-            !settingsOpen && !confirmTrash && !recoveryOpen
+            pauseReview == nil && !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
     init() {

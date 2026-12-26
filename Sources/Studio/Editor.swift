@@ -84,7 +84,8 @@ struct Editor: View {
                     MarkupTools(studio: studio).frame(height: 24)
                 } else {
                     GeometryReader { proxy in
-                        editBar.controlSize(proxy.size.width < 570 ? .small : .regular)
+                        editBar(compact: proxy.size.width < 635)
+                            .controlSize(proxy.size.width < 570 ? .small : .regular)
                     }.frame(height: 24)
                 }
                 VStack(spacing: 7) {
@@ -142,15 +143,15 @@ struct Editor: View {
 
     var full: Bool { playback.selection == 0..<project.timeline.duration }
 
-    var editBar: some View {
+    private func editBar(compact: Bool) -> some View {
         HStack(spacing: 8) {
             Button { studio.split() } label: { Image(systemName: "rectangle.split.2x1") }
                 .accessibilityLabel("Split at playhead").help("Split at playhead (⌘B)")
                 .disabled(playback.position <= 0 || playback.position >= project.timeline.duration)
             Button { studio.edit(.cut) } label: { Label("Cut", systemImage: "scissors") }
-                .disabled(full).help("Remove the selection (Delete)")
+                .fixedSize().disabled(full).help("Remove the selection (Delete)")
             Button { studio.edit(.trim) } label: { Label("Trim", systemImage: "timeline.selection") }
-                .disabled(full).help("Keep only the selection")
+                .fixedSize().disabled(full).help("Keep only the selection")
             Button { studio.edit(.duplicate) } label: { Image(systemName: "plus.square.on.square") }
                 .accessibilityLabel("Duplicate selection").help("Duplicate selection")
             Menu {
@@ -160,6 +161,12 @@ struct Editor: View {
                     .disabled(playback.selection.contains(playback.position))
             } label: { Label("Move", systemImage: "arrow.left.arrow.right") }
                 .fixedSize().disabled(full)
+            Button { studio.findPauses() } label: {
+                if compact { Image(systemName: "timer") }
+                else { Label("Pauses…", systemImage: "timer") }
+            }
+            .accessibilityLabel("Shorten pauses").disabled(!studio.canFindPauses)
+            .help("Review pauses in a selection of at least two seconds (⇧⌘P)")
             Spacer()
             Menu {
                 ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16], id: \.self) { rate in

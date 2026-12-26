@@ -109,6 +109,7 @@ struct Workspace: View {
         } isTargeted: { dropping = $0 }
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
         .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
+        .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .sheet(isPresented: $studio.recoveryOpen) { LibraryRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {

@@ -193,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(item("Show Markup", #selector(markup), "A"))
         edit.addItem(item("Split at Playhead", #selector(split), "b"))
         edit.addItem(item("Trim to Selection", #selector(trim), "t"))
+        edit.addItem(item("Shorten Pauses…", #selector(findPauses), "P"))
         edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
         edit.addItem(item("Reset Edits", #selector(resetEdits)))
         let timeline = submenu("Timeline")
@@ -220,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item.title = studio.markup == nil ? "Show Markup" : "Hide Markup"
             return editing
         case #selector(undoEdit): return editing && !studio.undoStack.isEmpty
+        case #selector(findPauses): return studio.canFindPauses
         case #selector(redoEdit): return editing && !studio.redoStack.isEmpty
         case #selector(split):
             return editing && studio.playback.position > 0 &&
@@ -287,6 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
     @objc func markup() { studio.toggleMarkup() }
+    @objc func findPauses() { studio.findPauses() }
     @objc func duplicate() {
         guard studio.available else { return }
         if studio.markup != nil { studio.duplicateMark() }
