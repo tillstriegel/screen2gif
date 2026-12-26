@@ -20,13 +20,7 @@ struct Filmstrip: View {
                 thumbnails(width: width)
                 Color.black.opacity(0.65).frame(width: start)
                 Color.black.opacity(0.65).frame(width: width - end).offset(x: end)
-                let ranges = timeline.clipRanges
-                ForEach(ranges.indices.dropFirst(), id: \.self) { i in
-                    if window.shows(ranges[i].lowerBound) {
-                        Rectangle().fill(.orange).frame(width: 2)
-                            .offset(x: window.x(ranges[i].lowerBound, width: width))
-                    }
-                }
+                cuts
                 if end > start {
                     VStack(spacing: 0) {
                         Rectangle().frame(height: 3)
@@ -65,6 +59,26 @@ struct Filmstrip: View {
                 }
         }.frame(height: 60).padding(.horizontal, 6)
             .help("Click to seek. Drag across frames or move the green handles to select a range.")
+    }
+
+    private var cuts: some View {
+        let ranges = timeline.clipRanges
+        let window = window
+        return Canvas { context, size in
+            var previous = -CGFloat.infinity
+            for i in ranges.indices.dropFirst() where window.shows(ranges[i].lowerBound) {
+                let x = window.x(ranges[i].lowerBound, width: size.width)
+                guard x - previous >= 4 else { continue }
+                // When cuts are close together a full-height line at each
+                // boundary can hide every thumbnail. Use short ticks instead.
+                let left = window.x(ranges[i - 1].lowerBound, width: size.width)
+                let right = window.x(ranges[i].upperBound, width: size.width)
+                let packed = min(x - left, right - x) < 24
+                let line = CGRect(x: x, y: 0, width: packed ? 1 : 2, height: packed ? 6 : size.height)
+                context.fill(Path(line), with: .color(.orange))
+                previous = x
+            }
+        }.allowsHitTesting(false)
     }
 
     private func thumbnails(width: CGFloat) -> some View {

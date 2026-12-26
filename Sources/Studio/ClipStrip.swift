@@ -16,11 +16,31 @@ struct ClipStrip: View {
         GeometryReader { proxy in
             let scale = proxy.size.width / window.length
             ZStack(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(visible, id: \.self) { index in
+                Canvas { context, size in
+                    for index in visible {
                         let range = ranges[index].clamped(to: window.range)
+                        let x = window.x(range.lowerBound, width: size.width)
                         let width = (range.upperBound - range.lowerBound) * scale
-                        clip(index, range: ranges[index], width: width)
+                        let rect = CGRect(x: x, y: 0, width: width, height: size.height)
+                        drawClip(index, selected: selection == ranges[index], rect: rect, in: &context)
+                    }
+                }
+                .accessibilityChildren {
+                    HStack(spacing: 0) {
+                        ForEach(visible, id: \.self) { index in
+                            let range = ranges[index]
+                            let part = range.clamped(to: window.range)
+                            let duration = timecode(range.upperBound - range.lowerBound)
+                            let rate = timeline.clips[index].rate.formatted()
+                            Button { select(range) } label: {
+                                Color.clear.frame(width: (part.upperBound - part.lowerBound) * scale, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clip \(index + 1), \(duration), \(rate)×")
+                            .accessibilityAddTraits(range == selection ? .isSelected : [])
+                            .accessibilityAction(named: "Move earlier") { studio.moveClip(index, before: index - 1) }
+                            .accessibilityAction(named: "Move later") { studio.moveClip(index, before: index + 2) }
+                        }
                     }
                 }
                 if let insertion {
@@ -55,28 +75,34 @@ struct ClipStrip: View {
                     })
                 }
         }.frame(height: 22)
-            .help("Click a clip to select it. Drag it to a new position.")
+            .help("Click a clip to select it. Press Z to zoom in or drag to move it.")
     }
 
-    private func clip(_ index: Int, range: Range<Double>, width: CGFloat) -> some View {
-        let selected = range == selection
+    private func drawClip(_ index: Int, selected: Bool, rect: CGRect, in context: inout GraphicsContext) {
+        // A project can contain thousands of cuts. Keep the row a single
+        // drawing surface and only lay out labels that have room to appear.
+        context.opacity = dragged == index ? 0.55 : 1
+        if rect.width < 5 {
+            let color = index.isMultiple(of: 2) ? Color.primary.opacity(0.12) : .primary.opacity(0.22)
+            context.fill(Path(rect), with: .color(selected ? .studio : color))
+            return
+        }
+        let box = rect.insetBy(dx: 1, dy: 0.5)
+        let path = Path(roundedRect: box, cornerRadius: min(5, box.width / 3))
+        context.fill(path, with: .color(selected ? .studio.opacity(0.24) : .primary.opacity(0.08)))
+        if selected { context.stroke(path, with: .color(.studio)) }
+        guard rect.width > 24 else { return }
+        let grip = Image(systemName: "line.3.horizontal")
         let rate = timeline.clips[index].rate
-        return Button { select(range) } label: {
-            HStack(spacing: 5) {
-                if width > 24 { Image(systemName: "line.3.horizontal").foregroundStyle(.secondary) }
-                if width > 74 { Text("Clip \(index + 1)") }
-                if width > 120 && rate != 1 { Text("\(rate.formatted())×").foregroundStyle(.secondary) }
-            }.font(.caption.weight(.medium)).lineLimit(1)
-                .frame(width: max(0, width - 2), height: 22)
-                .background(selected ? Color.studio.opacity(0.24) : Color.primary.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 5))
-                .overlay { if selected { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.studio) } }
-                .opacity(dragged == index ? 0.55 : 1)
-                .frame(width: width)
-        }.buttonStyle(.plain)
-            .accessibilityLabel("Clip \(index + 1), \(timecode(range.upperBound - range.lowerBound)), \(rate.formatted())×")
-            .accessibilityAction(named: "Move earlier") { studio.moveClip(index, before: index - 1) }
-            .accessibilityAction(named: "Move later") { studio.moveClip(index, before: index + 2) }
+        let label: Text
+        if rect.width > 120 && rate != 1 {
+            label = Text("\(grip)  Clip \(index + 1)  \(rate.formatted())×")
+        } else if rect.width > 74 {
+            label = Text("\(grip)  Clip \(index + 1)")
+        } else {
+            label = Text(grip).foregroundColor(.secondary)
+        }
+        context.draw(label.font(.caption.weight(.medium)), at: CGPoint(x: rect.midX, y: rect.midY))
     }
 
     private func select(_ range: Range<Double>) {

@@ -85,7 +85,16 @@ func checkClipSurface(_ studio: Studio) throws {
         precondition(studio.current!.timeline.clips.map(\.start) == [0, 2, 1])
         precondition(studio.playback.selection == 1..<2)
     }
-    print("Clip click, reorder in both directions, no-op drop and undo passed")
+    // A subpixel clip still has exact time boundaries when the filmstrip is dense.
+    var dense = Timeline(duration: 3)
+    for i in 1..<512 { dense.split(at: 3 * Double(i) / 512) }
+    let strip = ClipStrip(studio: studio, timeline: dense, selection: 0..<3, window: TimelineWindow(duration: 3))
+    try dragSurface(strip, size: CGSize(width: 384, height: 22)) { surface in
+        let point = CGPoint(x: 192.25, y: 10)
+        drag(surface, from: point, to: point)
+        precondition(studio.playback.selection == dense.clipRanges[256])
+    }
+    print("Clip selection at normal and high density, reorder, no-op drop and undo passed")
 }
 
 @MainActor
