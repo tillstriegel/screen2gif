@@ -69,6 +69,7 @@ extension MovieComposition {
     /// Keep full-size movie frames in their pixel buffers. The other encoders
     /// turn each new buffer into an image for scaling, markup and backgrounds.
     func sampledFrames<Frame>(crop: CGRect, fps: Int, count: Int,
+                              direction: ExportDirection = .forward, batchSize: Int = 1,
                               decode: (CVPixelBuffer) throws -> Frame,
                               consume: (Int, Frame) async throws -> Void) async throws {
         // Keep the crop at source resolution. The system compositor can
@@ -77,13 +78,33 @@ extension MovieComposition {
 
         // When an edit repeats an earlier B-frame, a continuous reader can
         // omit it and hold the next picture. Restart on a backward cut.
-        let cuts = decoderRestarts.map { time in
+        var cuts = decoderRestarts.map { time in
             min(count, Int(time.convertScale(Int32(fps), method: .roundTowardPositiveInfinity).value))
         }
-        var start = 0
-        for end in cuts + [count] where end > start {
-            try await readFrames(start..<end, video: video, decode: decode, consume: consume)
-            start = end
+        if direction != .reverse {
+            var start = 0
+            for end in cuts + [count] where end > start {
+                try await readFrames(start..<end, video: video, decode: decode, consume: consume)
+                start = end
+            }
+        }
+
+        // Decoders work forwards. Read a bounded number of pictures at a
+        // time, working back from the end without crossing a decoder restart.
+        let backward = direction.backwardFrames(in: count)
+        var end = backward.upperBound
+        while end > backward.lowerBound {
+            while let cut = cuts.last, cut >= end { cuts.removeLast() }
+            let start = max(backward.lowerBound, cuts.last ?? 0, end - max(1, batchSize))
+            var batch: [(Int, Frame)] = []
+            try await readFrames(start..<end, video: video, decode: decode) { index, image in
+                batch.append((index, image))
+            }
+            for (index, image) in batch.reversed() {
+                try Task.checkCancellation()
+                try await consume(index, image)
+            }
+            end = start
         }
     }
 
@@ -127,6 +148,7 @@ extension MovieComposition {
     }
 
     func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop? = nil,
+                     direction: ExportDirection = .forward,
                      consume: (Int, CGImage) async throws -> Void) async throws {
         let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
         let contentSize = border?.layout.content.size ?? size
@@ -142,13 +164,20 @@ extension MovieComposition {
                 var frame: CGImage?
                 guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
                       let frame else { throw MediaError("Cannot read a video frame.") }
-                if frame.width == Int(contentSize.width), frame.height == Int(contentSize.height) { return frame }
+                // Do not keep decoder buffers alive in a reversed batch.
+                if direction == .forward, frame.width == Int(contentSize.width), frame.height == Int(contentSize.height) {
+                    return frame
+                }
                 space = frame.colorSpace ?? sRGB
             }
             return try scaled(buffer, to: contentSize, space: space)
         }
 
-        try await sampledFrames(crop: crop, fps: fps, count: count, decode: image) { index, image in
+        // Limit the return trip to about 64 MiB of scaled BGRA pixels.
+        let batchSize = min(120, 64 * 1024 * 1024 / 4 / Int(contentSize.width) / Int(contentSize.height))
+        var outputIndex = 0
+        try await sampledFrames(crop: crop, fps: fps, count: count, direction: direction,
+                                batchSize: batchSize, decode: image) { index, image in
             let visible = schedule.compactMap { entry in
                 entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
             }
@@ -157,7 +186,8 @@ extension MovieComposition {
                     try AnnotationRenderer.image(visible, crop: crop, size: contentSize, over: image)
                 return try border?.image(around: marked) ?? marked
             }
-            try await consume(index, frame)
+            try await consume(outputIndex, frame)
+            outputIndex += 1
         }
     }
 

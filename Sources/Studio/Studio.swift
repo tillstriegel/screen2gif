@@ -140,7 +140,8 @@ final class Studio: ObservableObject {
         change(&project)
         guard project != projects[index] else { return false }
         let changedPicture = project.timeline != projects[index].timeline ||
-            project.settings.backdrop != projects[index].settings.backdrop
+            project.settings.backdrop != projects[index].settings.backdrop ||
+            project.settings.direction != projects[index].settings.direction
         if changedPicture { project.exportInfo = nil }
         do {
             try project.save(backupEdits: changedPicture || project.title != projects[index].title)

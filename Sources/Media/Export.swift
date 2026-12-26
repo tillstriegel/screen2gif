@@ -12,6 +12,35 @@ public enum Dither: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public enum ExportDirection: String, CaseIterable, Codable, Sendable {
+    case forward, reverse, bounce
+
+    public func frameCount(for sourceCount: Int) -> Int {
+        self == .bounce ? sourceCount + max(0, sourceCount - 2) : sourceCount
+    }
+
+    // Omit both endpoints on the return trip. A looping GIF should not
+    // pause for an extra frame at either end.
+    func backwardFrames(in count: Int) -> Range<Int> {
+        switch self {
+        case .forward: 0..<0
+        case .reverse: 0..<count
+        case .bounce: 1..<max(1, count - 1)
+        }
+    }
+
+    func refreshFrames(at boundaries: [Int], count: Int) -> Set<Int> {
+        var frames: Set<Int> = self == .reverse ? [] : Set(boundaries)
+        let backward = backwardFrames(in: count)
+        let first = self == .reverse ? 0 : count
+        // Crossing from frame b to b - 1 changes the cover at boundary b.
+        for b in boundaries where backward.contains(b - 1) {
+            frames.insert(first + backward.upperBound - b)
+        }
+        return frames
+    }
+}
+
 public struct ExportSettings: Equatable, Codable, Sendable {
     public var width = 960
     public var fps = 15
@@ -21,6 +50,13 @@ public struct ExportSettings: Equatable, Codable, Sendable {
     public var endPause = 0.0
     public var targetMB = 0.0
     public var backdrop: Backdrop?
+    // An older project has no playback preference.
+    private var playback: ExportDirection?
+    public var direction: ExportDirection {
+        get { playback ?? .forward }
+        set { playback = newValue == .forward ? nil : newValue }
+    }
+
     public init() {}
 
     public func originalSize(for source: CGSize) -> CGSize {
@@ -31,6 +67,17 @@ public struct ExportSettings: Equatable, Codable, Sendable {
         let original = originalSize(for: source)
         let w = min(original.width, CGFloat(max(2, width)))
         return CGSize(width: w, height: max(2, (original.height * w / original.width).rounded()))
+    }
+
+    /// Length of one play, including the return trip and the GIF end pause.
+    public func outputDuration(for seconds: Double, video: Bool = false) -> Double {
+        guard (1...50).contains(fps), (0...654).contains(endPause) else { return .nan }
+        let frames = Timeline(duration: seconds).frameCount(fps: fps)
+        guard frames > 0 else { return 0 }
+        let total = direction.frameCount(for: frames)
+        if video { return Double(total) / Double(fps) }
+        let hundredths = (total * 100 + fps / 2) / fps + Int((endPause * 100).rounded())
+        return Double(hundredths) / 100
     }
 
     /// GIF uses hundredths of a second. Round timestamps instead of delays
@@ -138,7 +185,8 @@ public enum Export {
                 } else if video {
                     report(MediaProgress("Encoding MP4"))
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions,
-                                                     fps: current.fps, backdrop: current.backdrop, progress: report)
+                                                     fps: current.fps, backdrop: current.backdrop,
+                                                     direction: current.direction, progress: report)
                 } else {
                     try await composition.writeGIF(to: output, crop: crop, size: dimensions,
                                                    settings: current, progress: report)

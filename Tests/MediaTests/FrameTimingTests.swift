@@ -132,6 +132,71 @@ struct FrameTimingTests {
         try await writer.finish()
     }
 
+    @Test func playbackOrderKeepsShortClipsAndCoverBoundaries() throws {
+        let legacy = Data(#"{"width":960,"fps":15,"colors":128,"dither":"bayer","loop":0,"endPause":0,"targetMB":0}"#.utf8)
+        var settings = try JSONDecoder().decode(ExportSettings.self, from: legacy)
+        #expect(settings.direction == .forward)
+        settings.direction = .bounce
+        let saved = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(ExportSettings.self, from: saved) == settings)
+        for count in 1...2 {
+            #expect(ExportDirection.bounce.frameCount(for: count) == count)
+            #expect(ExportDirection.bounce.backwardFrames(in: count).isEmpty)
+        }
+        #expect(ExportDirection.reverse.refreshFrames(at: [2, 5], count: 8) == [3, 6])
+        #expect(ExportDirection.bounce.refreshFrames(at: [2, 5], count: 8) == [2, 5, 10, 13])
+        settings.fps = 25
+        settings.endPause = 0.25
+        #expect(settings.outputDuration(for: 0.58, video: true) == 1.12)
+        #expect(settings.outputDuration(for: 0.58) == 1.37)
+        #expect(settings.outputDuration(for: 0.01) == 0.29)
+    }
+
+    @Test(arguments: [ExportDirection.reverse, .bounce])
+    func exportsUseTheEditedFrameOrder(_ direction: ExportDirection) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 10, frames: 10)
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.trim, to: 0.1..<0.6)
+        let expected = direction == .reverse ? [2, 1, 0, 2, 1] : [1, 2, 0, 1, 2, 1, 0, 2]
+        var settings = ExportSettings()
+        settings.direction = direction
+        settings.fps = 10
+        settings.endPause = 0.25
+        let size = CGSize(width: 160, height: 90)
+        let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
+        for engine in engines {
+            let gif = try await Export.prepare(source: url, size: size, timeline: timeline,
+                                               settings: settings, engine: engine)
+            defer { gif.discard() }
+            let frames = try await GIFFrames(url: gif.url)
+            var actual: [Int] = []
+            for index in frames.delays.indices {
+                actual.append(try channel(await frames.image(at: index)))
+            }
+            #expect(actual == expected)
+            let duration = Double(expected.count) / 10
+            let gifDuration = frames.delays.reduce(0, +)
+            #expect(abs(gifDuration - duration - 0.25) < 0.001)
+            let mp4 = try await Export.prepare(source: url, size: size, timeline: timeline, settings: settings,
+                                               video: true, engine: engine)
+            defer { mp4.discard() }
+            let movie = AVURLAsset(url: mp4.url)
+            let length = try await movie.load(.duration).seconds
+            #expect(abs(length - duration) < 0.001)
+            let reader = AVAssetImageGenerator(asset: movie)
+            reader.requestedTimeToleranceBefore = .zero
+            reader.requestedTimeToleranceAfter = .zero
+            actual = []
+            for i in 0..<Int((length * 10).rounded()) {
+                let frame = try await reader.image(at: CMTime(value: Int64(i), timescale: 10))
+                actual.append(try channel(frame.image))
+            }
+            #expect(actual == expected)
+        }
+    }
+
     @Test func repeatingOneFrameFromAReorderedMovieKeepsItsPicture() async throws {
         guard FFmpeg.executable != nil else { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -156,6 +221,27 @@ struct FrameTimingTests {
             samples.append(try channel(image))
         }
         #expect(samples == [0, 0, 1, 0, 0])
+        samples.removeAll()
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 24,
+                                    count: 5, direction: .reverse) { _, image in
+            samples.append(try channel(image))
+        }
+        #expect(samples == [0, 0, 1, 0, 0])
+    }
+
+    @Test func reversePlaybackContinuesAcrossDecodedBatches() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 30, frames: 247)
+        let movie = try await MovieComposition(source: url)
+        let size = CGSize(width: 160, height: 90)
+        var samples: [Int] = []
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 30,
+                                    count: 247, direction: .reverse) { index, image in
+            #expect(index == samples.count)
+            samples.append(try channel(image))
+        }
+        #expect(samples == (0..<247).reversed().map { $0 % 3 })
     }
 
     @Test func currentFrameUsesTheEditedPlayheadIncludingBothEnds() async throws {

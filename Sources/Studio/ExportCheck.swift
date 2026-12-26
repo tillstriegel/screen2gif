@@ -531,6 +531,7 @@ private func checkPresets(_ studio: Studio) {
     settings.targetMB = 3
     settings.loop = 2
     settings.endPause = 0.5
+    settings.direction = .bounce
     presets.save(settings, as: "Demo")
     presets.save(ExportSettings(), as: "demo")
     presets.preferred = .saved("Demo")
@@ -547,6 +548,7 @@ private func checkPresets(_ studio: Studio) {
     reopened.remove("Demo")
     precondition(ExportPresets(defaults: defaults).preferred == .balanced)
     precondition(ExportPresets(defaults: defaults).values.isEmpty && studio.current!.settings == settings)
+    studio.update { $0.settings.direction = .forward }
     print("Custom preset reload, duplicate names, crop limits and removal passed")
 }
 #endif

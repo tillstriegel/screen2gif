@@ -27,7 +27,7 @@ struct Inspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("GIF export").font(.headline)
+                Text("Export").font(.headline)
                 Spacer()
                 PresetMenu(studio: studio, project: project, presets: studio.presets)
             }.padding(.horizontal, 16).frame(height: 48)
@@ -58,19 +58,19 @@ struct Inspector: View {
                     Button { reveal(url) } label: { Label("Show previous export", systemImage: "folder") }
                         .buttonStyle(.borderless).help("Reveal the earlier file in Finder. Export again to share this edit.")
                 }
-                GIFQuickActions(studio: studio, duration: project.timeline.duration)
+                GIFQuickActions(studio: studio, project: project)
                 Button { studio.export(.gif) } label: {
                     Label("Export GIF…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                 }.controlSize(.large).buttonStyle(.borderedProminent).tint(.studio)
                     .disabled(!studio.canExport)
                 Button("Export MP4…") { studio.export(.mp4) }.buttonStyle(.borderless)
-                    .disabled(!studio.canExport).help("Uses the selected range, dimensions and frame rate")
+                    .disabled(!studio.canExport).help("Uses the selected range, dimensions, frame rate and direction")
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
     }
 
     private func settingsForm(height: CGFloat) -> some View {
-        let compact = height < (settings.backdrop == nil ? 437 : 552)
+        let compact = height < (settings.backdrop == nil ? 470 : 585)
         let tight = height < 410 && settings.backdrop != nil
         let spacing: CGFloat = tight ? 4 : (compact ? 7 : 12)
         return ScrollView {
@@ -132,6 +132,11 @@ struct Inspector: View {
                 }
                 Divider()
                 section("Playback")
+                option("Direction", \.direction) {
+                    Text("Forward").tag(ExportDirection.forward)
+                    Text("Reverse").tag(ExportDirection.reverse)
+                    Text("Bounce").tag(ExportDirection.bounce)
+                }.help("Applies to GIF and MP4. Bounce plays forward and back without repeating the end frames.")
                 option("Repeat", \.loop) {
                     Text("Forever").tag(0)
                     Text("Play once").tag(-1)
@@ -153,10 +158,11 @@ struct Inspector: View {
 
 struct GIFQuickActions: View {
     @ObservedObject var studio: Studio
-    let duration: Double
+    let project: Project
 
     var body: some View {
-        ExportRange(playback: studio.playback, selectionOnly: $studio.selectionOnly, duration: duration)
+        ExportRange(playback: studio.playback, selectionOnly: $studio.selectionOnly,
+                    duration: project.timeline.duration, settings: project.settings)
         HStack(spacing: 6) {
             Button { studio.export(.previewGIF) } label: {
                 Label("Preview…", systemImage: "play.rectangle").frame(maxWidth: .infinity)
@@ -176,6 +182,7 @@ private struct ExportRange: View {
     @ObservedObject var playback: Playback
     @Binding var selectionOnly: Bool
     let duration: Double
+    let settings: ExportSettings
 
     var body: some View {
         VStack(spacing: 6) {
@@ -183,8 +190,10 @@ private struct ExportRange: View {
                 Text("Export range").font(.subheadline.weight(.semibold))
                 Spacer()
                 let range = playback.selection
-                Text(timecode(selectionOnly ? range.upperBound - range.lowerBound : duration))
+                let seconds = selectionOnly ? range.upperBound - range.lowerBound : duration
+                Text("GIF \(timecode(settings.outputDuration(for: seconds)))")
                     .monospacedDigit().foregroundStyle(.secondary)
+                    .help("Length of one GIF play, including any return trip and end pause.")
             }
             Picker("Export range", selection: $selectionOnly) {
                 Text("Timeline").tag(false)

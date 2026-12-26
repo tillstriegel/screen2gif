@@ -14,7 +14,8 @@ extension MovieComposition {
             let boundaries = annotations.filter { $0.kind == .cover }
                 .flatMap { $0.frameRanges(fps: fps, count: count) }
                 .flatMap { [$0.lowerBound, $0.upperBound] }
-            let changes = try GIFChanges(size: size, refreshFrames: Set(boundaries))
+            let refresh = settings.direction.refreshFrames(at: boundaries, count: count)
+            let changes = try GIFChanges(size: size, refreshFrames: refresh)
             try await renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
                 try gif.append(changes.next(image), delay: delay)
             }
@@ -29,7 +30,8 @@ extension MovieComposition {
 
     private func writeFullFrames(to url: URL, crop: CGRect, size: CGSize, count: Int,
                                  settings: ExportSettings, progress: (MediaProgress) -> Void) async throws {
-        guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else {
+        let total = settings.direction.frameCount(for: count)
+        guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, total, nil) else {
             throw MediaError("Cannot create the GIF.")
         }
         // Per-frame palettes keep memory bounded. ImageIO counts the first play.
@@ -50,13 +52,14 @@ extension MovieComposition {
     private func renderFrames(crop: CGRect, size: CGSize, count: Int, settings: ExportSettings,
                               progress: (MediaProgress) -> Void, append: (CGImage, Int) throws -> Void) async throws {
         let fps = settings.fps
+        let total = settings.direction.frameCount(for: count)
         try await videoFrames(crop: crop, size: size, fps: fps, count: count,
-                              backdrop: settings.backdrop) { index, image in
-            if index % max(1, fps / 3) == 0 || index == count - 1 {
-                progress(.frame("Encoding GIF", index: index, count: count))
+                              backdrop: settings.backdrop, direction: settings.direction) { index, image in
+            if index % max(1, fps / 3) == 0 || index == total - 1 {
+                progress(.frame("Encoding GIF", index: index, count: total))
             }
             try autoreleasepool {
-                try append(image, settings.gifDelay(at: index, count: count))
+                try append(image, settings.gifDelay(at: index, count: total))
             }
         }
     }

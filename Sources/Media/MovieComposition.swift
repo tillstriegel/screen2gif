@@ -174,32 +174,36 @@ public struct MovieComposition {
     }
 
     func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop? = nil,
+                    direction: ExportDirection = .forward,
                     progress: (MediaProgress) -> Void = { _ in }) async throws {
         let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
                                      fps: fps, realTime: false)
         defer { writer.cancel() }
-        try await append(to: writer, crop: crop, size: size, fps: fps, backdrop: backdrop) { index, count in
+        try await append(to: writer, crop: crop, size: size, fps: fps, backdrop: backdrop, direction: direction) { index, count in
             progress(.frame("Encoding MP4", index: index, count: count))
         }
         try await writer.finish()
     }
 
     func append(to writer: FrameWriter, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop?,
-                whiteMargins: Bool = false, progress: (Int, Int) -> Void) async throws {
+                direction: ExportDirection = .forward, whiteMargins: Bool = false,
+                progress: (Int, Int) -> Void) async throws {
         let count = frameCount(fps: fps)
+        let total = direction.frameCount(for: count)
         func report(_ index: Int) {
-            if index % max(1, fps / 3) == 0 || index == count - 1 {
-                progress(index, count)
+            if index % max(1, fps / 3) == 0 || index == total - 1 {
+                progress(index, total)
             }
         }
         // Other color spaces need the same conversion to sRGB as the GIF.
-        if isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size, writer.size == size {
+        if direction == .forward, isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size, writer.size == size {
             try await sampledFrames(crop: crop, fps: fps, count: count, decode: { $0 }) { index, buffer in
                 report(index)
                 try await writer.appendWhenReady(buffer)
             }
         } else {
-            try await videoFrames(crop: crop, size: size, fps: fps, count: count, backdrop: backdrop) { index, image in
+            try await videoFrames(crop: crop, size: size, fps: fps, count: count,
+                                  backdrop: backdrop, direction: direction) { index, image in
                 report(index)
                 try await writer.appendWhenReady(image, whiteMargins: whiteMargins)
             }

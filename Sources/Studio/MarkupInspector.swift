@@ -92,7 +92,7 @@ struct MarkupInspector: View {
             }
             Divider()
             VStack(spacing: 8) {
-                GIFQuickActions(studio: studio, duration: project.timeline.duration)
+                GIFQuickActions(studio: studio, project: project)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
     }

@@ -27,11 +27,15 @@ extension MovieComposition {
         }
 
         func run(_ title: String, _ arguments: [String], pass: Int = 1) async throws {
+            // Choose the GIF palette once from each source frame. A return
+            // trip does not introduce new colors.
+            let direction: ExportDirection = !video && pass == 1 ? .forward : settings.direction
+            let total = direction.frameCount(for: count)
             try await FFmpeg.stream(input + arguments) { pipe in
                 try await videoFrames(crop: crop, size: size, fps: fps, count: count,
-                                      backdrop: settings.backdrop) { index, image in
-                    if index % max(1, fps / 3) == 0 || index == count - 1 {
-                        progress(.frame(title, index: index, count: count, pass: pass, passes: video ? 1 : 2))
+                                      backdrop: settings.backdrop, direction: direction) { index, image in
+                    if index % max(1, fps / 3) == 0 || index == total - 1 {
+                        progress(.frame(title, index: index, count: total, pass: pass, passes: video ? 1 : 2))
                     }
                     try autoreleasepool {
                         context.setFillColor(gray: 0, alpha: 1)
@@ -53,7 +57,8 @@ extension MovieComposition {
             try await run("Choosing \(settings.colors) colors", ["-vf", colors, "-frames:v", "1",
                                                                  "-update", "1", palette.path])
             let filter = "paletteuse=dither=\(settings.dither.rawValue):diff_mode=rectangle"
-            let delay = settings.gifDelay(at: count - 1, count: count)
+            let total = settings.direction.frameCount(for: count)
+            let delay = settings.gifDelay(at: total - 1, count: total)
             try await run("Compressing GIF", ["-i", palette.path, "-lavfi", filter, "-gifflags", "+offsetting+transdiff",
                                                "-loop", String(settings.loop), "-final_delay", String(delay), output.path],
                           pass: 2)
