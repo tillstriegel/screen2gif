@@ -17,16 +17,16 @@ public actor GIFFrames {
     private let source: CGImageSource
     private var canvas: GIFCanvas?
 
-    public init(url: URL, matching checksum: Data? = nil) async throws {
-        guard let checksum else {
-            try await self.init(url: url, encoded: nil)
-            return
-        }
-        // Check the same snapshot used for metadata, drawing and frame navigation.
-        // A different file could have replaced the export at this path.
+    public init(url: URL) async throws {
+        try await self.init(url: url, encoded: nil)
+    }
+
+    /// Keep a snapshot for the lifetime of a saved preview. Older projects
+    /// have no checksum, but sharing must still use the bytes on screen.
+    public init(url: URL, matching checksum: Data?) async throws {
         try Task.checkCancellation()
         let data = try Data(contentsOf: url)
-        guard Data(SHA256.hash(data: data)) == checksum else {
+        if let checksum, Data(SHA256.hash(data: data)) != checksum {
             throw MediaError("The saved GIF changed. Export again to preview this project.")
         }
         try await self.init(url: url, encoded: data)

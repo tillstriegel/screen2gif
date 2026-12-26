@@ -69,6 +69,10 @@ struct ClipboardRequest {
         version = pasteboard.changeCount
     }
 
+    func writeGIF(_ data: Data) throws -> Bool {
+        try write(data, type: NSPasteboard.PasteboardType(UTType.gif.identifier))
+    }
+
     func write(_ data: Data, type: NSPasteboard.PasteboardType) throws -> Bool {
         guard pasteboard.changeCount == version else { return false }
         pasteboard.clearContents()
@@ -101,10 +105,9 @@ struct PreviewFile: Identifiable {
         self.source = source
     }
 
-    @MainActor
-    func copyGIF(to request: ClipboardRequest) throws -> Bool {
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        return try request.write(data, type: NSPasteboard.PasteboardType(UTType.gif.identifier))
+    func frames() async throws -> GIFFrames {
+        if let draft { return try await GIFFrames(preview: draft) }
+        return try await GIFFrames(url: url, matching: source?.gifSHA256)
     }
 }
 
@@ -126,9 +129,12 @@ extension Studio {
 
     func previewLastExport(_ url: URL) {
         guard available else { return }
+        guard let project = current, project.exportForSharing == url else {
+            error = "The exported file changed. Export again to preview it."
+            return
+        }
         playback.pause()
-        let source = current?.exportForSharing == url ? current?.exportInfo?.preview : nil
-        preview = PreviewFile(saved: url, source: source)
+        preview = PreviewFile(saved: url, source: project.exportInfo?.preview)
     }
 
     enum ExportAction { case previewGIF, copyGIF(ClipboardRequest), save(ExportFormat) }
@@ -179,7 +185,8 @@ extension Studio {
                     didExport(file.result, url: destination, source: source)
                 } else {
                     var gif = PreviewFile(draft: file, name: name, source: source)
-                    if case .copyGIF(let request) = action, try gif.copyGIF(to: request) {
+                    if case .copyGIF(let request) = action,
+                       try request.writeGIF(Data(contentsOf: file.url, options: .mappedIfSafe)) {
                         let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
                         exportNotice = ExportNotice(message: "GIF copied · \(size)")
                     } else {

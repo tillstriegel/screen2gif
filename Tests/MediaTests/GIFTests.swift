@@ -30,6 +30,23 @@ struct GIFTests {
         return Data(bytes: try #require(context.data), count: image.width * image.height * 4)
     }
 
+    @Test func savedPreviewKeepsReviewedBytesEvenWithoutAChecksum() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try GIFStream(url: url, loop: 0)
+        let changes = try AnimationChanges(size: size, mode: .gif)
+        try writer.append(changes.next(image(dot: nil)), delay: 10)
+        try writer.append(changes.next(image(dot: .zero)), delay: 20)
+        try writer.finish()
+        let original = try Data(contentsOf: url)
+        let frames = try await GIFFrames(url: url, matching: nil)
+
+        try Data("Replacement".utf8).write(to: url, options: .atomic)
+        #expect(frames.previewData == original)
+        let last = try await frames.image(at: 1)
+        #expect(try pixels(last) == pixels(image(dot: .zero)))
+    }
+
     @Test(arguments: [-1, 0, 3])
     func movingSinglePixelLeavesNoTrail(loop: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
@@ -237,6 +254,7 @@ struct GIFTests {
         changed[changed.count / 2] ^= 1
         try changed.write(to: url)
         await #expect(throws: MediaError.self) { try await GIFFrames(url: url, matching: checksum) }
+        #expect(reopened.previewData == preview.previewData)
         let retained = try await reopened.image(at: 49)
         #expect(try pixels(retained) == pixels(saved))
     }

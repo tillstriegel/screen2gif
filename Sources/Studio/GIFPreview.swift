@@ -25,7 +25,7 @@ struct GIFPreview: View {
     @State private var error: String?
 
     private var transfer: GIFTransfer? {
-        guard file.draft != nil, let data = frames?.previewData else { return nil }
+        guard let data = frames?.previewData else { return nil }
         return GIFTransfer(name: file.name, data: data)
     }
 
@@ -76,16 +76,16 @@ struct GIFPreview: View {
                     if let transfer {
                         ShareLink(item: transfer, preview: SharePreview(file.name)) {
                             Label("Share GIF", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-                        }.help("Share this GIF without saving it first")
-                        Button { copyGIF() } label: {
+                        }.help("Share the GIF in this preview")
+                        Button { copyGIF(transfer) } label: {
                             Label(copied ? "Copied" : "Copy GIF", systemImage: copied ? "checkmark" : "doc.on.doc")
                         }.keyboardShortcut("c")
+                    }
+                    if file.draft != nil {
                         Button("Save GIF…") { save() }.keyboardShortcut(.defaultAction)
                             .buttonStyle(.borderedProminent).tint(.studio)
                     } else {
                         Button("Show in Finder") { reveal(file.url) }
-                        Button("Copy file") { copyFile(file.url) }
-                        ShareLink(item: file.url) { Image(systemName: "square.and.arrow.up") }
                     }
                 }.padding()
             } else {
@@ -96,8 +96,7 @@ struct GIFPreview: View {
             .disabled(saving).interactiveDismissDisabled(saving)
             .task {
                 do {
-                    if let draft = file.draft { frames = try await GIFFrames(preview: draft) }
-                    else { frames = try await GIFFrames(url: file.url, matching: file.source?.gifSHA256) }
+                    frames = try await file.frames()
                     if let frames, let project = studio.current, let source = file.source {
                         let selectionOnly = file.draft == nil ? project.exportInfo?.selectionOnly == true : studio.selectionOnly
                         reference = GIFReference(project: project, source: source, selectionOnly: selectionOnly, frames: frames)
@@ -118,9 +117,9 @@ struct GIFPreview: View {
         }
     }
 
-    private func copyGIF() {
+    private func copyGIF(_ transfer: GIFTransfer) {
         do {
-            copied = try file.copyGIF(to: .general)
+            copied = try ClipboardRequest.general.writeGIF(transfer.data)
             if !copied { error = "The clipboard changed. Choose Copy GIF again to replace it." }
         } catch { self.error = error.localizedDescription }
     }

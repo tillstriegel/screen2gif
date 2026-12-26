@@ -75,8 +75,11 @@ func checkExportWorkflow() async {
         precondition(studio.exportNotice == nil)
         print("Copy, drag and share matched the preview. Cancellation and export preserved newer clipboard items.")
         let pasteboard = NSPasteboard.withUniqueName()
-        let copied = try studio.preview?.copyGIF(to: ClipboardRequest(pasteboard))
-        precondition(copied == true)
+        guard let snapshot = try await studio.preview?.frames().previewData else {
+            throw MediaError("Missing GIF data.")
+        }
+        let copied = try ClipboardRequest(pasteboard).writeGIF(snapshot)
+        precondition(copied)
         do {
             try await studio.savePreview(to: folder.appendingPathComponent("missing/export.gif"))
             throw MediaError("Saving to a missing folder succeeded.")
@@ -111,8 +114,20 @@ func checkExportWorkflow() async {
         precondition(picture.width == Int(frames.size.width) && picture.height == Int(frames.size.height))
         mapping.selectionEnd = nil
         precondition(GIFReference(project: savedProject, source: mapping, selectionOnly: true, frames: frames) == nil)
+        guard let reviewed = try await studio.preview?.frames().previewData else {
+            throw MediaError("The saved preview lost its GIF.")
+        }
+        let moved = folder.appendingPathComponent("moved.gif")
+        try files.moveItem(at: export, to: moved)
+        let shared = try ClipboardRequest(direct).writeGIF(reviewed)
+        precondition(shared && direct.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == saved)
         studio.editPreviewFrame(8, count: 15)
         precondition(studio.preview == nil && studio.playback.position == 1.3)
+        studio.previewLastExport(export)
+        precondition(studio.preview == nil && studio.error != nil)
+        studio.error = nil
+        try files.moveItem(at: moved, to: export)
+        print("Saved preview kept the checked bytes after a move and rejected the missing file")
         studio.update { $0.settings.fps = 10 }
         studio.playback.seek(1.25)
         studio.export(.previewGIF)
@@ -229,8 +244,7 @@ private func checkImageFolders(_ studio: Studio, in folder: URL) async throws {
 private func receivePreview(afterClosing studio: Studio) async throws -> Data {
     let provider = NSItemProvider()
     defer { withExtendedLifetime(provider) {} }
-    guard let file = studio.preview, let draft = file.draft,
-          let data = try await GIFFrames(preview: draft).previewData else {
+    guard let file = studio.preview, let data = try await file.frames().previewData else {
         throw MediaError("Missing GIF preview.")
     }
     provider.register(GIFTransfer(name: file.name, data: data))
