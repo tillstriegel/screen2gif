@@ -11,6 +11,19 @@ struct CaptureOptions: Codable, Equatable {
     var countdown = 3
     var duration = 0
     var hideDesktop = false
+
+    /// The selection is in display points. The encoder needs even pixel
+    /// dimensions, with the longer edge at most 4096 pixels.
+    func pixelSize(for size: CGSize, displayScale: CGFloat) -> CGSize {
+        let scale = retina ? displayScale : 1
+        let longest = max(size.width, size.height)
+        func even(_ points: CGFloat) -> CGFloat {
+            // Divide last so the longest edge stays exactly 4096.
+            let pixels = longest * scale > 4096 ? 4096 * points / longest : points * scale
+            return max(2, floor(pixels / 2) * 2)
+        }
+        return CGSize(width: even(size.width), height: even(size.height))
+    }
 }
 
 enum CaptureTarget {
@@ -93,10 +106,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 windowLayout = config
             }
         }
-        let scale = min(options.retina ? CGFloat(filter.pointPixelScale) : 1,
-                        4096 / size.width, 4096 / size.height)
-        config.width = max(2, Int(size.width * scale / 2) * 2)
-        config.height = max(2, Int(size.height * scale / 2) * 2)
+        let pixels = options.pixelSize(for: size, displayScale: CGFloat(filter.pointPixelScale))
+        config.width = Int(pixels.width)
+        config.height = Int(pixels.height)
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         config.showsCursor = options.cursor

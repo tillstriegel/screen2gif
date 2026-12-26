@@ -59,6 +59,17 @@ func checkSelection() {
     surface.begin(at: CGPoint(x: 920, y: 498))
     surface.end(at: CGPoint(x: 920, y: 420), flags: [])
     verify(surface.rect == CGRect(x: 730, y: 300, width: 240, height: 120), "locked bottom edge")
+    for width: CGFloat in [360, 640, 960] {
+        let screen = CGRect(x: 0, y: 0, width: width, height: 480)
+        let narrow = SelectionSurface(frame: screen, displayOrigin: .zero, windows: [], mode: .area,
+                                      options: CaptureOptions(), key: nil, displayScale: 2)
+        let controls = narrow.subviews[0]
+        verify(screen.contains(controls.frame), "initial controls outside the display")
+        narrow.begin(at: CGPoint(x: 18, y: 45))
+        narrow.end(at: CGPoint(x: width - 34, y: 337), flags: [])
+        verify(screen.contains(controls.frame), "selection controls outside the display")
+        verify(!narrow.rect.intersects(controls.frame), "controls obscure the bottom edge")
+    }
     print("Selection surface passed")
     exit(0)
 }

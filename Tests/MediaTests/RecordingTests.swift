@@ -9,6 +9,19 @@ struct RecordingTests {
     private let files = FileManager.default
     private var folder: URL { files.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
 
+    @Test func recordingDimensionsUseDisplayScaleAndKeepTheLongEdgeAtTheLimit() {
+        var options = CaptureOptions()
+        let points = CGSize(width: 481, height: 271)
+        #expect(options.pixelSize(for: points, displayScale: 2) == CGSize(width: 480, height: 270))
+        options.retina = true
+        #expect(options.pixelSize(for: points, displayScale: 2) == CGSize(width: 962, height: 542))
+        #expect(options.pixelSize(for: points, displayScale: 1) == CGSize(width: 480, height: 270))
+        let result = options.pixelSize(for: CGSize(width: 2215, height: 900), displayScale: 2)
+        #expect(result == CGSize(width: 4096, height: 1664))
+        let tall = options.pixelSize(for: CGSize(width: 1080, height: 4320), displayScale: 2)
+        #expect(tall == CGSize(width: 1024, height: 4096))
+    }
+
     @Test @MainActor func sleepPausesRecordingUntilAnExplicitResume() async {
         let notices = NotificationCenter()
         let session = CaptureSession(notifications: notices)
