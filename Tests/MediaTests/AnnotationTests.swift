@@ -13,6 +13,42 @@ struct AnnotationTests {
         #expect(timeline.annotations.isEmpty)
     }
 
+    @Test func holdingAFrameKeepsTheMarksVisibleAtThePlayhead() throws {
+        var timeline = Timeline(duration: 4)
+        timeline.setAnnotation(cover, during: 1.25..<1.75)
+        let arrow = Annotation(kind: .arrow, from: CGPoint(x: 12, y: 8),
+                               to: CGPoint(x: 80, y: 50), color: .red)
+        timeline.setAnnotation(arrow, during: 1.5..<3)
+        let held = timeline.holdFrame(1..<2, at: 1.5, adding: 2)
+        #expect(held == 1.5..<3.75)
+        #expect(timeline.duration == 6)
+        #expect(timeline.annotations[0].ranges == [1.25..<3.75])
+        #expect(timeline.annotations[1].ranges == [1.5..<5])
+        #expect(timeline.visibleAnnotations(at: 3.75).map(\.kind) == [.arrow])
+        let reopened = try JSONDecoder().decode(Timeline.self, from: JSONEncoder().encode(timeline))
+        #expect(reopened == timeline)
+        let again = timeline.holdFrame(3.75..<4, at: 3.75, adding: 0.5)
+        #expect(again == 3.75..<4.5)
+        #expect(timeline.annotations[0].ranges == [1.25..<3.75])
+        #expect(timeline.annotations[1].ranges == [1.5..<5.5])
+    }
+
+    @Test func holdAtTheEndIncludesTheLastFrameAndRejectsBadTimes() {
+        var timeline = Timeline(duration: 1)
+        timeline.setAnnotation(cover, during: 0.5..<1)
+        let original = timeline
+        for value in [Double.nan, .infinity, -1, 0, 0.009, 61] {
+            let result = timeline.holdFrame(0.75..<1, at: 1, adding: value)
+            #expect(result == nil)
+        }
+        let wrongFrame = timeline.holdFrame(0.75..<1, at: 0.5, adding: 1)
+        #expect(wrongFrame == nil)
+        #expect(timeline == original)
+        let held = timeline.holdFrame(0.75..<1, at: 1, adding: 60)
+        #expect(held == 0.75..<61)
+        #expect(timeline.annotations.first?.ranges == [0.5..<61])
+    }
+
     @Test func editsDoNotChangeTimingOrLayerOrder() throws {
         var timeline = Timeline(duration: 5)
         timeline.setAnnotation(cover, during: 1..<3)

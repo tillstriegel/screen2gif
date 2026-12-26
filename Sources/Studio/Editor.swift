@@ -74,6 +74,8 @@ struct Editor: View {
                 Menu {
                     Button("Select Current Frame") { playback.selectFrame() }
                         .disabled(!playback.canSelectFrame)
+                    Button("Hold Current Frame…") { studio.openTime(.hold) }
+                        .disabled(!playback.canSelectFrame)
                     Divider()
                     Button("Copy Current Frame") { studio.exportFrame(to: .clipboard(.general)) }
                     Button("Save Current Frame…") { studio.saveFrame() }
@@ -82,7 +84,7 @@ struct Editor: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel("Current frame")
-                .help("Select the current frame, or copy or save it as a PNG")
+                .help("Select or hold the current frame, or copy or save it as a PNG")
                 .disabled(!studio.canExportFrame)
                 Button { playback.toggleZoom() } label: {
                     Image(systemName: playback.timelineWindow.zoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")
@@ -191,7 +193,7 @@ struct Editor: View {
             .help("Review pauses in a selection of at least two seconds (⇧⌘P)")
             Spacer()
             Menu {
-                ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16], id: \.self) { rate in
+                ForEach(Clip.speedOptions, id: \.self) { rate in
                     Button("\(rate.formatted())×") { studio.edit(.speed(rate)) }
                 }
             } label: { Label(speedLabel, systemImage: "speedometer") }.fixedSize()
@@ -201,7 +203,8 @@ struct Editor: View {
 
     private var speedLabel: String {
         let rates = Set(project.timeline.slice(playback.selection).map(\.rate))
-        return rates.count == 1 ? "Speed  \(rates.first!.formatted())×" : "Speed  Mixed"
+        guard rates.count == 1, let rate = rates.first else { return "Speed  Mixed" }
+        return Clip.speedOptions.contains(rate) ? "Speed  \(rate.formatted())×" : "Speed  Custom"
     }
 
 }

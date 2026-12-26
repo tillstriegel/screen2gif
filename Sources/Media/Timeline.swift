@@ -2,13 +2,16 @@ import CoreGraphics
 import Foundation
 
 public struct Clip: Codable, Equatable, Sendable {
+    // Holding a single 120 fps picture for a minute takes a very low rate.
+    public static let supportedRates = 0.000001...16.0
+
     public var start: Double
     public var length: Double
     public var rate: Double = 1
     public var duration: Double { length / rate }
 
     fileprivate func continues(_ previous: Clip) -> Bool {
-        rate == previous.rate && abs(previous.start + previous.length - start) < 0.00001
+        rate == previous.rate && abs(previous.start + previous.length - start) < 0.00001 * min(1, rate)
     }
 
     /// Repeated speed changes can amplify a rounding error at a cut. Restore
@@ -241,6 +244,28 @@ public struct Timeline: Codable, Equatable, Sendable {
         case trim, cut, duplicate, moveToStart, moveToEnd, move(to: Double), speed(Double)
     }
 
+    /// Stretch only the part of this source picture that has the same marks
+    /// as the playhead. A cover may begin or end inside a long, still frame.
+    public mutating func holdFrame(_ frame: Range<Double>, at position: Double, adding seconds: Double) -> Range<Double>? {
+        guard (0.01...60).contains(seconds), (0...duration).contains(position) else { return nil }
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = min((position * scale).rounded(), (duration * scale).rounded() - 1)
+        var start = frame.lowerBound
+        var end = frame.upperBound
+        guard (start * scale).rounded() <= tick, tick < (end * scale).rounded() else { return nil }
+        for mark in annotations {
+            for range in mark.ranges {
+                for boundary in [range.lowerBound, range.upperBound] {
+                    if (boundary * scale).rounded() <= tick { start = max(start, boundary) }
+                    else { end = min(end, boundary) }
+                }
+            }
+        }
+        let part = slice(start..<end)
+        guard part.count == 1, let clip = part.first else { return nil }
+        return apply(.speed(clip.length / (clip.duration + seconds)), to: start..<end)
+    }
+
     /// Return the new location of the edited material, or nil if it was cut.
     @discardableResult
     public mutating func apply(_ edit: Edit, to selection: Range<Double>) -> Range<Double>? {
@@ -273,7 +298,7 @@ public struct Timeline: Codable, Equatable, Sendable {
                 after = pieces(in: destination..<duration)
             } else { return nil }
         case .speed(let rate):
-            guard (0.1...16).contains(rate) else { return nil }
+            guard Clip.supportedRates.contains(rate) else { return nil }
             if part.allSatisfy({ $0.clip.rate == rate }) { return selection.clamped(to: 0..<duration) }
             for index in part.indices { part[index].clip.rate = rate }
         }

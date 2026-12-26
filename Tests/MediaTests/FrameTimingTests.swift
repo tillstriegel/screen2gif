@@ -244,6 +244,29 @@ struct FrameTimingTests {
         #expect(samples == (0..<247).reversed().map { $0 % 3 })
     }
 
+    @Test func holdingOneFastFramePreservesTheNextPictureAndItsTiming() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 120, frames: 6)
+        var timeline = Timeline(duration: 0.05)
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let frame = try #require(movie.stepper.frameRange(at: 0.01))
+        let range = timeline.holdFrame(frame, at: 0.01, adding: 1)
+        let held = try #require(range)
+        #expect(abs(timeline.duration - 1.05) < 1e-9)
+        #expect(abs(held.upperBound - (1 + 2.0 / 120)) < 1e-9)
+        let result = try await MovieComposition(source: url, timeline: timeline)
+        let selection = try #require(result.stepper.frameRange(at: 0.7))
+        #expect(abs(selection.lowerBound - frame.lowerBound) < 1e-9)
+        #expect(abs(selection.upperBound - held.upperBound) < 1e-9)
+        let crop = CGRect(x: 0, y: 0, width: 160, height: 90)
+        var samples: [Int] = []
+        try await result.videoFrames(crop: crop, size: crop.size, fps: 120, count: 126) { _, image in
+            samples.append(try channel(image))
+        }
+        #expect(samples == [0] + Array(repeating: 1, count: 121) + [2, 0, 1, 2])
+    }
+
     @Test func samplingAFastSourceDoesNotBorrowTheFollowingPicture() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -345,6 +368,24 @@ struct FrameTimingTests {
         #expect(abs(fastFrame.upperBound - 2.0 / 1920) < 1e-9)
     }
 
+    @Test func seekingToTheLastTickOfAHoldDoesNotShowTheNextPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 30, frames: 6)
+        var timeline = Timeline(duration: 0.2)
+        let range = timeline.holdFrame(0..<(1.0 / 30), at: 0, adding: 60)
+        let end = try #require(range).upperBound
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let reader = AVAssetImageGenerator(asset: movie.asset)
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        let last = end - 1 / Double(MovieComposition.editTimeScale)
+        let before = try await reader.image(at: movie.stepper.playbackTime(at: last))
+        let after = try await reader.image(at: movie.stepper.playbackTime(at: end))
+        #expect(try channel(before.image) == 0)
+        #expect(try channel(after.image) == 1)
+    }
+
     @Test func seekingJustBeforeAFrameBoundaryKeepsThePreviousPicture() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -354,8 +395,8 @@ struct FrameTimingTests {
         reader.requestedTimeToleranceBefore = .zero
         reader.requestedTimeToleranceAfter = .zero
         let next = 1.0 / 30
-        let before = try await reader.image(at: (next - 0.00001).frameTime)
-        let after = try await reader.image(at: next.frameTime)
+        let before = try await reader.image(at: movie.stepper.playbackTime(at: next - 0.00001))
+        let after = try await reader.image(at: movie.stepper.playbackTime(at: next))
         #expect(try channel(before.image) == 0)
         #expect(try channel(after.image) == 1)
     }
@@ -372,7 +413,7 @@ struct FrameTimingTests {
         reader.requestedTimeToleranceAfter = .zero
         var position = 0.0
         for index in 0..<30 {
-            let frame = try await reader.image(at: position.frameTime)
+            let frame = try await reader.image(at: movie.stepper.playbackTime(at: position))
             #expect(try channel(frame.image) == index % 3)
             position = movie.stepper.step(from: position, forward: true)
         }

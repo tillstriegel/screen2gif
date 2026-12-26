@@ -181,6 +181,16 @@ final class Studio: ObservableObject {
         replace(timeline, at: range?.lowerBound ?? playback.selection.lowerBound, selection: range)
     }
 
+    func holdFrame(adding seconds: Double) {
+        guard canExportFrame, var timeline = current?.timeline else { return }
+        guard let frame = playback.currentFrame,
+              let held = timeline.holdFrame(frame, at: playback.position, adding: seconds) else {
+            error = "This frame is too short to hold. Try another frame."
+            return
+        }
+        replace(timeline, at: held.lowerBound, selection: held)
+    }
+
     func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil) {
         guard let old = editState, old.timeline != timeline else { return }
         let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,

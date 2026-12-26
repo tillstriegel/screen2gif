@@ -1,15 +1,67 @@
 import SwiftUI
 
 enum TimeTool: String, Identifiable {
-    case playhead, selection
+    case playhead, selection, hold
     var id: String { rawValue }
 }
 
 extension Studio {
     func openTime(_ tool: TimeTool) {
         guard available, current != nil else { return }
+        if tool == .hold && (!canExportFrame || !playback.canSelectFrame) { return }
         playback.pause()
         timeTool = tool
+    }
+}
+
+struct HoldFrameSheet: View {
+    let studio: Studio
+    @State private var extra = TimeEntry(1)
+    @FocusState private var focused: Bool
+
+    private var seconds: Double? {
+        guard let value = extra.seconds(upTo: 60), value >= 0.01 else { return nil }
+        return value
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Hold Current Frame").font(.headline)
+                Spacer()
+                Text(timecode(studio.playback.position, milliseconds: true)).foregroundStyle(.secondary)
+            }
+            Text("Keep this picture and its visible marks on screen longer.")
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Add")
+                TextField("Time", text: $extra.text).focused($focused)
+                    .accessibilityLabel("Extra time in seconds").textFieldStyle(.roundedBorder)
+                ForEach([0.5, 1, 2, 5], id: \.self) { value in
+                    Button("\(value.formatted()) s") { extra = TimeEntry(value) }
+                }
+            }
+            HStack {
+                if let seconds {
+                    let total = studio.playback.timelineWindow.duration + seconds
+                    Text("New length  \(timecode(total, milliseconds: true))")
+                } else {
+                    Text("Enter 0.01 to 60 seconds.").foregroundStyle(.red)
+                }
+                Spacer()
+                Button("Cancel") { studio.timeTool = nil }.keyboardShortcut(.cancelAction)
+                Button("Hold Frame") {
+                    guard let seconds else { return }
+                    studio.timeTool = nil
+                    studio.holdFrame(adding: seconds)
+                }
+                .keyboardShortcut(.defaultAction).disabled(seconds == nil)
+            }
+        }
+        .monospacedDigit()
+        .padding(20).frame(width: 410)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { focused = true }
     }
 }
 

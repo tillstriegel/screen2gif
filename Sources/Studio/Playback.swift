@@ -153,8 +153,8 @@ final class Playback: ObservableObject {
         position = min(max(0, time), duration)
         pendingSeek = position
         if reveal { revealPlayhead() }
-        let last = max(CMTime.zero, duration.mediaTime - editTick)
-        player.seek(to: min(position.frameTime, last), toleranceBefore: .zero, toleranceAfter: .zero)
+        guard let movie else { return }
+        player.seek(to: movie.stepper.playbackTime(at: position), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func step(_ count: Int) {
@@ -168,9 +168,10 @@ final class Playback: ObservableObject {
     }
 
     var canSelectFrame: Bool { movie != nil }
+    var currentFrame: Range<Double>? { movie?.stepper.frameRange(at: position) }
 
     func selectFrame() {
-        guard let range = movie?.stepper.frameRange(at: position) else { return }
+        guard let range = currentFrame else { return }
         pause()
         selection = range
         seek(range.lowerBound)

@@ -1,6 +1,10 @@
 import SwiftUI
 import Media
 
+extension Clip {
+    static let speedOptions = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16]
+}
+
 /// A separate row lets the filmstrip keep its ordinary drag-to-select behavior.
 struct ClipStrip: View {
     let studio: Studio
@@ -31,7 +35,7 @@ struct ClipStrip: View {
                             let range = ranges[index]
                             let part = range.clamped(to: window.range)
                             let duration = timecode(range.upperBound - range.lowerBound)
-                            let rate = timeline.clips[index].rate.formatted()
+                            let rate = timeline.clips[index].rate.formatted(.number.precision(.significantDigits(1...3)))
                             Button { select(range) } label: {
                                 Color.clear.frame(width: (part.upperBound - part.lowerBound) * scale, height: 22)
                             }
@@ -93,10 +97,12 @@ struct ClipStrip: View {
         if selected { context.stroke(path, with: .color(.studio)) }
         guard rect.width > 24 else { return }
         let grip = Image(systemName: "line.3.horizontal")
-        let rate = timeline.clips[index].rate
+        let clip = timeline.clips[index]
         let label: Text
-        if rect.width > 120 && rate != 1 {
-            label = Text("\(grip)  Clip \(index + 1)  \(rate.formatted())×")
+        if rect.width > 136 && clip.rate != 1 {
+            let detail = Clip.speedOptions.contains(clip.rate) ? "\(clip.rate.formatted())×" :
+                timecode(clip.duration, milliseconds: true)
+            label = Text("\(grip)  Clip \(index + 1)  \(detail)")
         } else if rect.width > 74 {
             label = Text("\(grip)  Clip \(index + 1)")
         } else {

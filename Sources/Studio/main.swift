@@ -208,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         timeline.addItem(item("Go to Time…", #selector(goToTime), "g"))
         timeline.addItem(item("Select Range…", #selector(selectRange), "r"))
         timeline.addItem(item("Select Current Frame", #selector(selectFrame), "R"))
+        timeline.addItem(item("Hold Current Frame…", #selector(holdFrame), "H"))
         timeline.addItem(.separator())
         timeline.addItem(item("Zoom In", #selector(zoomIn), "+"))
         timeline.addItem(item("Zoom Out", #selector(zoomOut), "-"))
@@ -229,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return studio.canExportFrame
         case #selector(goToTime), #selector(selectRange):
             return studio.available && studio.current != nil
-        case #selector(selectFrame):
+        case #selector(selectFrame), #selector(holdFrame):
             return studio.canExportFrame && studio.playback.canSelectFrame
         case #selector(zoomIn): return editing && studio.playback.timelineWindow.canZoomIn
         case #selector(zoomOut), #selector(fitTimeline): return editing && studio.playback.timelineWindow.zoomed
@@ -297,6 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func goToTime() { studio.openTime(.playhead) }
     @objc func selectRange() { studio.openTime(.selection) }
     @objc func selectFrame() { studio.playback.selectFrame() }
+    @objc func holdFrame() { studio.openTime(.hold) }
     @objc func zoomIn() { studio.playback.zoom(by: 2) }
     @objc func zoomOut() { studio.playback.zoom(by: 0.5) }
     @objc func zoomSelection() { studio.playback.zoomToSelection() }

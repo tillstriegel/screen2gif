@@ -90,7 +90,7 @@ extension Project {
         let bounds = CGRect(origin: .zero, size: size)
         guard Self.validSize(size), seconds > 0, seconds < limit, duration > 0, duration < limit,
               timeline.clips.allSatisfy({ clip in
-                  clip.start >= 0 && clip.length > 0 && (0.1...16).contains(clip.rate) &&
+                  clip.start >= 0 && clip.length > 0 && Clip.supportedRates.contains(clip.rate) &&
                       clip.start + clip.length <= seconds + 0.00002
               }) else { return false }
         if let crop = timeline.crop, !Self.validSize(crop.size) || !bounds.contains(crop) { return false }

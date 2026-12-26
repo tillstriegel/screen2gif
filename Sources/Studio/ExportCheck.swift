@@ -93,6 +93,14 @@ func checkExportWorkflow() async {
         let retainedSheet = studio.preview!
         studio.preview = nil
         precondition(!files.fileExists(atPath: retainedSheet.url.path) && studio.current?.lastExport == export)
+        studio.holdFrame(adding: 10)
+        precondition(studio.playback.selection == 1..<11.5 && studio.selectionOnly)
+        let held = try Project.loadAll()
+        precondition(held.first?.timeline == studio.current?.timeline && held.first?.timeline.duration == 13)
+        studio.undo()
+        precondition(studio.current?.timeline == expected.timeline && studio.playback.position == 1.25)
+        precondition(studio.playback.selection == 0.5..<2 && studio.selectionOnly)
+        print("A held frame survived project reload and undo restored the selection")
         studio.edit(.speed(2))
         precondition(studio.playback.selection == 0.5..<1.25 && studio.selectionOnly)
         precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == export)

@@ -20,6 +20,18 @@ public struct FrameStepper {
         return forward ? edits.ranges[index].upperBound : edits.ranges[index].lowerBound
     }
 
+    /// Step one tick into the selected picture, but keep a full source tick
+    /// before the next cut. A long hold can stretch that tick by thousands.
+    public func playbackTime(at position: Double) -> CMTime {
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = min((position * scale).rounded(), (edits.duration * scale).rounded() - 1)
+        guard tick > 0, let index = edits.index(at: tick / scale) else { return .zero }
+        let range = edits.ranges[index]
+        let margin = ceil(1 / edits.clips[index].rate)
+        let last = max((range.lowerBound * scale).rounded(), (range.upperBound * scale).rounded() - margin)
+        return CMTime(value: Int64(min(tick + 1, last)), timescale: MovieComposition.editTimeScale)
+    }
+
     /// Include the entire displayed sample, bounded by the current edit.
     /// At the end of playback, select the last visible frame.
     public func frameRange(at position: Double) -> Range<Double>? {

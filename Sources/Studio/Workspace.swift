@@ -92,7 +92,10 @@ struct Workspace: View {
         } isTargeted: { dropping = $0 }
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
         .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
-        .sheet(item: $studio.timeTool) { tool in TimeEntrySheet(studio: studio, tool: tool) }
+        .sheet(item: $studio.timeTool) { tool in
+            if tool == .hold { HoldFrameSheet(studio: studio) }
+            else { TimeEntrySheet(studio: studio, tool: tool) }
+        }
         .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
         .sheet(item: $studio.importReport) { report in ImportSummary(studio: studio, report: report) }
         .sheet(isPresented: $studio.exportingProjects) { BatchExportSheet(studio: studio) }
