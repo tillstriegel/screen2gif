@@ -11,15 +11,24 @@ struct Editor: View {
     @ObservedObject var studio: Studio
     @ObservedObject var playback: Playback
     let project: Project
-    var visibleSize: CGSize { studio.cropping ? project.size : (project.timeline.crop?.size ?? project.size) }
+    var viewport: CGRect {
+        let full = CGRect(origin: .zero, size: project.size)
+        return studio.cropping ? full : project.timeline.crop ?? full
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(project.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text("\(Int(visibleSize.width)) × \(Int(visibleSize.height))")
+                Text("\(Int(viewport.width)) × \(Int(viewport.height))")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button { studio.toggleMarkup() } label: {
+                    Label("Markup", systemImage: "pencil.tip.crop.circle").fixedSize()
+                }
+                .buttonStyle(.bordered).tint(studio.markup == nil ? nil : Color.studio)
+                .disabled(studio.cropping).help("Show or hide markup tools (⇧⌘A)")
+                .accessibilityAddTraits(studio.markup == nil ? [] : .isSelected)
                 Divider().frame(height: 15)
                 Button { studio.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(studio.cropping || studio.undoStack.isEmpty).help("Undo edit (⌘Z)")
@@ -29,11 +38,13 @@ struct Editor: View {
             ZStack {
                 Color.stage
                 MovieSurface(player: playback.player, size: project.size, crop: studio.cropping ? nil : project.timeline.crop)
+                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                     .overlay {
+                        MarkupOverlay(studio: studio, project: project, viewport: viewport, position: playback.position)
+                            .id(studio.markup != nil)
                         if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
                     }
-                    .aspectRatio(visibleSize, contentMode: .fit)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4).padding(18)
+                    .aspectRatio(viewport.size, contentMode: .fit).padding(18)
             }.clipped()
             HStack(spacing: 14) {
                 Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }
@@ -63,6 +74,8 @@ struct Editor: View {
             VStack(spacing: 12) {
                 if studio.cropping {
                     CropControls(studio: studio)
+                } else if studio.markup != nil {
+                    MarkupTools(studio: studio).frame(height: 24)
                 } else {
                     GeometryReader { proxy in
                         editBar.controlSize(proxy.size.width < 570 ? .small : .regular)
@@ -73,7 +86,7 @@ struct Editor: View {
                         ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection)
                             .padding(.horizontal, 6)
                     }
-                    Filmstrip(playback: playback, timeline: project.timeline)
+                    Filmstrip(playback: playback, timeline: project.timeline, sourceSize: project.size)
                 }
                 HStack {
                     endpoint(start: true)
@@ -155,6 +168,7 @@ struct Editor: View {
 struct Filmstrip: View {
     @ObservedObject var playback: Playback
     let timeline: Timeline
+    let sourceSize: CGSize
     enum DragMode { case start, end, range }
     @State private var mode: DragMode?
     private var seconds: Double { timeline.duration }
@@ -170,7 +184,9 @@ struct Filmstrip: View {
                         ZStack {
                             Color.stage
                             if i < playback.frames.count {
-                                Image(nsImage: playback.frames[i]).resizable().scaledToFill()
+                                let frame = playback.frames[i]
+                                EditedThumbnail(image: frame.image, time: frame.time, timeline: timeline,
+                                                sourceSize: sourceSize, mode: .fill)
                             }
                         }.frame(width: width / 14, height: 60).clipped()
                     }

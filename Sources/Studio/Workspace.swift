@@ -35,7 +35,11 @@ struct Workspace: View {
                     }
                     Editor(studio: studio, playback: studio.playback, project: project).frame(minWidth: 500)
                     Divider()
-                    Inspector(studio: studio, project: project)
+                    if studio.markup != nil {
+                        MarkupInspector(studio: studio, playback: studio.playback, project: project)
+                    } else {
+                        Inspector(studio: studio, project: project)
+                    }
                 }
             } else { Welcome(studio: studio) }
         }
@@ -64,6 +68,7 @@ struct Workspace: View {
             return true
         } isTargeted: { dropping = $0 }
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
+        .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
             Button("OK") { studio.error = nil }
@@ -119,10 +124,7 @@ struct LibraryView: View {
                         Button { studio.select(item) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 ZStack(alignment: .bottomTrailing) {
-                                    Color.stage
-                                    if let image = NSImage(contentsOf: item.thumbnail) {
-                                        Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    }
+                                    ProjectPoster(project: item)
                                     Text(timecode(item.timeline.duration)).font(.caption2.monospacedDigit())
                                         .padding(4).background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 4))
                                         .foregroundStyle(.white).padding(4)

@@ -64,6 +64,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                   self.studio.available, event.modifierFlags.intersection([.command, .option, .control]).isEmpty
             else { return event }
             let playback = self.studio.playback
+            if self.studio.markup != nil {
+                if event.keyCode == 53 { self.studio.toggleMarkup(); return nil }
+                if event.keyCode == 51 { self.studio.deleteMark(); return nil }
+                if self.studio.selectedMark != nil {
+                    let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+                    switch event.keyCode {
+                    case 123: self.studio.nudgeMark(x: -step, y: 0); return nil
+                    case 124: self.studio.nudgeMark(x: step, y: 0); return nil
+                    case 125: self.studio.nudgeMark(x: 0, y: step); return nil
+                    case 126: self.studio.nudgeMark(x: 0, y: -step); return nil
+                    default: break
+                    }
+                }
+            }
             if self.studio.cropping {
                 let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
                 let rect = self.studio.cropRect
@@ -160,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
+        edit.addItem(item("Show Markup", #selector(markup), "A"))
         edit.addItem(item("Split at Playhead", #selector(split), "b"))
         edit.addItem(item("Trim to Selection", #selector(trim), "t"))
         edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
@@ -175,6 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
         case #selector(previewGIF), #selector(exportGIF): return studio.canExport
+        case #selector(markup):
+            item.title = studio.markup == nil ? "Show Markup" : "Hide Markup"
+            return editing
         case #selector(undoEdit): return editing && !studio.undoStack.isEmpty
         case #selector(redoEdit): return editing && !studio.redoStack.isEmpty
         case #selector(split):
@@ -182,7 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 studio.playback.position < (studio.current?.timeline.duration ?? 0)
         case #selector(trim):
             return editing && studio.playback.selection != 0..<(studio.current?.timeline.duration ?? 0)
-        case #selector(duplicate), #selector(resetEdits): return editing
+        case #selector(duplicate):
+            item.title = studio.markup == nil ? "Duplicate Selection" : "Duplicate Mark"
+            return editing && (studio.markup == nil || studio.selectedMark != nil)
+        case #selector(resetEdits): return editing
         case #selector(area), #selector(recordWindow), #selector(display), #selector(browse),
              #selector(recent(_:)), #selector(settings): return studio.available
         default: return true
@@ -230,7 +251,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func exportGIF() { studio.export(.gif) }
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
-    @objc func duplicate() { if studio.available { studio.edit(.duplicate) } }
+    @objc func markup() { studio.toggleMarkup() }
+    @objc func duplicate() {
+        guard studio.available else { return }
+        if studio.markup != nil { studio.duplicateMark() }
+        else { studio.edit(.duplicate) }
+    }
     @objc func split() { if studio.available { studio.split() } }
     @objc func trim() { if studio.available { studio.edit(.trim) } }
     @objc func resetEdits() {

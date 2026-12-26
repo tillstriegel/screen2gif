@@ -7,7 +7,11 @@ final class Playback: ObservableObject {
     let player = AVPlayer()
     @Published var position = 0.0
     @Published var playing = false
-    @Published var frames: [NSImage] = []
+    struct Thumbnail {
+        let image: CGImage
+        let time: Double
+    }
+    @Published var frames: [Thumbnail] = []
     @Published var selection = 0.0..<1.0 {
         didSet { if playingSelection && selection != oldValue { pause() } }
     }
@@ -69,9 +73,9 @@ final class Playback: ObservableObject {
                 for i in 0..<14 {
                     try Task.checkCancellation()
                     let t = duration * (Double(i) + 0.25) / 14
-                    let image = try await generator.image(at: t.mediaTime).image
+                    let frame = try await generator.image(at: t.mediaTime)
                     try Task.checkCancellation()
-                    frames.append(NSImage(cgImage: image, size: .zero))
+                    frames.append(Thumbnail(image: frame.image, time: frame.actualTime.seconds))
                 }
             } catch {
                 if !Task.isCancelled && player.currentItem == nil { failed(error) }

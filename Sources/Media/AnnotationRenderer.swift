@@ -14,7 +14,7 @@ extension Annotation.Color {
         }
     }
 
-    var contrast: CGColor {
+    public var contrast: CGColor {
         self == .black || self == .blue ? Self.white.cgColor : Self.black.cgColor
     }
 }
@@ -35,16 +35,26 @@ public enum AnnotationRenderer {
         if let background { context.draw(background, in: canvas) }
         else { context.clear(canvas) }
         context.translateBy(x: 0, y: canvas.height)
-        context.scaleBy(x: canvas.width / crop.width, y: -canvas.height / crop.height)
+        context.scaleBy(x: 1, y: -1)
+        guard marks.allSatisfy(\.isValid) else { throw MediaError("Check the markup before exporting.") }
+        draw(marks, crop: crop, size: canvas.size, in: context)
+        guard let image = context.makeImage() else { throw MediaError("Cannot render the markup.") }
+        return image
+    }
+
+    /// Draw in a context that already has its origin at the top left.
+    public static func draw(_ marks: [Annotation], crop: CGRect, size: CGSize, in context: CGContext) {
+        guard !crop.isEmpty, size.width > 0, size.height > 0 else { return }
+        context.saveGState()
+        context.clip(to: CGRect(origin: .zero, size: size))
+        context.scaleBy(x: size.width / crop.width, y: size.height / crop.height)
         context.translateBy(x: -crop.minX, y: -crop.minY)
-        for mark in marks {
-            guard mark.isValid else { throw MediaError("Check the markup before exporting.") }
+        for mark in marks where mark.isValid {
             context.saveGState()
             draw(mark, in: context)
             context.restoreGState()
         }
-        guard let image = context.makeImage() else { throw MediaError("Cannot render the markup.") }
-        return image
+        context.restoreGState()
     }
 
     private static func draw(_ mark: Annotation, in context: CGContext) {

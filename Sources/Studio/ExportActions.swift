@@ -32,7 +32,7 @@ struct PreviewFile: Identifiable {
 
 extension Studio {
     var canExport: Bool {
-        guard available, !cropping, let project = current else { return false }
+        guard available, !cropping, markup?.drawing != true, let project = current else { return false }
         let width = Int(project.timeline.crop?.width ?? project.size.width)
         return project.settings.width >= 2 && project.settings.width <= width
     }

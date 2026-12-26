@@ -79,4 +79,61 @@ func checkClipSurface(_ studio: Studio) throws {
     }
     print("Clip click, reorder in both directions, no-op drop and undo passed")
 }
+
+@MainActor
+func checkMarkupSurface(_ studio: Studio) throws {
+    let crop = CGRect(x: 40, y: 20, width: 360, height: 220)
+    var timeline = Timeline(duration: 3)
+    timeline.crop = crop
+    studio.replace(timeline, at: 0.65, selection: 0.4..<1.7)
+    studio.toggleMarkup()
+    func draw(_ from: CGPoint, _ to: CGPoint) throws {
+        let overlay = MarkupOverlay(studio: studio, project: studio.current!, viewport: crop,
+                                    position: studio.playback.position)
+        try dragSurface(overlay, size: CGSize(width: 180, height: 110)) { surface in
+            drag(surface, from: from, to: to)
+        }
+        precondition(studio.markup?.drawing == false)
+    }
+
+    let history = studio.undoStack.count
+    try draw(CGPoint(x: 20, y: 22), CGPoint(x: 100, y: 48))
+    guard let cover = studio.selectedMark else { throw MediaError("The cover was not saved.") }
+    precondition(cover.kind == .cover && cover.ranges == [0..<3])
+    precondition(cover.bounds == CGRect(x: 80, y: 64, width: 160, height: 52))
+    precondition(studio.undoStack.count == history + 1)
+    try draw(CGPoint(x: 50, y: 35), CGPoint(x: 60, y: 40))
+    precondition(studio.selectedMark?.bounds == cover.bounds.offsetBy(dx: 20, dy: 10))
+    try draw(CGPoint(x: 110, y: 53), CGPoint(x: 152, y: 70))
+    precondition(studio.selectedMark?.bounds == CGRect(x: 100, y: 74, width: 244, height: 86))
+    precondition(studio.undoStack.count == history + 3)
+    studio.undo()
+    precondition(studio.selectedMark?.bounds == cover.bounds.offsetBy(dx: 20, dy: 10))
+    studio.redo()
+    studio.nudgeMark(x: 1, y: -10)
+    precondition(studio.selectedMark?.bounds.origin == CGPoint(x: 101, y: 64))
+
+    studio.chooseTool(.arrow)
+    try draw(CGPoint(x: 164, y: 82), CGPoint(x: 120, y: 82))
+    precondition(studio.selectedMark?.ranges == [0.4..<1.7])
+    precondition(studio.selectedMark?.from == CGPoint(x: 368, y: 184))
+    try draw(CGPoint(x: 120, y: 82), CGPoint(x: 86, y: 90))
+    precondition(studio.selectedMark?.to == CGPoint(x: 212, y: 200))
+    studio.chooseTool(.caption)
+    try draw(CGPoint(x: 88, y: 20), CGPoint(x: 88, y: 20))
+    guard let draft = studio.captionDraft else { throw MediaError("No caption editor.") }
+    precondition(!studio.canExport && studio.current!.timeline.annotations.count == 2)
+    studio.captionDraft = nil
+    var mark = draft.mark
+    mark.text = "Review and save"
+    studio.saveMark(mark, during: draft.range)
+    studio.duplicateMark()
+    precondition(studio.selectedMark?.id != mark.id && studio.selectedMark?.ranges == [0.4..<1.7])
+    studio.deleteMark()
+    precondition(studio.selectedMark == nil && studio.current!.timeline.annotations.count == 3)
+    studio.toggleMarkup()
+    let saved = try Project.loadAll()
+    precondition(saved.first?.timeline == studio.current?.timeline)
+    print("Markup draw, move, resize, nudge, undo, timing, captions and reload passed")
+}
 #endif

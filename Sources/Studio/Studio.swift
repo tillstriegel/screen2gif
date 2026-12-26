@@ -12,6 +12,7 @@ final class Studio: ObservableObject {
         let selection: Range<Double>
         let selectionOnly: Bool
         let width: Int
+        let selectedMark: UUID?
     }
     @Published private(set) var undoStack: [EditState] = []
     @Published private(set) var redoStack: [EditState] = []
@@ -19,6 +20,8 @@ final class Studio: ObservableObject {
     @Published var busy: String?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
+    @Published var markup: MarkupSession?
+    @Published var captionDraft: CaptionDraft?
     @Published var preview: PreviewFile? {
         didSet {
             // AppKit can retain the sheet after dismissal. Discard its draft now.
@@ -55,7 +58,9 @@ final class Studio: ObservableObject {
     weak var window: NSWindow?
     var work: Task<Void, Never>?
     var current: Project? { projects.first { $0.id == selected } }
-    var available: Bool { busy == nil && preview == nil && capture.phase == .idle && !settingsOpen && !confirmTrash }
+    var available: Bool {
+        busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle && !settingsOpen && !confirmTrash
+    }
 
     init() {
         if imageFPS == 0 { imageFPS = 10 }
@@ -82,6 +87,7 @@ final class Studio: ObservableObject {
         undoStack = []
         redoStack = []
         cropping = false
+        markup = nil
         playback.load(project, failed: report)
     }
 
@@ -105,7 +111,7 @@ final class Studio: ObservableObject {
     private var editState: EditState? {
         guard let project = current else { return nil }
         return EditState(timeline: project.timeline, position: playback.position, selection: playback.selection,
-                         selectionOnly: selectionOnly, width: project.settings.width)
+                         selectionOnly: selectionOnly, width: project.settings.width, selectedMark: markup?.selected)
     }
 
     func split() {
@@ -130,13 +136,15 @@ final class Studio: ObservableObject {
     func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil) {
         guard let old = editState, old.timeline != timeline else { return }
         let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,
-                              selectionOnly: selection != nil && selectionOnly, width: old.width)
+                              selectionOnly: selection != nil && selectionOnly, width: old.width,
+                              selectedMark: old.selectedMark)
         guard restore(state) else { return }
         undoStack.append(old)
         redoStack.removeAll()
     }
 
     private func restore(_ state: EditState) -> Bool {
+        let old = current?.timeline
         let saved = update { project in
             if project.timeline.crop != state.timeline.crop {
                 let width = Int(state.timeline.crop?.width ?? project.size.width)
@@ -146,7 +154,17 @@ final class Studio: ObservableObject {
         }
         guard saved else { return false }
         cropping = false
-        playback.load(current, at: state.position, failed: report)
+        if old?.clips == state.timeline.clips && old?.crop == state.timeline.crop {
+            // A markup change does not replace the movie under the playhead.
+            playback.pause()
+            if playback.position != state.position { playback.seek(state.position) }
+        } else {
+            playback.load(current, at: state.position, failed: report)
+        }
+        if markup != nil {
+            let selected = state.timeline.annotations.first { $0.id == state.selectedMark }
+            markup = MarkupSession(tool: nil, color: selected?.color ?? .black, selected: selected?.id)
+        }
         playback.selection = state.selection
         selectionOnly = state.selectionOnly
         return true
@@ -166,6 +184,7 @@ final class Studio: ObservableObject {
 
     func beginCrop() {
         guard let project = current else { return }
+        markup = nil
         playback.pause()
         cropRect = project.timeline.crop ?? CGRect(origin: .zero, size: project.size)
         cropping = true

@@ -63,6 +63,14 @@ public struct Timeline: Codable, Equatable, Sendable {
         annotations.removeAll { $0.id == id }
     }
 
+    public mutating func duplicateAnnotation(_ id: UUID, as copy: Annotation) {
+        guard copy.isValid, !annotations.contains(where: { $0.id == copy.id }),
+              let original = annotations.first(where: { $0.id == id }) else { return }
+        var result = copy
+        result.ranges = original.ranges
+        annotations.append(result)
+    }
+
     public func slice(_ range: Range<Double>) -> [Clip] {
         pieces(in: range).map(\.clip)
     }

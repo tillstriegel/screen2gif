@@ -99,6 +99,7 @@ func checkExportWorkflow() async {
         try checkCropSurface(studio)
         try checkClipSurface(studio)
         checkPresets(studio)
+        try checkMarkupSurface(studio)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
