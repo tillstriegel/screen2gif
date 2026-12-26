@@ -561,6 +561,31 @@ private func checkProjectCopies(_ studio: Studio) async throws {
     precondition(reopened.projects.first?.id == original.id && reopened.projects.first?.isPinned == true)
     precondition(reopened.current?.id == copy.id && reopened.undoStack.isEmpty)
     print("Independent project copies, pinning, history and last project passed")
+    checkLibrarySelection(reopened, other: original)
+}
+
+@MainActor
+private func checkLibrarySelection(_ studio: Studio, other: Project) {
+    let active = studio.current!
+    studio.showLibrary = false
+    studio.findProject()
+    precondition(studio.showLibrary && studio.focusLibrarySearch)
+    studio.projectForTrash = other
+    precondition(!studio.available && studio.current == active)
+    studio.projectForTrash = nil
+    let projects = studio.projects
+    studio.trash(other) { _ in throw MediaError("Cannot move the project.") }
+    precondition(studio.error != nil && studio.projects == projects && studio.current == active)
+    studio.error = nil
+    var moved: [URL] = []
+    studio.trash(other) { moved.append($0) }
+    studio.trash(other) { moved.append($0) }
+    precondition(studio.current == active && moved == [other.directory])
+    let index = studio.projects.firstIndex(of: active)!
+    let next = studio.projects.dropFirst(index + 1).first ?? studio.projects.prefix(index).last
+    studio.trash(active) { moved.append($0) }
+    precondition(studio.current == next && moved == [other.directory, active.directory])
+    print("Library search, failed moves and project selection after removal passed")
 }
 
 @MainActor

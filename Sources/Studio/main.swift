@@ -200,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(item("Find Project", #selector(findProject), "f"))
         edit.addItem(.separator())
         edit.addItem(item("Show Markup", #selector(markup), "A"))
         edit.addItem(item("Split at Playhead", #selector(split), "b"))
@@ -231,6 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         switch item.action {
         case #selector(NSText.paste(_:)):
             return studio.canPasteMedia && window?.isKeyWindow == true
+        case #selector(findProject):
+            return studio.available && studio.current != nil && window?.isKeyWindow == true
         case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4), #selector(exportPNG):
             return studio.canExport
         case #selector(exportWebP):
@@ -311,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         studio.show()
     }
     @objc func show() { if session.phase == .idle { studio.showLibrary = true; studio.show() } }
+    @objc func findProject() { studio.findProject() }
     @objc func settings() { if studio.available { studio.show(); studio.settingsOpen = true } }
     @objc func area() { session.select(.area) }
     @objc func recordWindow() { session.select(.window) }

@@ -47,8 +47,9 @@ final class Studio: ObservableObject {
     }
     var mediaEngine: MediaEngine { preferBuiltIn ? .builtIn : .preferred }
     @Published var showLibrary = true
+    @Published var focusLibrarySearch = false
     @Published var settingsOpen = false
-    @Published var confirmTrash = false
+    @Published var projectForTrash: Project?
     @Published var recoveryOpen = false
     @Published private(set) var recordings: [RecordingDraft] = []
     @Published private(set) var unavailableProjects: [UnavailableProject] = []
@@ -93,7 +94,7 @@ final class Studio: ObservableObject {
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
             pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
-            timeTool == nil && !settingsOpen && !confirmTrash && !recoveryOpen
+            timeTool == nil && !settingsOpen && projectForTrash == nil && !recoveryOpen
     }
 
     init() {
@@ -267,13 +268,24 @@ final class Studio: ObservableObject {
         replace(timeline, at: playback.position, selection: playback.selection)
     }
 
-    func trash() {
-        guard let project = current else { return }
+    func findProject() {
+        guard available, current != nil else { return }
+        playback.pause()
+        showLibrary = true
+        focusLibrarySearch = true
+    }
+
+    func trash(_ project: Project, move: (URL) throws -> Void = {
+        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+    }) {
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
         do {
-            try FileManager.default.trashItem(at: project.directory, resultingItemURL: nil)
-            projects.removeAll { $0.id == project.id }
+            try move(project.directory)
+            projects.remove(at: index)
             sessions.removeValue(forKey: project.id)
-            select(projects.first)
+            if selected == project.id {
+                select(projects.isEmpty ? nil : projects[min(index, projects.count - 1)])
+            }
         } catch { report(error) }
     }
 

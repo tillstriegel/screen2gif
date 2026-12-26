@@ -4,12 +4,14 @@ import Media
 struct LibraryView: View {
     @ObservedObject var studio: Studio
     @State private var query = ""
+    @FocusState private var searching: Bool
     @State private var renaming: UUID?
     @State private var name = ""
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let projects = search.isEmpty ? studio.projects : studio.projects.filter { $0.matches(search) }
+        let currentVisible = search.isEmpty || studio.current?.matches(search) == true
         VStack(spacing: 0) {
             HStack {
                 Text("Library").font(.headline)
@@ -19,7 +21,20 @@ struct LibraryView: View {
             }.padding(.horizontal, 16).frame(height: 48)
             HStack(spacing: 6) {
                 TextField("Search", text: $query).textFieldStyle(.roundedBorder)
-                    .help("Search project names and captions")
+                    .accessibilityLabel("Find a project by name or caption")
+                    .help("Search project names and captions (⌘F)")
+                    .focused($searching)
+                    .onChange(of: studio.focusLibrarySearch, initial: true) {
+                        guard studio.focusLibrarySearch else { return }
+                        searching = true
+                        studio.focusLibrarySearch = false
+                    }
+                    .onSubmit {
+                        guard let first = projects.first else { return }
+                        searching = false
+                        studio.select(first)
+                    }
+                    .onExitCommand { query = ""; searching = false }
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
@@ -48,11 +63,13 @@ struct LibraryView: View {
             Divider()
             HStack {
                 Button { if let project = studio.current { reveal(project.movie) } } label: { Image(systemName: "folder") }
-                    .help("Show source in Finder")
+                    .accessibilityLabel("Show source in Finder").help("Show source in Finder")
+                    .disabled(!currentVisible)
                 Spacer()
                 Button { if let project = studio.current { studio.duplicateProject(project) } } label: {
                     Image(systemName: "plus.square.on.square")
-                }.help("Duplicate project (⇧⌘D)").disabled(studio.cropping)
+                }.accessibilityLabel("Duplicate project").help("Duplicate project (⇧⌘D)")
+                    .disabled(!currentVisible || studio.cropping)
                 Spacer()
                 Button { studio.chooseProjectsToCombine() } label: { Image(systemName: "rectangle.stack.badge.plus") }
                     .accessibilityLabel("Combine projects")
@@ -62,7 +79,9 @@ struct LibraryView: View {
                 Button { studio.chooseProjectsForExport() } label: { Image(systemName: "square.and.arrow.up.on.square") }
                     .accessibilityLabel("Export projects").help("Export multiple projects…").disabled(studio.cropping)
                 Spacer()
-                Button { studio.confirmTrash = true } label: { Image(systemName: "trash") }.help("Move project to Trash")
+                Button { studio.projectForTrash = studio.current } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("Move project to Trash").help("Move project to Trash")
+                    .disabled(!currentVisible)
             }.buttonStyle(.plain).padding(14)
         }.frame(width: 184).background(.thinMaterial)
             .alert("Rename project", isPresented: Binding(
@@ -130,7 +149,7 @@ private struct LibraryRow: View {
                 Button("Show source in Finder") { reveal(item.movie) }
                 if let url = item.previousExport { Button("Show last export") { reveal(url) } }
                 Divider()
-                Button("Move to Trash…", role: .destructive) { studio.select(item); studio.confirmTrash = true }
+                Button("Move to Trash…", role: .destructive) { studio.projectForTrash = item }
             }
     }
 }

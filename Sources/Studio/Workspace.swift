@@ -105,10 +105,14 @@ struct Workspace: View {
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
             Button("OK") { studio.error = nil }
         } message: { Text(studio.error ?? "") }
-        .alert("Move this project to Trash?", isPresented: $studio.confirmTrash) {
-            Button("Move to Trash", role: .destructive) { studio.trash() }
+        .alert("Move project to Trash?", isPresented: Binding(
+            get: { studio.projectForTrash != nil }, set: { if !$0 { studio.projectForTrash = nil } }
+        ), presenting: studio.projectForTrash) { project in
+            Button("Move to Trash", role: .destructive) { studio.trash(project) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This moves the local source and edits to Trash. Exported files stay in place.") }
+        } message: { project in
+            Text("This moves the recording and edits for “\(project.title)” to Trash. Exported files stay in place.")
+        }
         .frame(minWidth: 960, minHeight: 620)
     }
 }
