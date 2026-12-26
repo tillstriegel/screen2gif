@@ -41,7 +41,7 @@ struct GIFTests {
         for (index, dot) in dots.enumerated() {
             let frame = try changes.next(image(dot: dot))
             if index == 1 {
-                #expect(frame.origin == dot)
+                #expect(frame.rect.origin == dot)
                 #expect(frame.image.width == 1)
                 #expect(frame.image.height == 1)
             }
@@ -65,6 +65,65 @@ struct GIFTests {
             let expected = try image(dot: dots[index])
             #expect(try pixels(actual) == pixels(expected))
         }
+    }
+
+    @Test func distantChangesKeepTheirPositionsAndThePixelsInBetween() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let size = CGSize(width: 768, height: 432)
+        let context = try #require(CGContext(data: nil, width: 768, height: 432, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(origin: .zero, size: size))
+        let blank = try #require(context.makeImage())
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 18, y: 401, width: 1, height: 1))
+        context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+        context.fill(CGRect(x: 705, y: 17, width: 23, height: 31))
+        let marked = try #require(context.makeImage())
+
+        let writer = try GIFStream(url: url, loop: 0)
+        let changes = try GIFChanges(size: size, refreshFrames: [4])
+        let images = [blank, marked, marked, blank, marked]
+        for (index, image) in images.enumerated() {
+            let frame = try changes.next(image)
+            if index == 1 || index == 3 {
+                #expect(frame.rect == CGRect(x: 18, y: 30, width: 710, height: 385))
+                #expect(frame.positions.count == 714)
+                #expect(frame.positions.first == 0)
+                #expect(frame.positions.last == 710 * 385 - 1)
+                #expect(frame.image.height == 2)
+            } else {
+                #expect(frame.positions.isEmpty)
+            }
+            try writer.append(frame, delay: index + 2)
+        }
+        try writer.finish()
+        let gif = try await GIFFrames(url: url)
+        #expect(gif.delays == [0.02, 0.03, 0.04, 0.05, 0.06])
+        let canvas = try GIFCanvas(data: Data(contentsOf: url), size: size, count: images.count)
+        for index in [4, 2, 0, 3, 1] {
+            let decoded = try await gif.image(at: index)
+            let original = try pixels(images[index])
+            #expect(try pixels(decoded) == original)
+            #expect(try pixels(canvas.image(at: index)) == original)
+        }
+    }
+
+    @Test func expandingTransparentRunsChecksThePaletteAndOffsets() throws {
+        // The codes are clear, 0 (transparent), 1, 2, end.
+        let compact = GIFLZW(blocks: Data([2, 0x44, 0x54, 0]), minimum: 2, count: 3)
+        let blocks = try compact.expanded(at: [20, 90_000], to: 100_000, transparent: 0)
+        let frame = GIFLZW(blocks: blocks, minimum: 2, count: 100_000)
+        var expected = [UInt8](repeating: 0, count: frame.count)
+        expected[20] = 1
+        expected[90_000] = 2
+        #expect(try frame.decoded() == expected)
+        for offsets in [[-1, 5], [2, 2], [4, 1], [1, 8], [2, 3, 4]] {
+            #expect(throws: MediaError.self) { try compact.expanded(at: offsets, to: 8, transparent: 0) }
+        }
+        #expect(throws: MediaError.self) { try compact.expanded(at: [1, 6], to: 8, transparent: 1) }
     }
 
     @Test func previewSeeksAcrossFullAndTransparentFramesWithoutChangingOlderPictures() async throws {
@@ -112,7 +171,7 @@ struct GIFTests {
                 #expect(frame.image.width == background.width)
                 #expect(frame.image.height == background.height)
             } else if index == 61 {
-                #expect(frame.origin == CGPoint(x: 24, y: 7))
+                #expect(frame.rect.origin == CGPoint(x: 24, y: 7))
             } else {
                 #expect(frame.image.width == 1)
                 #expect(frame.image.height == 1)

@@ -2,9 +2,9 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Encode one rectangle at a time. ImageIO chooses the palette and compresses the
-/// pixels. Its animation writer clears transparent frames, so we supply the GIF
-/// placement and delay records to keep the previous pixels between frames.
+/// ImageIO chooses the palette for each rectangle. Its animation writer
+/// clears transparent frames, so we supply the placement and delay records
+/// to keep the previous pixels between frames.
 final class GIFStream {
     struct UnsupportedLayout: Error {}
 
@@ -57,9 +57,10 @@ final class GIFStream {
         packet.append(contentsOf: [0x21, 0xf9, 4, 4 | transparency])
         try packet.appendGIFWord(delay)
         packet.append(contentsOf: [frame[paletteEnd + 6], 0, 0x2c])
-        try packet.appendGIFWord(Int(update.origin.x))
-        try packet.appendGIFWord(Int(update.origin.y))
-        packet.append(frame[descriptor + 5..<descriptor + 9])
+        try packet.appendGIFWord(Int(update.rect.minX))
+        try packet.appendGIFWord(Int(update.rect.minY))
+        try packet.appendGIFWord(Int(update.rect.width))
+        try packet.appendGIFWord(Int(update.rect.height))
         if first {
             packet.append(frame[descriptor + 9])
             first = false
@@ -68,7 +69,24 @@ final class GIFStream {
             packet.append(frame[descriptor + 9] | 0x80 | (frame[10] & 7))
             packet.append(frame[13..<paletteEnd])
         }
-        packet.append(frame[descriptor + 10..<frame.count - 1])
+        if update.positions.isEmpty {
+            packet.append(frame[descriptor + 10..<frame.count - 1])
+        } else {
+            // Only a non-interlaced image has the same order as the packed samples.
+            guard frame[descriptor + 9] & 0x40 == 0 else { throw invalid }
+            do {
+                var output = try GIFOutput(data: frame)
+                guard let packed = try output.next(), let transparent = packed.transparent,
+                      packed.width == update.image.width, packed.height == update.image.height else { throw invalid }
+                let count = Int(update.rect.width * update.rect.height)
+                packet.append(UInt8(packed.indices.minimum))
+                packet.append(try packed.indices.expanded(at: update.positions, to: count, transparent: transparent))
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw invalid
+            }
+        }
         try file.write(contentsOf: packet)
     }
 

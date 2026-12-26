@@ -7,8 +7,9 @@ import Foundation
 final class GIFChanges {
     struct Update {
         let image: CGImage
-        let origin: CGPoint
+        let rect: CGRect
         let fullFrame: Bool
+        var positions: [Int] = []
     }
 
     private var previous: CGContext
@@ -44,12 +45,12 @@ final class GIFChanges {
         if index.isMultiple(of: 60) || refreshFrames.contains(index) {
             guard let frame = current.makeImage() else { throw failure }
             swap(&previous, &current)
-            return Update(image: frame, origin: .zero, fullFrame: true)
+            return Update(image: frame, rect: canvas, fullFrame: true)
         }
 
         guard let old = previous.data?.assumingMemoryBound(to: UInt32.self),
               let new = current.data?.assumingMemoryBound(to: UInt32.self) else { throw failure }
-        var left = width, top = height, right = -1, bottom = -1
+        var visible = 0, left = width, top = height, right = -1, bottom = -1
         for y in 0..<height {
             let from = old + y * width, to = new + y * width
             if memcmp(from, to, width * 4) == 0 {
@@ -62,6 +63,7 @@ final class GIFChanges {
                 if a == b || isNoise(a, b) {
                     to[x] = 0
                 } else {
+                    visible += 1
                     from[x] = b
                     top = min(top, y)
                     bottom = y
@@ -73,8 +75,38 @@ final class GIFChanges {
         // A one-pixel transparent hold preserves frame stepping and all delays.
         let rect = right < 0 ? CGRect(x: 0, y: 0, width: 1, height: 1)
             : CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        if let small = try compactUpdate(new, in: rect, count: visible) { return small }
         guard let frame = current.makeImage()?.cropping(to: rect) else { throw failure }
-        return Update(image: frame, origin: rect.origin, fullFrame: false)
+        return Update(image: frame, rect: rect, fullFrame: false)
+    }
+
+    /// The bounding box of a few distant edits can cover most of a 4K screen.
+    /// ImageIO only needs the changed pixels and one transparent sample to
+    /// choose a palette. Keep each sample's position in the original rectangle.
+    private func compactUpdate(_ pixels: UnsafePointer<UInt32>, in rect: CGRect, count: Int) throws -> Update? {
+        let w = Int(rect.width), h = Int(rect.height)
+        // Skip small or dense updates. Bound the position list to 8 MiB.
+        guard count > 0, count <= 1_048_576, w * h >= 131_072, count * 5 < w * h else { return nil }
+        let columns = min(512, count + 1)
+        let rows = (count + columns) / columns
+        guard let space = current.colorSpace,
+              let packed = CGContext(data: nil, width: columns, height: rows, bitsPerComponent: 8,
+                                     bytesPerRow: columns * 4, space: space, bitmapInfo: current.bitmapInfo.rawValue),
+              let samples = packed.data?.assumingMemoryBound(to: UInt32.self) else { return nil }
+        samples.update(repeating: 0, count: columns * rows)
+        var positions = [Int]()
+        positions.reserveCapacity(count)
+        for y in 0..<h {
+            if y.isMultiple(of: 128) { try Task.checkCancellation() }
+            let row = pixels + (Int(rect.minY) + y) * current.width + Int(rect.minX)
+            for x in 0..<w where row[x] != 0 {
+                guard positions.count < count else { return nil }
+                positions.append(y * w + x)
+                samples[positions.count] = row[x]
+            }
+        }
+        guard positions.count == count, let image = packed.makeImage() else { return nil }
+        return Update(image: image, rect: rect, fullFrame: false, positions: positions)
     }
 
     private func isNoise(_ a: UInt32, _ b: UInt32) -> Bool {
