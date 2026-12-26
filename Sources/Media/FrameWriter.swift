@@ -14,6 +14,11 @@ public final class FrameWriter {
         let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         writer = try AVAssetWriter(outputURL: url, fileType: type)
         writer.shouldOptimizeForNetworkUse = !realTime
+        if realTime && type == .mov {
+            // Keep completed sections playable if the app stops before finishWriting.
+            writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
+            writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
+        }
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             // Capture and image imports both supply sRGB pixels. Without tags,

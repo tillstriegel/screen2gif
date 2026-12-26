@@ -100,11 +100,42 @@ func checkExportWorkflow() async {
         try checkClipSurface(studio)
         checkPresets(studio)
         try checkMarkupSurface(studio)
+        try await checkRecovery(project)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkRecovery(_ original: Project) async throws {
+    let files = FileManager.default
+    let draft = try RecordingDraft.start()
+    try files.copyItem(at: original.movie, to: draft.movie)
+    let studio = Studio()
+    precondition(studio.recordings.isEmpty)
+    studio.keepForRecovery(draft)
+    studio.recoveryOpen = true
+    precondition(!studio.available && studio.recordings.count == 1)
+    try await studio.addRecording(draft, recovered: true)
+    precondition(studio.available && studio.recordings.isEmpty && studio.projects.count == 2)
+    precondition(studio.current!.seconds == original.seconds && studio.current!.id != original.id)
+    precondition(studio.current!.exportForSharing == nil && !files.fileExists(atPath: draft.movie.path))
+    let projects = try Project.loadAll()
+    precondition(projects.count == 2 && projects.first == studio.current)
+
+    let broken = try RecordingDraft.start()
+    try Data("incomplete".utf8).write(to: broken.movie)
+    studio.keepForRecovery(broken)
+    do {
+        try await studio.addRecording(broken, recovered: true)
+        preconditionFailure("An unreadable recording was added to the library.")
+    } catch {
+        precondition(studio.projects.count == 2 && studio.recordings.count == 1)
+        precondition(files.fileExists(atPath: broken.movie.path))
+    }
+    print("Recording recovery, failed retry and project reload passed")
 }
 
 @MainActor

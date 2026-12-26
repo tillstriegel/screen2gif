@@ -16,7 +16,7 @@ final class CaptureSession: ObservableObject {
     private var lastTarget: (CaptureTarget, SCShareableContent)?
     private var recorder: Recorder?
     private var control: NSPanel?
-    private var file: URL?
+    private var draft: RecordingDraft?
     private var countdownTask: Task<Void, Never>?
     var active: Bool { phase == .recording || phase == .paused }
 
@@ -93,25 +93,24 @@ final class CaptureSession: ObservableObject {
                 }
                 try Task.checkCancellation()
                 phase = .starting
-                let url = Studio.tempMovie()
-                file = url
-                let capture = try Recorder(target: target, content: content, options: options, url: url)
+                let draft = try RecordingDraft.start()
+                self.draft = draft
+                let capture = try Recorder(target: target, content: content, options: options, url: draft.movie)
                 recorder = capture
-                capture.onTime = { [weak self] time in
-                    guard let self, self.active else { return }
+                capture.onTime = { [weak self, weak capture] time in
+                    guard let self, self.recorder === capture, self.active else { return }
                     self.seconds = time
                     if self.options.duration > 0 && time >= Double(self.options.duration) { self.stop() }
                 }
-                capture.onError = { [weak self] error in
-                    guard let self, self.active else { return }
+                capture.onError = { [weak self, weak capture] error in
+                    guard let self, self.recorder === capture, self.active else { return }
                     self.stop(problem: error)
                 }
                 try await capture.begin()
                 phase = .recording
-            } catch is CancellationError {
-                return
             } catch {
-                if let file { try? FileManager.default.removeItem(at: file) }
+                guard !Task.isCancelled else { return }
+                try? draft?.discard()
                 restore()
                 studio?.report(error)
             }
@@ -147,30 +146,30 @@ final class CaptureSession: ObservableObject {
             restore()
             return
         }
-        guard active, let recorder, let file else { return }
+        guard active, let recorder, let draft else { return }
         phase = .finishing
         Task {
             do {
-                try await recorder.finish()
+                if discard || restart {
+                    try? await recorder.finish()
+                    try draft.discard()
+                } else {
+                    try await recorder.finish()
+                    try await studio?.addRecording(draft)
+                }
                 if restart, let (target, content) = lastTarget {
-                    try FileManager.default.removeItem(at: file)
                     control?.orderOut(nil)
                     self.recorder = nil
-                    self.file = nil
+                    self.draft = nil
                     start(target, content: content)
                     return
                 }
                 restore()
-                if discard {
-                    try FileManager.default.removeItem(at: file)
-                } else {
-                    let date = Date().formatted(date: .abbreviated, time: .standard).replacingOccurrences(of: ":", with: ".")
-                    await studio?.addMovie(file, title: "Recording \(date)")
-                }
                 if let problem { studio?.report(problem) }
             } catch {
+                studio?.keepForRecovery(draft)
                 restore()
-                studio?.report(problem ?? error)
+                studio?.report(error)
             }
         }
     }
@@ -181,7 +180,7 @@ final class CaptureSession: ObservableObject {
         control = nil
         recorder = nil
         lastTarget = nil
-        file = nil
+        draft = nil
         countdownTask = nil
         phase = .idle
         studio?.show()

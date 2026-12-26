@@ -36,6 +36,8 @@ final class Studio: ObservableObject {
     @Published var showLibrary = true
     @Published var settingsOpen = false
     @Published var confirmTrash = false
+    @Published var recoveryOpen = false
+    @Published private(set) var recordings: [RecordingDraft] = []
     @Published var imageFPS = UserDefaults.standard.integer(forKey: "imageFPS") {
         didSet { UserDefaults.standard.set(imageFPS, forKey: "imageFPS") }
     }
@@ -59,7 +61,8 @@ final class Studio: ObservableObject {
     var work: Task<Void, Never>?
     var current: Project? { projects.first { $0.id == selected } }
     var available: Bool {
-        busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle && !settingsOpen && !confirmTrash
+        busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
+            !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
     init() {
@@ -69,6 +72,7 @@ final class Studio: ObservableObject {
         do {
             projects = try Project.loadAll()
             select(projects.first)
+            recordings = try RecordingDraft.unfinished()
         } catch { report(error) }
     }
 
@@ -268,16 +272,24 @@ final class Studio: ObservableObject {
         FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     }
 
-    func addMovie(_ url: URL, title: String) async {
+    func keepForRecovery(_ draft: RecordingDraft) {
+        guard draft.details != nil, !recordings.contains(where: { $0.id == draft.id }) else { return }
+        recordings.insert(draft, at: 0)
+    }
+
+    func addRecording(_ draft: RecordingDraft, recovered: Bool = false) async throws {
         busy = "Preparing preview"
-        do {
-            let project = try await Project.create(from: url, title: title)
-            insert(project)
-            complete()
-        } catch {
-            complete()
-            self.error = "\(error.localizedDescription)\nSource file: \(url.path)"
-        }
+        defer { busy = nil }
+        let project = try await draft.makeProject(recovered: recovered)
+        insert(project)
+        recordings.removeAll { $0.id == draft.id }
+        recoveryOpen = false
+    }
+
+    func trashRecording(_ draft: RecordingDraft) throws {
+        try draft.moveToTrash()
+        recordings.removeAll { $0.id == draft.id }
+        if recordings.isEmpty { recoveryOpen = false }
     }
 
     func cancel() { work?.cancel() }

@@ -73,11 +73,19 @@ struct Project: Identifiable, Codable, Equatable {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 360, height: 220)
         let poster = try await generator.image(at: .zero).image
-        try FileManager.default.createDirectory(at: project.directory, withIntermediateDirectories: true)
-        try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])?
-            .write(to: project.thumbnail)
-        try project.save()
-        try FileManager.default.moveItem(at: movie, to: project.movie)
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        try files.createDirectory(at: project.directory, withIntermediateDirectories: false)
+        do {
+            try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])?
+                .write(to: project.thumbnail)
+            try project.save()
+            // Move the original only after every other write succeeds.
+            try files.moveItem(at: movie, to: project.movie)
+        } catch {
+            try? files.removeItem(at: project.directory)
+            throw error
+        }
         return project
     }
 

@@ -17,6 +17,14 @@ struct Workspace: View {
                         .help("Record \(mode.rawValue.lowercased())")
                 }
                 Spacer()
+                if !studio.recordings.isEmpty {
+                    Button {
+                        studio.playback.pause()
+                        studio.recoveryOpen = true
+                    } label: {
+                        Label("Recover (\(studio.recordings.count))", systemImage: "clock.arrow.circlepath")
+                    }.help("Review interrupted recordings")
+                }
                 Toggle(isOn: $session.options.cursor) { Image(systemName: "cursorarrow") }
                     .toggleStyle(.button).help("Show pointer")
                 Toggle(isOn: $session.options.clicks) { Image(systemName: "cursorarrow.click.2") }
@@ -70,6 +78,7 @@ struct Workspace: View {
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
         .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
+        .sheet(isPresented: $studio.recoveryOpen) { RecordingRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
             Button("OK") { studio.error = nil }
         } message: { Text(studio.error ?? "") }
