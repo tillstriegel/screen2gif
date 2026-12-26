@@ -69,7 +69,9 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
             for range in ranges where range.overlaps(old) {
                 let start = cursor + (max(range.lowerBound, old.lowerBound) - old.lowerBound) * scale
                 let end = cursor + (min(range.upperBound, old.upperBound) - old.lowerBound) * scale
-                guard end > start else { continue }
+                // A cut at the end of a mark can leave a fraction of a
+                // nanosecond after subtracting two rounded timestamps.
+                guard end - start > 1e-9 else { continue }
                 if let last = result.ranges.last, start - last.upperBound < 0.0000001 {
                     result.ranges[result.ranges.count - 1] = last.lowerBound..<max(last.upperBound, end)
                 } else {

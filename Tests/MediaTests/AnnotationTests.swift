@@ -77,6 +77,32 @@ struct AnnotationTests {
         #expect(abs(mark.ranges[0].upperBound - timeline.duration) < 0.000001)
     }
 
+    @Test func cuttingAtTheEndOfACoverLeavesNoExtraRange() throws {
+        var timeline = Timeline(duration: 1)
+        timeline.setAnnotation(cover, during: 0.2..<0.4)
+        timeline.apply(.cut, to: 0..<0.1)
+        let excerpt = try #require(timeline.excerpt(0.3..<0.7))
+        #expect(excerpt.annotations.isEmpty)
+        timeline.apply(.cut, to: 0..<0.3)
+        #expect(timeline.annotations.isEmpty)
+    }
+
+    @Test func reapplyingTheSameSpeedDoesNotCreateAnEdit() {
+        var timeline = Timeline(duration: 4)
+        timeline.apply(.speed(16), to: 2.1..<3.2)
+        let original = timeline
+        timeline.apply(.speed(16), to: timeline.clipRanges[1])
+        #expect(timeline == original)
+    }
+
+    @Test func splittingFastMotionKeepsTheSourceFrameBoundary() {
+        var timeline = Timeline(duration: 4)
+        timeline.apply(.speed(16), to: 2.1..<3.2)
+        timeline.split(at: 2.1 + 0.4 / 16)
+        #expect(timeline.clips[2].start == 2.5)
+        #expect(timeline.clips[1].start + timeline.clips[1].length == 2.5)
+    }
+
     @Test func invalidMarksAndEmptyRangesCannotReplaceExistingTiming() {
         var timeline = Timeline(duration: 4)
         timeline.setAnnotation(cover, during: 1..<3)

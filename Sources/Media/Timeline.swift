@@ -11,6 +11,15 @@ public struct Clip: Codable, Equatable, Sendable {
         rate == previous.rate && abs(previous.start + previous.length - start) < 0.00001
     }
 
+    /// Repeated speed changes can amplify a rounding error at a cut. Restore
+    /// an exact movie tick when the difference is less than a nanosecond.
+    fileprivate func sourceTime(at offset: Double) -> Double {
+        let time = start + offset * rate
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = (time * scale).rounded() / scale
+        return abs(time - tick) < 1e-9 ? tick : time
+    }
+
     public init(start: Double, length: Double, rate: Double = 1) {
         self.start = start
         self.length = length
@@ -90,13 +99,17 @@ public struct Timeline: Codable, Equatable, Sendable {
         var result: [ClipSlice] = []
         for clip in clips {
             let lower = max(offset, range.lowerBound)
-            let upper = min(offset + clip.duration, range.upperBound)
+            let end = offset + clip.duration
+            let upper = min(end, range.upperBound)
             if upper - lower > 0.00001 {
-                let part = Clip(start: clip.start + (lower - offset) * clip.rate,
-                                length: (upper - lower) * clip.rate, rate: clip.rate)
+                var part = clip
+                if lower > offset || upper < end {
+                    part.start = clip.sourceTime(at: lower - offset)
+                    part.length = clip.sourceTime(at: upper - offset) - part.start
+                }
                 result.append(ClipSlice(range: lower..<upper, clip: part))
             }
-            offset += clip.duration
+            offset = end
         }
         return result
     }
@@ -201,6 +214,7 @@ public struct Timeline: Codable, Equatable, Sendable {
             } else { return nil }
         case .speed(let rate):
             guard (0.1...16).contains(rate) else { return nil }
+            if part.allSatisfy({ $0.clip.rate == rate }) { return selection.clamped(to: 0..<duration) }
             for index in part.indices { part[index].clip.rate = rate }
         }
         let updated = before + part + after
