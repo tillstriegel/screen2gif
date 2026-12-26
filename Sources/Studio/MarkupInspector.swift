@@ -81,12 +81,14 @@ struct MarkupInspector: View {
                     stepNumber(number, for: mark)
                 }
                 colors
+                if mark.kind == .highlight { dimOutside }
                 timing(mark)
             } else if let tool {
                 Label(tool.title, systemImage: tool.symbol).font(.headline)
                 Text(instructions(for: tool))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 colors
+                if tool == .highlight { dimOutside }
                 newTiming
             } else {
                 Text("Choose a tool below the video or select a mark to edit it.")
@@ -158,6 +160,18 @@ struct MarkupInspector: View {
             Button("Send Backward") { studio.moveMark(mark.id, to: index - 1) }.disabled(index == 0)
             Button("Send to Back") { studio.moveMark(mark.id, to: 0) }.disabled(index == 0)
         }
+    }
+
+    private var dimOutside: some View {
+        Toggle("Dim outside", isOn: Binding(get: {
+            selected?.dimsBackground ?? studio.markup?.dimsBackground ?? false
+        }, set: { enabled in
+            if var mark = selected {
+                mark.dimsBackground = enabled
+                studio.saveMark(mark)
+            } else { studio.markup?.dimsBackground = enabled }
+        }))
+        .help("Darken the recording outside the highlighted area. Use Cover to hide sensitive details.")
     }
 
     private var colors: some View {

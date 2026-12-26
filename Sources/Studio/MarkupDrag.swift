@@ -80,7 +80,9 @@ struct MarkupDrag {
             case .step: text = String(session.stepNumber)
             default: text = ""
             }
-            original = Annotation(kind: tool, from: point, to: point, color: session.color, text: text)
+            var mark = Annotation(kind: tool, from: point, to: point, color: session.color, text: text)
+            mark.dimsBackground = session.dimsBackground
+            original = mark
             action = .add
             return
         }

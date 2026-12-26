@@ -21,6 +21,31 @@ struct MarkupRenderTests {
         return Array(UnsafeBufferPointer(start: data, count: 4))
     }
 
+    @Test func overlappingHighlightsDimTheBackgroundOnlyOnceAndLeaveCoversOpaque() throws {
+        var left = Annotation(kind: .highlight, from: CGPoint(x: 60, y: 40),
+                              to: CGPoint(x: 170, y: 110), color: .yellow)
+        var right = Annotation(kind: .highlight, from: CGPoint(x: 130, y: 80),
+                               to: CGPoint(x: 220, y: 150), color: .blue)
+        let outline = try AnnotationRenderer.image([left, right], crop: crop, size: output)
+        #expect(try pixel(outline, 5, 5)[3] == 0)
+        left.dimsBackground = true
+        right.dimsBackground = true
+        let single = try AnnotationRenderer.image([left], crop: crop, size: output)
+        let both = try AnnotationRenderer.image([left, right], crop: crop, size: output)
+        let outside = try pixel(single, 5, 5)
+        #expect((120...180).contains(outside[3]))
+        #expect(try pixel(both, 5, 5) == outside)
+        #expect(try pixel(single, 80, 60) == outside)
+        for (x, y) in [(25, 30), (55, 42), (80, 60)] {
+            #expect(try pixel(both, x, y)[3] == 0)
+        }
+        let protected = try AnnotationRenderer.image([cover, left, right], crop: crop, size: output)
+        #expect(try pixel(protected, 40, 25)[3] == 255)
+        let croppedAway = try AnnotationRenderer.image([left], crop: CGRect(x: 185, y: 10, width: 120, height: 80),
+                                                      size: output)
+        #expect(try pixel(croppedAway, 40, 25)[3] == 0)
+    }
+
     @Test func stepNumbersAndLayerOrderReachTheCroppedOutput() throws {
         var timeline = Timeline(duration: 1)
         timeline.setAnnotation(cover)

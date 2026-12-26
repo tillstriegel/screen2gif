@@ -6,6 +6,26 @@ struct AnnotationTests {
     private let cover = Annotation(kind: .cover, from: CGPoint(x: 24, y: 8),
                                    to: CGPoint(x: 192, y: 64), color: .black)
 
+    @Test func dimmingFollowsTheHighlightThroughCutsAndProjectReload() throws {
+        var highlight = Annotation(kind: .highlight, from: cover.from, to: cover.to, color: .yellow)
+        let legacy = try JSONEncoder().encode(highlight)
+        #expect(!String(decoding: legacy, as: UTF8.self).contains("dimmed"))
+        #expect(try !JSONDecoder().decode(Annotation.self, from: legacy).dimsBackground)
+        var hidden = cover
+        hidden.dimsBackground = true
+        #expect(hidden == cover)
+
+        highlight.dimsBackground = true
+        var timeline = Timeline(duration: 5)
+        timeline.setAnnotation(highlight, during: 2..<4)
+        timeline.apply(.cut, to: 0..<1)
+        let saved = try JSONEncoder().encode(timeline)
+        let restored = try JSONDecoder().decode(Timeline.self, from: saved)
+        #expect(restored.visibleAnnotations(at: 0.9).isEmpty)
+        #expect(restored.visibleAnnotations(at: 1).first?.dimsBackground == true)
+        #expect(restored.visibleAnnotations(at: 3).isEmpty)
+    }
+
     @Test func layerChangesKeepNumbersAndTimingAcrossEditsAndReloads() throws {
         var timeline = Timeline(duration: 5)
         timeline.setAnnotation(cover)

@@ -192,6 +192,14 @@ func checkMarkupSurface(_ studio: Studio) throws {
     precondition(studio.current!.timeline.annotations.last == next)
     studio.redo()
     precondition(studio.current!.timeline.annotations.first == next)
+    studio.chooseTool(.highlight)
+    studio.markup?.dimsBackground = true
+    try draw(CGPoint(x: 38, y: 20), CGPoint(x: 89, y: 55))
+    guard let focus = studio.selectedMark, focus.dimsBackground else { throw MediaError("The highlight lost its dimming.") }
+    studio.duplicateMark()
+    precondition(studio.selectedMark?.dimsBackground == true && studio.selectedMark?.id != focus.id)
+    studio.undo()
+    precondition(studio.selectedMark == focus)
     studio.toggleMarkup()
     let ruler = TimelineRuler(playback: studio.playback)
     try dragSurface(ruler, size: CGSize(width: 600, height: 22)) { surface in
@@ -203,7 +211,7 @@ func checkMarkupSurface(_ studio: Studio) throws {
     }
     let saved = try Project.loadAll()
     precondition(saved.first?.timeline == studio.current?.timeline)
-    print("Markup draw, move, resize, nudge, undo, timing, captions, steps, layer order, ruler and reload passed")
+    print("Markup draw, move, resize, nudge, undo, timing, captions, steps, spotlight, layer order, ruler and reload passed")
 }
 
 @MainActor

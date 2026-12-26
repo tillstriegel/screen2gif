@@ -19,6 +19,12 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
     public var color: Color
     public var text: String
     public internal(set) var ranges: [Range<Double>] = []
+    // Older projects contain outline-only highlights.
+    private var dimmed: Bool?
+    public var dimsBackground: Bool {
+        get { kind == .highlight && dimmed == true }
+        set { dimmed = kind == .highlight && newValue ? true : nil }
+    }
 
     public init(kind: Kind, from: CGPoint, to: CGPoint, color: Color, text: String = "") {
         id = UUID()

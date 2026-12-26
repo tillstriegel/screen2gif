@@ -59,12 +59,34 @@ public enum AnnotationRenderer {
         context.clip(to: CGRect(origin: .zero, size: size))
         context.scaleBy(x: size.width / crop.width, y: size.height / crop.height)
         context.translateBy(x: -crop.minX, y: -crop.minY)
+        let spotlights = marks.filter { $0.dimsBackground && $0.isValid && $0.bounds.intersects(crop) }
+        if !spotlights.isEmpty {
+            context.saveGState()
+            // Clip out each window separately so overlapping highlights
+            // stay bright. Draw the shade once, beneath every mark.
+            for mark in spotlights {
+                context.addRect(crop)
+                context.addPath(highlight(mark.bounds).path)
+                context.clip(using: .evenOdd)
+            }
+            context.setFillColor(gray: 0, alpha: 0.55)
+            context.fill(crop)
+            context.restoreGState()
+        }
         for mark in marks where mark.isValid {
             context.saveGState()
             draw(mark, in: context)
             context.restoreGState()
         }
         context.restoreGState()
+    }
+
+    private static func highlight(_ rect: CGRect) -> (path: CGPath, thickness: CGFloat) {
+        let thickness = max(1, min(9, min(rect.width, rect.height) * 0.085))
+        let radius = min(14, min(rect.width, rect.height) * 0.2)
+        let path = CGPath(roundedRect: rect.insetBy(dx: thickness / 2, dy: thickness / 2),
+                          cornerWidth: radius, cornerHeight: radius, transform: nil)
+        return (path, thickness)
     }
 
     private static func draw(_ mark: Annotation, in context: CGContext) {
@@ -78,10 +100,7 @@ public enum AnnotationRenderer {
             let pixels = context.convertToDeviceSpace(rect).integral
             context.fill(context.convertToUserSpace(pixels))
         case .highlight:
-            let thickness = max(1, min(9, min(rect.width, rect.height) * 0.085))
-            let radius = min(14, min(rect.width, rect.height) * 0.2)
-            let path = CGPath(roundedRect: rect.insetBy(dx: thickness / 2, dy: thickness / 2),
-                              cornerWidth: radius, cornerHeight: radius, transform: nil)
+            let (path, thickness) = highlight(rect)
             context.setStrokeColor(mark.color.contrast.copy(alpha: 0.55)!)
             context.addPath(path)
             context.setLineWidth(thickness * 1.45)

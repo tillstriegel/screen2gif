@@ -8,6 +8,7 @@ struct MarkupSession {
     var selectionOnly = false
     var drawing = false
     var stepNumber = 1
+    var dimsBackground = false
 }
 
 struct CaptionDraft: Identifiable {
@@ -49,6 +50,7 @@ extension Annotation.Kind {
 extension Annotation {
     var title: String {
         if let number = stepNumber { return "Step \(number)" }
+        if dimsBackground { return "Spotlight" }
         return kind.title
     }
 }
@@ -146,7 +148,8 @@ extension Studio {
         let dy: CGFloat = mark.bounds.maxY + 16 <= size.height ? 16 : -16
         let moved = mark.moved(dx: dx, dy: dy, in: size)
         let text = mark.kind == .step ? String(timeline.nextStepNumber) : mark.text
-        let copy = Annotation(kind: mark.kind, from: moved.from, to: moved.to, color: mark.color, text: text)
+        var copy = Annotation(kind: mark.kind, from: moved.from, to: moved.to, color: mark.color, text: text)
+        copy.dimsBackground = mark.dimsBackground
         timeline.duplicateAnnotation(mark.id, as: copy)
         replace(timeline, at: playback.position, selection: playback.selection)
         if let saved = current?.timeline.annotations.last, saved.id == copy.id { selectMark(saved) }
