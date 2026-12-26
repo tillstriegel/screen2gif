@@ -309,6 +309,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let title = session.phase == .selecting ? "Cancel Selection" : "Cancel Countdown"
             menu.addItem(item(title, #selector(stop)))
         } else if session.active {
+            if let summary = session.storage?.summary {
+                menu.addItem(withTitle: summary, action: nil, keyEquivalent: "")
+                menu.addItem(.separator())
+            }
             if let request = session.discardRequest {
                 menu.addItem(item(request.wasRecording ? "Resume" : "Keep Take", #selector(keepTake)))
             } else {

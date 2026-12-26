@@ -31,25 +31,56 @@ enum CaptureTarget {
     case window(SCWindow)
 }
 
+struct RecordingStorage: Equatable {
+    let written: Int64?
+    let free: Int?
+
+    var isLow: Bool { free.map { $0 < 500_000_000 } ?? false }
+
+    var summary: String? {
+        var items: [String] = []
+        if let written, written > 0 {
+            items.append("Movie " + ByteCountFormatter.string(fromByteCount: written, countStyle: .file))
+        }
+        if let free {
+            items.append(ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file) + " free")
+        }
+        return items.isEmpty ? nil : items.joined(separator: " · ")
+    }
+}
+
 /// Leave space for the pending movie fragments, poster and project metadata.
 /// The highest recording bitrate uses about 10 MB per second.
 struct RecordingSpace {
+    private let movie: URL?
     private let available: () -> Int?
     private var nextCheck = 0.0
+    private var wasPaused = false
 
     static func freeBytes(in folder: URL) -> Int? {
         let values = try? FileManager.default.attributesOfFileSystem(forPath: folder.path)
         return (values?[.systemFreeSize] as? NSNumber)?.intValue
     }
 
-    init(available: @escaping () -> Int?) { self.available = available }
+    init(movie: URL? = nil, available: @escaping () -> Int?) {
+        self.movie = movie
+        self.available = available
+    }
 
-    mutating func check(at seconds: Double) throws {
-        guard seconds >= nextCheck else { return }
+    /// Recording time stands still on pause. Switch to uptime for updates
+    /// and check again as soon as the recorder resumes.
+    @discardableResult
+    mutating func check(at seconds: Double, paused: Bool = false) throws -> RecordingStorage? {
+        guard paused != wasPaused || seconds >= nextCheck else { return nil }
+        wasPaused = paused
         nextCheck = seconds.rounded(.down) + 1
-        guard let bytes = available(), bytes < 64_000_000 else { return }
-        if seconds == 0 { throw MediaError("The disk is almost full. Free up space before recording.") }
-        throw MediaError("Recording stopped because the disk is almost full. Free up space before recording again.")
+        let free = available()
+        if !paused, let free, free < 64_000_000 {
+            if seconds == 0 { throw MediaError("The disk is almost full. Free up space before recording.") }
+            throw MediaError("Recording stopped because the disk is almost full. Free up space before recording again.")
+        }
+        let written = movie.flatMap { fileDetails($0)?.size }
+        return RecordingStorage(written: written, free: free)
     }
 }
 
@@ -64,16 +95,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var timer: DispatchSourceTimer?
     private var stopped = false
     private let fps: Int
+    let initialStorage: RecordingStorage?
     var onError: ((Error) -> Void)?
     var onTime: ((Double) -> Void)?
+    var onStorage: ((RecordingStorage) -> Void)?
 
     init(target: CaptureTarget, content: SCShareableContent, options: CaptureOptions, url: URL,
          capacity: @escaping (URL) -> Int? = RecordingSpace.freeBytes) throws {
         guard (1...60).contains(options.fps), (0...(Int.max / options.fps)).contains(options.duration) else {
             throw MediaError("Check the recording frame rate and stop time.")
         }
-        var space = RecordingSpace { capacity(url.deletingLastPathComponent()) }
-        try space.check(at: 0)
+        var space = RecordingSpace(movie: url) { capacity(url.deletingLastPathComponent()) }
+        initialStorage = try space.check(at: 0)
         self.space = space
         let config = SCStreamConfiguration()
         let filter: SCContentFilter
@@ -180,15 +213,23 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private func tick() {
         guard !stopped else { return }
         do {
-            if let seconds = try frames.tick(at: ProcessInfo.processInfo.systemUptime) {
+            let now = ProcessInfo.processInfo.systemUptime
+            // Check before the next write. In particular, do not append
+            // another frame on resume if the disk filled during the pause.
+            try updateStorage(at: frames.paused ? now : frames.recordedDuration)
+            if let seconds = try frames.tick(at: now) {
                 if frames.finished { timer?.cancel() }
-                else { try space.check(at: seconds) }
                 DispatchQueue.main.async { self.onTime?(seconds) }
             }
         } catch {
             timer?.cancel()
             DispatchQueue.main.async { self.onError?(error) }
         }
+    }
+
+    private func updateStorage(at seconds: Double) throws {
+        guard let reading = try space.check(at: seconds, paused: frames.paused) else { return }
+        DispatchQueue.main.async { self.onStorage?(reading) }
     }
 
     // The timer in the controls refreshes at 5 Hz. Split at the end of the

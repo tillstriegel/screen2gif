@@ -134,14 +134,55 @@ struct RecordingTests {
     @Test func checkStorageBeforeCaptureAndOncePerActiveSecond() throws {
         var sizes: [Int?] = [nil, 800_000_000, 63_000_000]
         var storage = RecordingSpace { sizes.removeFirst() }
-        try storage.check(at: 0)
-        try storage.check(at: 0.8)
-        try storage.check(at: 1.01)
-        try storage.check(at: 1.99)
+        let unknownReading = try storage.check(at: 0)
+        let unknown = try #require(unknownReading)
+        #expect(!unknown.isLow && unknown.summary == nil)
+        #expect(try storage.check(at: 0.8) == nil)
+        let normalReading = try storage.check(at: 1.01)
+        let normal = try #require(normalReading)
+        #expect(normal.free == 800_000_000 && !normal.isLow)
+        #expect(try storage.check(at: 1.99) == nil)
         #expect(sizes.count == 1)
         #expect(throws: MediaError.self) { try storage.check(at: 2) }
         var full = RecordingSpace { 0 }
         #expect(throws: MediaError.self) { try full.check(at: 0) }
+    }
+
+    @Test func storageShowsTheGrowingMovieAndWarnsBeforeStopping() throws {
+        let movie = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: movie) }
+        var sizes = [500_000_000, 499_999_999, 64_000_000, 63_999_999]
+        var disk = RecordingSpace(movie: movie) { sizes.removeFirst() }
+        let startReading = try disk.check(at: 0)
+        let start = try #require(startReading)
+        #expect(!start.isLow && start.written == nil)
+        try Data(count: 4096).write(to: movie)
+        let firstReading = try disk.check(at: 1)
+        let first = try #require(firstReading)
+        #expect(first.isLow && first.written == 4096)
+        #expect(first.summary?.contains("Movie") == true && first.summary?.contains("free") == true)
+        try Data(count: 8192).write(to: movie)
+        let secondReading = try disk.check(at: 2)
+        let second = try #require(secondReading)
+        #expect(second.isLow && second.written == 8192)
+        #expect(throws: MediaError.self) { try disk.check(at: 3) }
+    }
+
+    @Test func diskUpdatesDuringPauseAndUsesRecordingTimeAgainOnResume() throws {
+        var sizes = [800_000_000, 45_000_000, 30_000_000, 730_000_000, 50_000_000, 50_000_000]
+        var disk = RecordingSpace { sizes.removeFirst() }
+        try disk.check(at: 0)
+        let pausedReading = try disk.check(at: 500.1, paused: true)
+        let paused = try #require(pausedReading)
+        #expect(paused.isLow)
+        #expect(try disk.check(at: 500.9, paused: true) == nil)
+        #expect(try disk.check(at: 501, paused: true)?.free == 30_000_000)
+        let resumedReading = try disk.check(at: 0.6)
+        let resumed = try #require(resumedReading)
+        #expect(!resumed.isLow)
+        #expect(try disk.check(at: 513, paused: true)?.isLow == true)
+        #expect(throws: MediaError.self) { try disk.check(at: 0.8) }
+        #expect(sizes.isEmpty)
     }
 
     @Test(arguments: [10, 15, 20, 24, 25, 30, 50, 60])

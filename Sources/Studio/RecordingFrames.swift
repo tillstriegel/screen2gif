@@ -12,6 +12,7 @@ final class RecordingFrames {
     private var lastWritten: Int64 = 0
     private var held: (buffer: CVPixelBuffer, index: Int64)?
     private var lastProgress: Double?
+    var paused: Bool { clock.paused }
     var finished: Bool { clock.finished }
     var recordedDuration: Double { clock.recordedDuration }
 

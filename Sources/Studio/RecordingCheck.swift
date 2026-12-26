@@ -40,7 +40,8 @@ func checkRecording() async {
         options.cursor = false
         options.clicks = false
         try await checkWindowShadows(target: target, content: content, options: options)
-        try await checkLowSpace(target: target, content: content, options: options)
+        try await checkLowSpace(target: target, content: content, options: options, pause: false)
+        try await checkLowSpace(target: target, content: content, options: options, pause: true)
         let recorder = try Recorder(target: .window(target), content: content, options: options, url: movie)
         recorder.onError = { print("Stream error: \($0)") }
         try await recorder.begin()
@@ -140,7 +141,7 @@ private func checkWindowShadows(target: SCWindow, content: SCShareableContent, o
 }
 
 @MainActor
-private func checkLowSpace(target: SCWindow, content: SCShareableContent, options: CaptureOptions) async throws {
+private func checkLowSpace(target: SCWindow, content: SCShareableContent, options: CaptureOptions, pause: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     defer { try? FileManager.default.removeItem(at: url) }
     // Simulate a full disk without using up real space on the Mac.
@@ -149,20 +150,35 @@ private func checkLowSpace(target: SCWindow, content: SCShareableContent, option
         defer { started = true }
         return started ? 48_000_000 : 100_000_000
     }
+    var status = recorder.initialStorage
+    guard status?.isLow == true else { throw MediaError("Missing low space warning.") }
+    recorder.onStorage = { status = $0 }
     var problem: Error?
     recorder.onError = { problem = $0 }
     try await recorder.begin()
     let deadline = ContinuousClock.now + .seconds(5)
+    var pausedAt: Double?
+    if pause {
+        while recorder.recordedDuration < 0.4 && .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        recorder.setPaused(true)
+        pausedAt = recorder.recordedDuration
+        while status?.free != 48_000_000 && .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        guard problem == nil, status?.free == 48_000_000 else {
+            throw MediaError("The recorder did not update free space during a pause.")
+        }
+        recorder.setPaused(false)
+    }
     while problem == nil && .now < deadline { try await Task.sleep(for: .milliseconds(50)) }
     try await recorder.finish()
     let asset = AVURLAsset(url: url)
     let duration = try await asset.load(.duration).seconds
-    guard problem?.localizedDescription.contains("disk is almost full") == true, (1...1.3).contains(duration) else {
+    let correctEnd = pausedAt.map { abs(duration - $0) < 0.00001 } ?? (1...1.3).contains(duration)
+    guard problem?.localizedDescription.contains("disk is almost full") == true, correctEnd else {
         throw MediaError("The recorder did not stop safely when space ran low.")
     }
     let frame = try await AVAssetImageGenerator(asset: asset).image(at: .zero).image
     try checkPixels(frame, red: true)
-    print("Low disk space stopped recording and kept a playable movie")
+    print("Low disk space stopped recording and kept a playable movie (paused: \(pause))")
 }
 
 private func checkPixels(_ frame: CGImage, red: Bool) throws {

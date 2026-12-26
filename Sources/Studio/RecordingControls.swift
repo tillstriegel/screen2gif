@@ -3,10 +3,14 @@ import SwiftUI
 struct RecordingControls: View {
     static let size = CGSize(width: 276, height: 48)
     @ObservedObject var session: CaptureSession
+
+    private var lowSpace: Bool { session.active && session.storage?.isLow == true }
+
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "circle.fill").foregroundStyle(session.phase == .paused ? .orange : .red)
-                .accessibilityHidden(true)
+            Image(systemName: lowSpace ? "exclamationmark.triangle.fill" : "circle.fill")
+                .foregroundStyle(session.phase == .paused || lowSpace ? .orange : .red)
+                .frame(width: 14).accessibilityHidden(true)
             if let request = session.discardRequest {
                 Text("Discard this take?").font(.callout.weight(.medium))
                 Button(request.wasRecording ? "Resume" : "Keep") { session.keepTake() }
@@ -21,7 +25,10 @@ struct RecordingControls: View {
                 Button("Cancel") { session.stop() }
             } else if session.active {
                 VStack(spacing: 1) {
-                    if session.phase == .paused {
+                    if lowSpace {
+                        Text(session.phase == .paused ? "Paused · Low disk" : "Low disk space")
+                            .font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+                    } else if session.phase == .paused {
                         Text(session.pausedForSleep ? "Paused for sleep" : "Paused · Clip \(session.splitCount + 1)")
                             .font(.caption2.weight(.medium)).foregroundStyle(.orange)
                     } else {
@@ -30,6 +37,7 @@ struct RecordingControls: View {
                     }
                     Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
                 }.lineLimit(1).minimumScaleFactor(0.85).frame(width: 90)
+                    .help(session.storage?.summary ?? "Recording time")
                 Button { session.splitClip() } label: { icon("scissors") }
                     .accessibilityLabel("Split clip here").help("Start a new clip in the same recording")
                 Button { session.pause() } label: {
@@ -38,6 +46,10 @@ struct RecordingControls: View {
                 Button { session.stop() } label: { icon("stop.fill") }
                     .accessibilityLabel("Stop and edit").help("Stop and edit")
                 Menu {
+                    if let summary = session.storage?.summary {
+                        Text(summary)
+                        Divider()
+                    }
                     Button("Save and Record Again") { session.saveAndRecordAgain() }
                     Button("Undo Last Split") { session.undoSplit() }.disabled(session.splitCount == 0)
                     Divider()

@@ -13,6 +13,7 @@ final class CaptureSession: ObservableObject {
 
     @Published var phase = Phase.idle
     @Published var seconds = 0.0
+    @Published private(set) var storage: RecordingStorage?
     @Published private(set) var splitCount = 0
     @Published private(set) var pausedForSleep = false
     @Published private(set) var discardRequest: DiscardRequest?
@@ -117,6 +118,7 @@ final class CaptureSession: ObservableObject {
     private func start(_ target: CaptureTarget, content: SCShareableContent) {
         lastTarget = (target, content)
         seconds = 0
+        storage = nil
         splitCount = 0
         countdown = options.countdown
         phase = .countdown
@@ -133,6 +135,11 @@ final class CaptureSession: ObservableObject {
                 self.draft = draft
                 let capture = try Recorder(target: target, content: content, options: options, url: draft.movie)
                 recorder = capture
+                storage = capture.initialStorage
+                capture.onStorage = { [weak self, weak capture] reading in
+                    guard let self, self.recorder === capture, self.active else { return }
+                    self.storage = reading
+                }
                 let limit = Double(options.duration)
                 var startFailure: Error?
                 capture.onTime = { [weak self, weak capture] time in
@@ -277,6 +284,7 @@ final class CaptureSession: ObservableObject {
         lastTarget = nil
         draft = nil
         startupTask = nil
+        storage = nil
         pausedForSleep = false
         phase = .idle
         studio?.show()

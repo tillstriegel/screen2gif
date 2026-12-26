@@ -25,6 +25,8 @@ Move the box with the arrow keys. Add ⌘ to resize and ⌥⌘ to resize from th
 
 Set pointer visibility, click highlights, frame rate, countdown, timed stop, and window shadows in **Settings → Recording**. A click highlight becomes part of the recording. If the screen goes to sleep, the app cancels a pending selection or countdown. It pauses an active recording until you resume it.
 
+Open **Recording options** or the menu bar icon to check the movie size and free disk space. The controls warn you below 500 MB free. Below 64 MB, the recorder stops an active take and tries to save it. A paused take stays paused so you can free space before resuming.
+
 Use **Settings → Shortcuts** to enable or change the global shortcuts. The defaults are ⌃⌥⌘1, ⌃⌥⌘2, and ⌃⌥⌘3 for capture and ⌃⌥⌘P for pause or resume. Press a capture shortcut again to stop. You can also assign keys for splitting and copying a GIF.
 
 ## Import
