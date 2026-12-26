@@ -214,6 +214,11 @@ func checkMarkupSurface(_ studio: Studio) throws {
     precondition(studio.selectedMark?.dimsBackground == true && studio.selectedMark?.id != focus.id)
     studio.undo()
     precondition(studio.selectedMark == focus)
+    studio.playback.seek(timeline.duration)
+    studio.selectMark(studio.current!.timeline.annotations.first { $0.id == cover.id })
+    guard studio.playback.position == timeline.duration else {
+        throw MediaError("Selecting a cover on the final picture moved the playhead.")
+    }
     studio.toggleMarkup()
     let ruler = TimelineRuler(playback: studio.playback)
     try dragSurface(ruler, size: CGSize(width: 600, height: 22)) { surface in

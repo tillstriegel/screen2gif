@@ -103,7 +103,7 @@ struct MarkupInspector: View {
 
     private var marks: some View {
         let all = project.timeline.annotations
-        let shown = atPlayhead ? all.filter { $0.isVisible(at: playback.position) } : all
+        let shown = atPlayhead ? project.timeline.visibleAnnotations(at: playback.position) : all
         let selection = studio.markup?.selected
         let index = shown.firstIndex { $0.id == selection }
         return VStack(spacing: 10) {

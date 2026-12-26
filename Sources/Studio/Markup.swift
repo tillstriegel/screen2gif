@@ -102,7 +102,8 @@ extension Studio {
     func selectMark(_ mark: Annotation?) {
         playback.pause()
         markup = MarkupSession(tool: nil, color: mark?.color ?? .black, selected: mark?.id)
-        if let mark, !mark.isVisible(at: playback.position), let first = mark.ranges.first {
+        if let mark, let first = mark.ranges.first, let timeline = current?.timeline,
+           !timeline.visibleAnnotations(at: playback.position).contains(where: { $0.id == mark.id }) {
             playback.seek(first.lowerBound)
         }
     }
