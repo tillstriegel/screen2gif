@@ -59,6 +59,54 @@ struct FrameTimingTests {
     }
 
     @Test(arguments: [false, true])
+    func resumingSkipsPausedImagesAndTime(imageBeforeResume: Bool) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30)
+        let frames = RecordingFrames(writer: writer, fps: 30, duration: 0)
+        func record(at time: Double, through count: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            let target = Double(count) / 30
+            while frames.recordedDuration < target {
+                _ = try frames.tick(at: time)
+                if frames.recordedDuration < target {
+                    try #require(ContinuousClock.now < deadline)
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+        }
+
+        frames.receive(try solid(0xffff0000))
+        try await record(at: 0, through: 1)
+        try await record(at: 5.0 / 30, through: 6)
+        frames.setPaused(true)
+        frames.receive(try solid(0xff00ff00))
+        #expect(try frames.tick(at: 1800) == nil)
+        let blue = try solid(0xff0000ff)
+        if imageBeforeResume { frames.receive(blue) }
+        frames.setPaused(false)
+        if !imageBeforeResume { frames.receive(blue) }
+        try await record(at: 3600, through: 7)
+        try await record(at: 3600 + 5.0 / 30, through: 12)
+        try await frames.finish()
+
+        let duration = try await AVURLAsset(url: url).load(.duration).seconds
+        try #require(abs(duration - 0.4) < 0.001)
+        var settings = ExportSettings()
+        settings.fps = 30
+        let result = try await Export.prepare(source: url, size: CGSize(width: 160, height: 90),
+                                              timeline: Timeline(duration: duration, clipStarts: [0.2]),
+                                              settings: settings, engine: .builtIn)
+        defer { result.discard() }
+        let gif = try await GIFFrames(preview: result)
+        try #require(gif.delays.count == 12)
+        for i in gif.delays.indices {
+            let image = try await gif.image(at: i)
+            #expect(try channel(image) == (i < 6 ? 0 : 2))
+        }
+    }
+
+    @Test(arguments: [false, true])
     func repeatedFramesStayAtTheirPresentationTimes(sparse: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
