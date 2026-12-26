@@ -11,9 +11,15 @@ struct Editor: View {
     @ObservedObject var studio: Studio
     @ObservedObject var playback: Playback
     let project: Project
+    @State private var zoom = PreviewZoom()
     var viewport: CGRect {
         let full = CGRect(origin: .zero, size: project.size)
         return studio.cropping ? full : project.timeline.crop ?? full
+    }
+
+    private var focus: CGPoint {
+        let target = studio.cropping ? studio.cropRect : studio.selectedMark?.bounds ?? viewport
+        return CGPoint(x: target.midX, y: target.midY)
     }
 
     var body: some View {
@@ -23,6 +29,8 @@ struct Editor: View {
                 Spacer()
                 Text("\(Int(viewport.width)) × \(Int(viewport.height))")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize()
+                PreviewScaleMenu(zoom: $zoom, focus: focus, editing: studio.cropping || studio.markup != nil)
                 Button { studio.toggleMarkup() } label: {
                     Label("Markup", systemImage: "pencil.tip.crop.circle").fixedSize()
                 }
@@ -35,21 +43,7 @@ struct Editor: View {
                 Button { studio.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(studio.cropping || studio.redoStack.isEmpty).help("Redo edit (⇧⌘Z)")
             }.padding(.horizontal, 18).frame(height: 48).buttonStyle(.borderless)
-            ZStack {
-                Color.stage
-                FramedPreview(source: viewport.size, settings: studio.cropping ? nil : project.settings) { radius in
-                    MovieSurface(player: playback.player, size: project.size,
-                                 crop: studio.cropping ? nil : project.timeline.crop, cornerRadius: radius)
-                        .overlay {
-                            MarkupOverlay(studio: studio, project: project, viewport: viewport, position: playback.position)
-                                .id(studio.markup != nil)
-                            if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
-                        }
-                }
-                .shadow(color: studio.cropping || project.settings.backdrop == nil ? .black.opacity(0.35) : .clear,
-                        radius: 12, y: 4)
-                .padding(18)
-            }.clipped()
+            PreviewStage(studio: studio, project: project, source: viewport, position: playback.position, zoom: $zoom)
             HStack(spacing: 14) {
                 Button { playback.step(-1) } label: { Image(systemName: "backward.frame.fill") }
                     .accessibilityLabel("Previous frame").help("Previous frame (←)")

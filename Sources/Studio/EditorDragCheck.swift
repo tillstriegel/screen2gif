@@ -38,7 +38,7 @@ func checkCropSurface(_ studio: Studio) throws {
     studio.beginCrop()
     let size = studio.current!.size
     let binding = Binding(get: { studio.cropRect }, set: { studio.cropRect = $0 })
-    let crop = CropOverlay(rect: binding, size: size)
+    let crop = CropOverlay(rect: binding, size: size, viewport: CGRect(origin: .zero, size: size))
     try dragSurface(crop, size: CGSize(width: size.width / 2, height: size.height / 2)) { surface in
         drag(surface, from: CGPoint(x: 130, y: 80), to: CGPoint(x: 30, y: 20))
         precondition(studio.cropRect == CGRect(x: 60, y: 40, width: 200, height: 120))
@@ -50,8 +50,15 @@ func checkCropSurface(_ studio: Studio) throws {
         precondition(studio.cropRect == CGRect(x: 0, y: 0, width: 99, height: size.height))
         precondition(!studio.canExport)
     }
+    let viewport = CGRect(x: 70, y: 30, width: 140, height: 100)
+    let zoomed = CropOverlay(rect: binding, size: size, viewport: viewport)
+    studio.cropRect = CGRect(origin: .zero, size: size)
+    try dragSurface(zoomed, size: CGSize(width: 280, height: 200)) { surface in
+        drag(surface, from: CGPoint(x: 20, y: 40), to: CGPoint(x: 220, y: 140))
+        precondition(studio.cropRect == CGRect(x: 80, y: 50, width: 100, height: 50))
+    }
     studio.cropping = false
-    print("Crop draw, move, resize and pixel bounds passed at half scale")
+    print("Crop draw, move, resize and pixel bounds passed at half and double scale")
 }
 
 @MainActor

@@ -39,14 +39,17 @@ struct CropControls: View {
 struct CropOverlay: View {
     @Binding var rect: CGRect
     let size: CGSize
+    let viewport: CGRect
     @State private var initial: CGRect?
     @State private var cursor = NSCursor.crosshair
 
     var body: some View {
         GeometryReader { proxy in
-            let scale = proxy.size.width / size.width
+            let scale = proxy.size.width / viewport.width
             let bounds = CGRect(origin: .zero, size: size)
-            let area = rect.applying(CGAffineTransform(scaleX: scale, y: scale))
+            let toView = CGAffineTransform(translationX: -viewport.minX, y: -viewport.minY)
+                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            let area = rect.applying(toView)
             Canvas { context, viewSize in
                 var mask = Path(CGRect(origin: .zero, size: viewSize))
                 mask.addRect(area)
@@ -77,7 +80,7 @@ struct CropOverlay: View {
                     let old = initial ?? (rect == bounds ? .zero : rect)
                     initial = old
                     guard abs(drag.translation.width) >= 1 || abs(drag.translation.height) >= 1 else { return }
-                    let pixels = CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)
+                    let pixels = toView.inverted()
                     let start = drag.startLocation.applying(pixels)
                     let resizing = Area.nearCorner(start, of: old, radius: 10 / scale)
                     let shift = NSEvent.modifierFlags.contains(.shift)
