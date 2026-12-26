@@ -41,6 +41,9 @@ struct RecordingControls: View {
                     Button("Save and Record Again") { session.saveAndRecordAgain() }
                     Button("Undo Last Split") { session.undoSplit() }.disabled(session.splitCount == 0)
                     Divider()
+                    Button("Stop and Preview GIF") { session.stopAndPreview() }
+                    Button("Stop and Copy GIF") { session.stopAndCopy() }
+                    Divider()
                     Button("Discard and Restart…", role: .destructive) { session.askToDiscard(restart: true) }
                     Button("Discard Recording…", role: .destructive) { session.askToDiscard(restart: false) }
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()

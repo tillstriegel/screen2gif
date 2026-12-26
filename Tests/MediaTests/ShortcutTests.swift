@@ -30,6 +30,7 @@ struct ShortcutTests {
         #expect(bindings[.display].code == kVK_ANSI_3)
         #expect(bindings[.pause].code == kVK_ANSI_P)
         #expect(bindings[.split].modifiers == 0)
+        #expect(bindings[.stopAndCopy].modifiers == 0)
         #expect(try bindings.active().count == 4)
         bindings[.area] = CaptureShortcut(code: kVK_F3, modifiers: optionKey | shiftKey)
         bindings[.window].modifiers = 0
@@ -39,8 +40,12 @@ struct ShortcutTests {
         #expect(try loaded.active().count == 3)
         #expect(try loaded.active()[bindings[.area]] == .area)
         bindings[.split] = CaptureShortcut(code: kVK_F4, modifiers: optionKey | shiftKey)
+        bindings[.stopAndCopy] = CaptureShortcut(code: kVK_F5, modifiers: optionKey | shiftKey)
         let updated = try JSONDecoder().decode(ShortcutBindings.self, from: JSONEncoder().encode(bindings))
         #expect(try updated.active()[bindings[.split]] == .split)
+        #expect(try updated.active()[bindings[.stopAndCopy]] == .stopAndCopy)
+        bindings[.stopAndCopy] = bindings[.split]
+        #expect(throws: (any Error).self) { try bindings.active() }
     }
 
     @Test func duplicateAndInvalidCombinationsAreRejected() {

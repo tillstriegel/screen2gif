@@ -204,12 +204,23 @@ final class CaptureSession: ObservableObject {
 
     func discardTake() {
         guard let request = discardRequest else { return }
-        finish(discard: true, restart: request.restart)
+        finish(discard: true, then: request.restart ? .recordAgain : .edit)
     }
 
     func saveAndRecordAgain() {
         guard discardRequest == nil else { return }
-        finish(discard: false, restart: true)
+        finish(discard: false, then: .recordAgain)
+    }
+
+    func stopAndPreview() {
+        guard discardRequest == nil else { return }
+        finish(discard: false, then: .export(.previewGIF))
+    }
+
+    func stopAndCopy(to pasteboard: NSPasteboard = .general) {
+        guard active, discardRequest == nil else { return }
+        let request = ClipboardRequest(pasteboard)
+        finish(discard: false, then: .export(.copyGIF(request)))
     }
 
     func stop(problem: Error? = nil) {
@@ -218,10 +229,12 @@ final class CaptureSession: ObservableObject {
             restore()
             return
         }
-        finish(discard: false, restart: false, problem: problem)
+        finish(discard: false, then: .edit, problem: problem)
     }
 
-    private func finish(discard: Bool, restart: Bool, problem: Error? = nil) {
+    private enum Next { case edit, recordAgain, export(Studio.ExportAction) }
+
+    private func finish(discard: Bool, then next: Next, problem: Error? = nil) {
         guard active, let recorder, let draft else { return }
         discardRequest = nil
         phase = .finishing
@@ -235,7 +248,7 @@ final class CaptureSession: ObservableObject {
                     try await recorder.finish()
                     try await studio?.addRecording(draft)
                 }
-                if restart, let (target, content) = lastTarget {
+                if case .recordAgain = next, let (target, content) = lastTarget {
                     control?.orderOut(nil)
                     self.recorder = nil
                     self.draft = nil
@@ -244,6 +257,7 @@ final class CaptureSession: ObservableObject {
                 }
                 restore()
                 if let problem { studio?.report(problem) }
+                else if case .export(let action) = next { studio?.export(action) }
             } catch {
                 restore()
                 studio?.offerRecovery(draft, after: error)

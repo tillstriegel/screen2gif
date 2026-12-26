@@ -29,7 +29,7 @@ struct Preferences: View {
                 Button("Done") { studio.settingsOpen = false }.keyboardShortcut(.defaultAction)
             }.padding([.horizontal, .bottom], 16)
         }
-        .frame(width: 510, height: 490)
+        .frame(width: 510, height: 550)
         .onDisappear { studio.shortcutIssue = nil }
     }
 

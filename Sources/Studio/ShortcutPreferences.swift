@@ -7,7 +7,7 @@ struct ShortcutPreferences: View {
     var body: some View {
         Section {
             Toggle("Use global shortcuts", isOn: Binding(get: { studio.globalKeys }, set: studio.setGlobalKeys))
-            Text("Start a capture from any app. Press a recording shortcut again to stop.")
+            Text("Start recording from any app. Press the same shortcut again to stop and edit.")
                 .font(.caption).foregroundStyle(.secondary)
         }
 
@@ -34,7 +34,7 @@ struct ShortcutPreferences: View {
                 studio.setShortcuts(ShortcutBindings(), enabled: studio.globalKeys)
             }.disabled(studio.bindings == ShortcutBindings() && studio.shortcutIssue == nil)
         } footer: {
-            Text("In screen2gif, use ⌘1, ⌘2 or ⌘3 for area, window or display capture.")
+            Text("Stop and copy GIF uses the preset for new projects in Media.")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextInputContext.keyboardSelectionDidChangeNotification)) { _ in
             keys = CaptureKey.choices()

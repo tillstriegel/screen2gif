@@ -117,7 +117,7 @@ struct QuickGuide: View {
                         topic("Start with a sample", "play.rectangle",
                               "Choose Help → New Sample Project. Play the six-second postcard and click Markup to edit its captions.")
                         topic("Make a recording", "record.circle",
-                              "Choose Area, Window or Display. Click the scissors to start a new clip in the same take. Stop to open it in the editor.")
+                              "Choose Area, Window or Display. Click the scissors to start a new clip. Stop to edit, or open the … menu to preview or copy a GIF with your default preset.")
                         topic("Choose what to keep", "scissors",
                               "Move the playhead and press I for the start and O for the end. Check with Shift-Space. Trim keeps the selection. Delete removes it.")
                         topic("Hide a detail", "rectangle.fill",

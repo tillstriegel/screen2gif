@@ -307,6 +307,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 menu.addItem(item("Split Clip Here", #selector(splitRecording)))
                 if session.splitCount > 0 { menu.addItem(item("Undo Last Split", #selector(undoRecordingSplit))) }
                 menu.addItem(item("Save and Record Again", #selector(nextTake)))
+                menu.addItem(.separator())
+                menu.addItem(item("Stop and Preview GIF", #selector(stopAndPreview)))
+                menu.addItem(item("Stop and Copy GIF", #selector(stopAndCopy)))
             }
             menu.addItem(item(session.active ? "Stop and Edit" : "Cancel Countdown", #selector(stop)))
         } else if session.phase == .idle {
@@ -314,7 +317,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(.separator())
             captureItems(menu)
             menu.addItem(item("Import…", #selector(browse)))
-            menu.addItem(.separator())
+            if !studio.projects.isEmpty { menu.addItem(.separator()) }
             for project in studio.projects.prefix(5) {
                 let entry = item(project.title, #selector(recent(_:)))
                 entry.representedObject = project.id
@@ -357,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func keepTake() { session.keepTake() }
     @objc func nextTake() { session.saveAndRecordAgain() }
+    @objc func stopAndPreview() { session.stopAndPreview() }
+    @objc func stopAndCopy() { session.stopAndCopy() }
     @objc func splitRecording() { session.splitClip() }
     @objc func undoRecordingSplit() { session.undoSplit() }
     @objc func stop() { session.stop() }

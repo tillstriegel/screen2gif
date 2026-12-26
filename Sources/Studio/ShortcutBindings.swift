@@ -3,7 +3,7 @@ import Foundation
 import Media
 
 enum CaptureCommand: String, CaseIterable, Codable {
-    case area, window, display, pause, split
+    case area, window, display, pause, split, stopAndCopy
 
     var title: String {
         switch self {
@@ -12,6 +12,7 @@ enum CaptureCommand: String, CaseIterable, Codable {
         case .display: return "Record display"
         case .pause: return "Pause or resume"
         case .split: return "Split clip"
+        case .stopAndCopy: return "Stop and copy GIF"
         }
     }
 
@@ -22,6 +23,7 @@ enum CaptureCommand: String, CaseIterable, Codable {
         case .display: return CaptureShortcut(code: kVK_ANSI_3)
         case .pause: return CaptureShortcut(code: kVK_ANSI_P)
         case .split: return CaptureShortcut(code: kVK_ANSI_B, modifiers: 0)
+        case .stopAndCopy: return CaptureShortcut(code: kVK_ANSI_C, modifiers: 0)
         }
     }
 }
