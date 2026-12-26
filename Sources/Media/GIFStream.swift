@@ -20,7 +20,7 @@ final class GIFStream {
         self.loop = loop
     }
 
-    func append(_ update: GIFChanges.Update, delay: Int) throws {
+    func append(_ update: AnimationChanges.Update, delay: Int) throws {
         let bytes = NSMutableData()
         guard let encoder = CGImageDestinationCreateWithData(bytes, UTType.gif.identifier as CFString, 1, nil) else {
             throw MediaError("Cannot start the GIF encoder.")

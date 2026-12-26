@@ -35,7 +35,7 @@ struct GIFTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try GIFStream(url: url, loop: loop)
-        let changes = try GIFChanges(size: size)
+        let changes = try AnimationChanges(size: size, mode: .gif)
         let dots: [CGPoint?] = [nil, CGPoint(x: 30, y: 16), CGPoint(x: 30, y: 16),
                                CGPoint(x: 2, y: 1), CGPoint(x: 0, y: 0), nil]
         for (index, dot) in dots.enumerated() {
@@ -84,7 +84,7 @@ struct GIFTests {
         let marked = try #require(context.makeImage())
 
         let writer = try GIFStream(url: url, loop: 0)
-        let changes = try GIFChanges(size: size, refreshFrames: [4])
+        let changes = try AnimationChanges(size: size, mode: .gif, refreshFrames: [4])
         let images = [blank, marked, marked, blank, marked]
         for (index, image) in images.enumerated() {
             let frame = try changes.next(image)
@@ -130,7 +130,7 @@ struct GIFTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try GIFStream(url: url, loop: 0)
-        let changes = try GIFChanges(size: size)
+        let changes = try AnimationChanges(size: size, mode: .gif)
         for i in 0..<124 {
             let point = CGPoint(x: i * 7 % 31, y: i * 5 % 17)
             try writer.append(changes.next(image(dot: point)), delay: 4)
@@ -149,7 +149,7 @@ struct GIFTests {
     }
 
     @Test func aGradualFadeCannotDisappearIntoTheNoiseFilter() throws {
-        let changes = try GIFChanges(size: size)
+        let changes = try AnimationChanges(size: size, mode: .gif)
         _ = try changes.next(image(dot: nil))
         var updates = 0
         for value in 1...40 {
@@ -161,7 +161,7 @@ struct GIFTests {
     }
 
     @Test func fullFramesResetThePixelHistory() throws {
-        let changes = try GIFChanges(size: size)
+        let changes = try AnimationChanges(size: size, mode: .gif)
         let background = try image(dot: nil)
         let marker = try image(dot: CGPoint(x: 24, y: 7))
         for index in 0..<124 {
@@ -180,7 +180,7 @@ struct GIFTests {
     }
 
     @Test func aCoverBoundaryOverridesTheNoiseFilter() throws {
-        let changes = try GIFChanges(size: size, refreshFrames: [2])
+        let changes = try AnimationChanges(size: size, mode: .gif, refreshFrames: [2])
         _ = try changes.next(image(dot: nil))
         let noise = try changes.next(image(dot: nil, background: 2))
         #expect(noise.image.width == 1)

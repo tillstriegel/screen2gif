@@ -59,12 +59,17 @@ struct Inspector: View {
                         .buttonStyle(.borderless).help("Reveal the earlier file in Finder. Export again to share this edit.")
                 }
                 GIFQuickActions(studio: studio, project: project)
-                Button { studio.export(.gif) } label: {
+                Button { studio.export(.save(.gif)) } label: {
                     Label("Export GIF…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                 }.controlSize(.large).buttonStyle(.borderedProminent).tint(.studio)
                     .disabled(!studio.canExport)
-                Button("Export MP4…") { studio.export(.mp4) }.buttonStyle(.borderless)
-                    .disabled(!studio.canExport).help("Uses the selected range, dimensions, frame rate and direction")
+                HStack(spacing: 10) {
+                    Button("Export MP4…") { studio.export(.save(.mp4)) }
+                        .help("Save a silent video with the selected range, dimensions, frame rate and direction")
+                    Divider().frame(height: 13)
+                    Button("Animated PNG…") { studio.export(.save(.png)) }
+                        .help("Export the animation in full color with lossless compression")
+                }.buttonStyle(.borderless).disabled(!studio.canExport)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
     }
@@ -101,7 +106,7 @@ struct Inspector: View {
                     ForEach([5, 8, 10, 12, 15, 20, 24, 25, 30, 50], id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 if studio.mediaEngine == .ffmpeg {
-                    option("Colors", \.colors) {
+                    option("GIF colors", \.colors) {
                         ForEach([8, 16, 32, 64, 96, 128, 192, 256], id: \.self) { Text("\($0)").tag($0) }
                     }
                     option("Dithering", \.dither) {
@@ -109,7 +114,7 @@ struct Inspector: View {
                     }
                 } else {
                     HStack {
-                        Text("Palette")
+                        Text("GIF palette")
                         Spacer()
                         Text("Automatic").foregroundStyle(.secondary)
                     }
@@ -128,7 +133,7 @@ struct Inspector: View {
                     }
                 }
                 if settings.targetMB > 0 && !compact {
-                    Text("Reduces width as needed to fit the limit.").font(.caption).foregroundStyle(.secondary)
+                    Text("Reduces the GIF or PNG width to fit.").font(.caption).foregroundStyle(.secondary)
                 }
                 Divider()
                 section("Playback")
@@ -136,7 +141,7 @@ struct Inspector: View {
                     Text("Forward").tag(ExportDirection.forward)
                     Text("Reverse").tag(ExportDirection.reverse)
                     Text("Bounce").tag(ExportDirection.bounce)
-                }.help("Applies to GIF and MP4. Bounce plays forward and back without repeating the end frames.")
+                }.help("Bounce plays forward and back without repeating the end frames. Applies to all formats.")
                 option("Repeat", \.loop) {
                     Text("Forever").tag(0)
                     Text("Play once").tag(-1)

@@ -2,6 +2,16 @@ import AppKit
 import Media
 import UniformTypeIdentifiers
 
+extension ExportFormat {
+    var contentType: UTType {
+        switch self {
+        case .gif: .gif
+        case .mp4: .mpeg4Movie
+        case .png: .png
+        }
+    }
+}
+
 /// Map the picture on screen back to its time in the edited project.
 /// The end pause changes the last delay, not the source position.
 struct PreviewSource: Codable, Equatable {
@@ -86,7 +96,7 @@ extension Studio {
         preview = PreviewFile(saved: url, source: source)
     }
 
-    enum ExportAction { case previewGIF, copyGIF, gif, mp4 }
+    enum ExportAction: Equatable { case previewGIF, copyGIF, save(ExportFormat) }
 
     func export(_ action: ExportAction, pasteboard: NSPasteboard? = nil) {
         guard canExport, let project = current else { return }
@@ -101,16 +111,16 @@ extension Studio {
         } else {
             timeline = project.timeline
         }
-        let video = action == .mp4
         let start = selectionOnly ? playback.selection.lowerBound : 0
         let suffix = selectionOnly ? " – Selection" : ""
-        let name = BatchExport.filename(project.title) + suffix + (video ? ".mp4" : ".gif")
+        let format: ExportFormat = if case .save(let choice) = action { choice } else { .gif }
+        let name = BatchExport.filename(project.title) + suffix + "." + format.rawValue
         let destination: URL?
-        if action == .previewGIF || action == .copyGIF {
-            destination = nil
-        } else {
-            guard let url = chooseDestination(name: name, type: video ? .mpeg4Movie : .gif) else { return }
+        if case .save = action {
+            guard let url = chooseDestination(name: name, type: format.contentType) else { return }
             destination = url
+        } else {
+            destination = nil
         }
         let engine = mediaEngine
         exportNotice = nil
@@ -119,7 +129,7 @@ extension Studio {
             do {
                 let file = try await withProgress { progress in
                     try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
-                                             settings: project.settings, video: video, engine: engine, progress: progress)
+                                             settings: project.settings, format: format, engine: engine, progress: progress)
                 }
                 try Task.checkCancellation()
                 let source = PreviewSource.forExport(file.result, timeline: timeline, start: start)
@@ -127,7 +137,7 @@ extension Studio {
                     // The save replaces a file atomically. Stop offering
                     // cancellation once this final step has started.
                     work = nil
-                    busy = MediaProgress(video ? "Saving MP4" : "Saving GIF")
+                    busy = MediaProgress("Saving \(format.title)")
                     try await Task.detached { try file.save(to: destination) }.value
                     didExport(file.result, url: destination, source: source)
                 } else if action == .copyGIF {

@@ -2,6 +2,18 @@ import CryptoKit
 import Foundation
 import CoreGraphics
 
+public enum ExportFormat: String, CaseIterable, Sendable {
+    case gif, mp4, png
+
+    public var title: String {
+        switch self {
+        case .gif: "GIF"
+        case .mp4: "MP4"
+        case .png: "Animated PNG"
+        }
+    }
+}
+
 public enum Dither: String, CaseIterable, Codable, Sendable {
     case none, bayer, sierra2_4a
     public var title: String {
@@ -70,13 +82,14 @@ public struct ExportSettings: Equatable, Codable, Sendable {
         return CGSize(width: w, height: max(2, (original.height * w / original.width).rounded()))
     }
 
-    /// Length of one play, including the return trip and the GIF end pause.
-    public func outputDuration(for seconds: Double, video: Bool = false) -> Double {
+    /// Length of one play, including the return trip and any end pause.
+    public func outputDuration(for seconds: Double, format: ExportFormat = .gif) -> Double {
         guard (1...50).contains(fps), (0...654).contains(endPause) else { return .nan }
         let frames = Timeline(duration: seconds).frameCount(fps: fps)
         guard frames > 0 else { return 0 }
         let total = direction.frameCount(for: frames)
-        if video { return Double(total) / Double(fps) }
+        if format == .mp4 { return Double(total) / Double(fps) }
+        if format == .png { return Double(total) / Double(fps) + endPause }
         let hundredths = (total * 100 + fps / 2) / fps + Int((endPause * 100).rounded())
         return Double(hundredths) / 100
     }
@@ -132,15 +145,18 @@ public enum Export {
                               settings: ExportSettings, destination: URL,
                               engine: MediaEngine = .preferred,
                               progress: (MediaProgress) -> Void = { _ in }) async throws -> ExportResult {
+        let suffix = destination.pathExtension.lowercased()
+        guard let format = ExportFormat(rawValue: suffix == "apng" ? "png" : suffix) else {
+            throw MediaError("Choose a GIF, PNG or MP4 destination.")
+        }
         let file = try await prepare(source: source, size: size, timeline: timeline, settings: settings,
-                                     video: destination.pathExtension.lowercased() == "mp4",
-                                     engine: engine, progress: progress)
+                                     format: format, engine: engine, progress: progress)
         try file.save(to: destination)
         return file.result
     }
 
     public static func prepare(source: URL, size: CGSize, timeline: Timeline,
-                               settings: ExportSettings, video: Bool = false,
+                               settings: ExportSettings, format: ExportFormat = .gif,
                                engine: MediaEngine = .preferred,
                                progress: (MediaProgress) -> Void = { _ in }) async throws -> EncodedMedia {
         try Task.checkCancellation()
@@ -161,7 +177,7 @@ public enum Export {
         let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let output = folder.appendingPathComponent(video ? "result.mp4" : "result.gif")
+        let output = folder.appendingPathComponent("result." + format.rawValue)
         let composition = try await MovieComposition(source: source, timeline: timeline)
         var current = settings
         var attempt = 1
@@ -169,7 +185,7 @@ public enum Export {
 
         while true {
             var dimensions = current.outputSize(for: crop.size)
-            if video {
+            if format == .mp4 {
                 dimensions.width = floor(dimensions.width / 2) * 2
                 dimensions.height = floor(dimensions.height / 2) * 2
             }
@@ -181,10 +197,13 @@ public enum Export {
                 progress(status)
             }
             do {
-                if engine == .ffmpeg {
+                if format == .png {
+                    try await composition.writeAPNG(to: output, crop: crop, size: dimensions,
+                                                    settings: current, progress: report)
+                } else if engine == .ffmpeg {
                     try await composition.writeWithFFmpeg(to: output, crop: crop, size: dimensions,
-                                                          settings: current, video: video, progress: report)
-                } else if video {
+                                                          settings: current, video: format == .mp4, progress: report)
+                } else if format == .mp4 {
                     report(MediaProgress("Encoding MP4"))
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions,
                                                      fps: current.fps, backdrop: current.backdrop,
@@ -200,17 +219,17 @@ public enum Export {
                 report(MediaProgress("Retrying after a slow video frame"))
                 continue
             }
-            if !video { try GIFOutput.finish(output, size: dimensions) }
+            if format == .gif { try GIFOutput.finish(output, size: dimensions) }
             // URL resource values may still hold the previous pass's file size.
             let bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
             guard bytes > 0 else { throw MediaError("The selected range has no video frames.") }
             let budget = current.targetMB * 1_000_000
-            if !video && budget > 0 && Double(bytes) > budget {
+            if format != .mp4 && budget > 0 && Double(bytes) > budget {
                 let minimum = 64
                 guard dimensions.width > CGFloat(minimum), attempt < 6 else {
                     throw MediaError("Cannot fit this clip in the target size. Increase the limit or trim the clip.")
                 }
-                // GIF size grows more slowly than pixel count on screen recordings.
+                // Animation size grows more slowly than pixel count on screen recordings.
                 // Keep a small margin on a near miss. Shrink more aggressively
                 // after repeated misses and reserve the last pass for the minimum.
                 let exponent = 0.6 + Double(attempt - 1) * 0.1
@@ -218,12 +237,13 @@ public enum Export {
                 let nextWidth = attempt == 5 ? minimum : max(minimum, Int(dimensions.width * factor))
                 current.width = nextWidth
                 attempt += 1
-                progress(MediaProgress("Trying a smaller GIF", detail: "Width \(nextWidth) px", fraction: 0))
+                let type = format == .gif ? "GIF" : "PNG"
+                progress(MediaProgress("Trying a smaller \(type)", detail: "Width \(nextWidth) px", fraction: 0))
                 try files.removeItem(at: output)
                 continue
             }
             try Task.checkCancellation()
-            let checksum = video ? nil : try Data(SHA256.hash(data: Data(contentsOf: output, options: .mappedIfSafe)))
+            let checksum = format == .gif ? try Data(SHA256.hash(data: Data(contentsOf: output, options: .mappedIfSafe))) : nil
             try Task.checkCancellation()
             let result = ExportResult(bytes: bytes, size: dimensions, settings: current, gifSHA256: checksum)
             return try EncodedMedia(output: output, result: result)

@@ -4,7 +4,9 @@ import Foundation
 /// Video frames are opaque. In an update rectangle, a transparent pixel means
 /// that the previous color is still on screen. Compare with the last color
 /// sent to the encoder so small changes can accumulate into a visible fade.
-final class GIFChanges {
+final class AnimationChanges {
+    enum Mode { case gif, lossless }
+
     struct Update {
         let image: CGImage
         let rect: CGRect
@@ -14,22 +16,24 @@ final class GIFChanges {
 
     private var previous: CGContext
     private var current: CGContext
+    private let mode: Mode
     private let refreshFrames: Set<Int>
     private var index = 0
 
-    init(size: CGSize, refreshFrames: Set<Int> = []) throws {
+    init(size: CGSize, mode: Mode, refreshFrames: Set<Int> = []) throws {
         func buffer() throws -> CGContext {
             guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
                                           bitsPerComponent: 8, bytesPerRow: Int(size.width) * 4,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
                                               CGBitmapInfo.byteOrder32Little.rawValue) else {
-                throw MediaError("Cannot allocate the GIF frame. Try a smaller width.")
+                throw MediaError("Cannot allocate the animation frame. Try a smaller width.")
             }
             return context
         }
         previous = try buffer()
         current = try buffer()
+        self.mode = mode
         self.refreshFrames = refreshFrames
     }
 
@@ -39,10 +43,10 @@ final class GIFChanges {
         current.setFillColor(gray: 0, alpha: 1)
         current.fill(canvas)
         current.draw(image, in: canvas)
-        let failure = MediaError("Cannot prepare the next GIF frame.")
-        // A periodic opaque frame limits the work needed for a backwards seek.
+        let failure = MediaError("Cannot prepare the next animation frame.")
+        // Periodic opaque frames limit the work needed for backwards seeks in GIF previews.
         defer { index += 1 }
-        if index.isMultiple(of: 60) || refreshFrames.contains(index) {
+        if index == 0 || (mode == .gif && index.isMultiple(of: 60)) || refreshFrames.contains(index) {
             guard let frame = current.makeImage() else { throw failure }
             swap(&previous, &current)
             return Update(image: frame, rect: canvas, fullFrame: true)
@@ -52,6 +56,7 @@ final class GIFChanges {
               let new = current.data?.assumingMemoryBound(to: UInt32.self) else { throw failure }
         var visible = 0, left = width, top = height, right = -1, bottom = -1
         for y in 0..<height {
+            if y.isMultiple(of: 128) { try Task.checkCancellation() }
             let from = old + y * width, to = new + y * width
             if memcmp(from, to, width * 4) == 0 {
                 memset(to, 0, width * 4)
@@ -59,8 +64,8 @@ final class GIFChanges {
             }
             for x in 0..<width {
                 let a = from[x], b = to[x]
-                // Ignore small variations from the recording's video compression.
-                if a == b || isNoise(a, b) {
+                // GIF can ignore small variations from video compression.
+                if a == b || (mode == .gif && isNoise(a, b)) {
                     to[x] = 0
                 } else {
                     visible += 1
@@ -75,7 +80,7 @@ final class GIFChanges {
         // A one-pixel transparent hold preserves frame stepping and all delays.
         let rect = right < 0 ? CGRect(x: 0, y: 0, width: 1, height: 1)
             : CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
-        if let small = try compactUpdate(new, in: rect, count: visible) { return small }
+        if mode == .gif, let small = try compactUpdate(new, in: rect, count: visible) { return small }
         guard let frame = current.makeImage()?.cropping(to: rect) else { throw failure }
         return Update(image: frame, rect: rect, fullFrame: false)
     }

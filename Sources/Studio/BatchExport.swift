@@ -4,10 +4,16 @@ import Media
 /// A batch always uses whole, edited timelines. Keep the original order and
 /// skip completed files when the user retries in the same or another folder.
 struct BatchExport {
-    enum Format: String, CaseIterable {
-        case gif = "GIF"
-        case mp4 = "MP4"
-        case project = "Editable Project"
+    enum Format: Hashable {
+        case media(ExportFormat)
+        case project
+
+        var title: String {
+            switch self {
+            case .media(let format): format.title
+            case .project: "Editable Project"
+            }
+        }
     }
 
     let projects: [Project]
@@ -25,14 +31,14 @@ struct BatchExport {
         guard project.settings.width >= 2, project.settings.width <= project.originalWidth else {
             throw MediaError("Choose a width from 2 to \(project.originalWidth) px in the editor.")
         }
-        if format == .project {
+        guard case .media(let type) = format else {
             let url = try Self.saveNew(project.title, extension: ProjectDocument.fileExtension, in: folder) { package in
                 try ProjectDocument.writeNew(project, to: package, progress: progress)
             }
             return (url, nil)
         }
         let file = try await Export.prepare(source: project.movie, size: project.size, timeline: project.timeline,
-                                            settings: project.settings, video: format == .mp4,
+                                            settings: project.settings, format: type,
                                             engine: engine, progress: progress)
         try Task.checkCancellation()
         let url = try Self.save(file.url, named: project.title, in: folder)

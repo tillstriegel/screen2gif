@@ -49,7 +49,7 @@ struct Project: Identifiable, Codable, Equatable {
 
     var previousExport: URL? {
         guard let lastExport, lastExport.isFileURL,
-              ["gif", "mp4"].contains(lastExport.pathExtension.lowercased()),
+              ExportFormat(rawValue: lastExport.pathExtension.lowercased()) != nil,
               FileManager.default.fileExists(atPath: lastExport.path) else { return nil }
         return lastExport
     }

@@ -15,7 +15,7 @@ extension MovieComposition {
                 .flatMap { $0.frameRanges(fps: fps, count: count) }
                 .flatMap { [$0.lowerBound, $0.upperBound] }
             let refresh = settings.direction.refreshFrames(at: boundaries, count: count)
-            let changes = try GIFChanges(size: size, refreshFrames: refresh)
+            let changes = try AnimationChanges(size: size, mode: .gif, refreshFrames: refresh)
             try await renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
                 try gif.append(changes.next(image), delay: delay)
             }

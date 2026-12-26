@@ -82,7 +82,7 @@ struct MarkupRenderTests {
             for video in [false, true] {
                 let file = try await Export.prepare(source: url, size: CGSize(width: 240, height: 120),
                                                     timeline: Timeline(duration: 0.4), settings: settings,
-                                                    video: video, engine: engine)
+                                                    format: video ? .mp4 : .gif, engine: engine)
                 let first: CGImage
                 if video {
                     let movie = AVAssetImageGenerator(asset: AVURLAsset(url: file.url))
@@ -153,31 +153,32 @@ struct MarkupRenderTests {
         }
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
-            for video in [false, true] {
+            for format in ExportFormat.allCases {
                 var progress: [MediaProgress] = []
                 let file = try await Export.prepare(source: source, size: size, timeline: timeline,
-                                                    settings: settings, video: video, engine: engine) {
+                                                    settings: settings, format: format, engine: engine) {
                     progress.append($0)
                 }
                 let fractions = progress.compactMap(\.fraction)
                 #expect(fractions == fractions.sorted())
                 #expect(fractions.last == 1)
-                if engine == .ffmpeg && !video {
+                if engine == .ffmpeg && format == .gif {
                     #expect(fractions.contains(0.5))
                     #expect(progress.first?.title != progress.last?.title)
                 }
-                let gif = video ? nil : try await GIFFrames(url: file.url)
-                let movie = video ? AVAssetImageGenerator(asset: AVURLAsset(url: file.url)) : nil
+                let animation = format == .mp4 ? nil : CGImageSourceCreateWithURL(file.url as CFURL, nil)
+                let movie = format == .mp4 ? AVAssetImageGenerator(asset: AVURLAsset(url: file.url)) : nil
                 movie?.requestedTimeToleranceBefore = .zero
                 movie?.requestedTimeToleranceAfter = .zero
-                if let gif { try #require(gif.delays.count == 20) }
+                if let animation { try #require(CGImageSourceGetCount(animation) == 20) }
                 var hidden: [Int] = []
                 for index in 0..<20 {
                     let frame: CGImage
                     if let movie {
                         frame = try await movie.image(at: CMTime(value: Int64(index), timescale: 10)).image
                     } else {
-                        frame = try await #require(gif).image(at: index)
+                        let source = try #require(animation)
+                        frame = try #require(CGImageSourceCreateImageAtIndex(source, index, nil))
                     }
                     let inside = try pixel(frame, 50, 20)
                     let outside = try pixel(frame, 50, 60)
@@ -189,7 +190,7 @@ struct MarkupRenderTests {
                     if inside[1] < 60 { hidden.append(index) }
                     #expect(outside[1] > 200)
                 }
-                #expect(hidden == Array(3..<13), "Engine \(engine), video \(video)")
+                #expect(hidden == Array(3..<13), "Engine \(engine), format \(format)")
             }
         }
     }

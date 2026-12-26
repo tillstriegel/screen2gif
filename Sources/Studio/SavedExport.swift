@@ -1,4 +1,5 @@
 import Foundation
+import Media
 
 /// A saved export can be moved or replaced by another project. Only offer quick
 /// sharing while the file still matches the last successful render of this edit.
@@ -23,7 +24,7 @@ struct SavedExport: Codable, Equatable {
     }
 
     private static func modificationDate(of url: URL, bytes: Int) -> Date? {
-        guard url.isFileURL, ["gif", "mp4"].contains(url.pathExtension.lowercased()),
+        guard url.isFileURL, ExportFormat(rawValue: url.pathExtension.lowercased()) != nil,
               let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               attributes[.type] as? FileAttributeType == .typeRegular,
               attributes[.size] as? Int == bytes, bytes > 0 else { return nil }

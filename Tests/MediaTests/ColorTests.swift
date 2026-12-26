@@ -92,7 +92,7 @@ struct ColorTests {
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
             let video = try await Export.prepare(source: url, size: size, timeline: Timeline(duration: writer.duration),
-                                                 settings: ExportSettings(), video: true, engine: engine)
+                                                 settings: ExportSettings(), format: .mp4, engine: engine)
             defer { video.discard() }
             let result = try await sample(video.url)
             for (input, output) in zip(original, result) {

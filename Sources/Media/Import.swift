@@ -13,13 +13,10 @@ public enum ImportMedia {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             return type?.conforms(to: .image) == true ? .still : .movie
         }
-        // A PNG or WebP can be a still or a timed animation. Multi-page
-        // documents have several images too, so require timing metadata.
-        if CGImageSourceGetCount(source) > 1 {
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-            if animationDelay(in: properties) != nil { return .animation }
-        }
-        return .still
+        // A timed animation can contain just one held picture. A multi-page
+        // document can contain many images without any timing information.
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return animationDelay(in: properties) == nil ? .still : .animation
     }
 
     /// Keep a still sequence in the position of its first image. Movies and

@@ -147,7 +147,7 @@ struct FrameTimingTests {
         #expect(ExportDirection.bounce.refreshFrames(at: [2, 5], count: 8) == [2, 5, 10, 13])
         settings.fps = 25
         settings.endPause = 0.25
-        #expect(settings.outputDuration(for: 0.58, video: true) == 1.12)
+        #expect(settings.outputDuration(for: 0.58, format: .mp4) == 1.12)
         #expect(settings.outputDuration(for: 0.58) == 1.37)
         #expect(settings.outputDuration(for: 0.01) == 0.29)
     }
@@ -180,7 +180,7 @@ struct FrameTimingTests {
             let gifDuration = frames.delays.reduce(0, +)
             #expect(abs(gifDuration - duration - 0.25) < 0.001)
             let mp4 = try await Export.prepare(source: url, size: size, timeline: timeline, settings: settings,
-                                               video: true, engine: engine)
+                                               format: .mp4, engine: engine)
             defer { mp4.discard() }
             let movie = AVURLAsset(url: mp4.url)
             let length = try await movie.load(.duration).seconds
@@ -469,7 +469,7 @@ struct FrameTimingTests {
             var settings = ExportSettings()
             settings.fps = fps
             let movie = try await Export.prepare(source: url, size: size, timeline: timeline,
-                                                 settings: settings, video: true, engine: .builtIn)
+                                                 settings: settings, format: .mp4, engine: .builtIn)
             let gif = try await Export.prepare(source: url, size: size, timeline: timeline,
                                                settings: settings, engine: .builtIn)
             defer {

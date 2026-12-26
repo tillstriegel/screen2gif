@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import ImageIO
 import Media
 import UniformTypeIdentifiers
 
@@ -406,7 +407,7 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     studio.playback.selection = 0..<0.2
     studio.chooseProjectsForExport()
     precondition(!studio.available && studio.exportingProjects)
-    var batch = BatchExport(projects: projects, format: .gif)
+    var batch = BatchExport(projects: projects, format: .media(.gif))
     func run() async {
         studio.exportProjects(batch, to: output) { batch = $0 }
         await studio.work?.value
@@ -430,7 +431,7 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     let names = try files.contentsOfDirectory(atPath: output.path)
     precondition(names.count == 3)
 
-    batch = BatchExport(projects: projects, format: .mp4)
+    batch = BatchExport(projects: projects, format: .media(.mp4))
     let observer = studio.$projects.sink { items in
         if items.first(where: { $0.id == projects[0].id })?.lastExport?.pathExtension == "mp4" {
             studio.work?.cancel()
@@ -446,6 +447,18 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     for (id, url) in batch.saved {
         let project = reloaded.first { $0.id == id }!
         precondition(project.exportForSharing == url && project.exportInfo?.selectionOnly == false)
+    }
+    batch = BatchExport(projects: projects, format: .media(.png))
+    await run()
+    precondition(batch.remaining.isEmpty && batch.failures.isEmpty)
+    let updated = try Project.loadAll()
+    for (id, url) in batch.saved {
+        let project = updated.first { $0.id == id }!
+        precondition(url.pathExtension == "png" && project.exportForSharing == url && project.exportInfo?.preview == nil)
+        guard let animation = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw MediaError("The exported animation is unreadable.")
+        }
+        precondition(CGImageSourceGetCount(animation) == project.timeline.frameCount(fps: project.settings.fps))
     }
     let sharing = batch.saved
     batch = BatchExport(projects: projects, format: .project)
@@ -463,7 +476,7 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     }
     studio.exportingProjects = false
     precondition(studio.available && studio.selected == selected && studio.selectionOnly)
-    print("Batch GIF, MP4 and project export, retry, cancellation, sharing and reload passed")
+    print("Batch GIF, MP4, animated PNG and project export, retry, cancellation, sharing and reload passed")
 }
 
 @MainActor

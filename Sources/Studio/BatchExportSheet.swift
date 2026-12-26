@@ -5,7 +5,7 @@ struct BatchExportSheet: View {
     @ObservedObject var studio: Studio
     @State private var selected = Set<UUID>()
     @State private var query = ""
-    @State private var format = BatchExport.Format.gif
+    @State private var format = BatchExport.Format.media(.gif)
     @State private var report: BatchExport?
 
     var body: some View {
@@ -29,11 +29,14 @@ struct BatchExportSheet: View {
         let matches = studio.projects.filter { $0.matches(term) }
         return VStack(spacing: 0) {
             HStack {
-                Text("Export Projects").font(.title2.bold())
+                Text("Export Projects").font(.title2.bold()).fixedSize()
                 Spacer()
                 Picker("Format", selection: $format) {
-                    ForEach(BatchExport.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    ForEach(ExportFormat.allCases, id: \.self) { type in
+                        Text(type.title).tag(BatchExport.Format.media(type))
+                    }
+                    Text("Project").tag(BatchExport.Format.project)
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
             }.padding([.horizontal, .top], 20)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if format == .project {
@@ -62,12 +65,12 @@ struct BatchExportSheet: View {
                         poster(project)
                         Text(project.title).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        if format == .project {
-                            Text("Source \(timecode(project.seconds))").foregroundStyle(.secondary).monospacedDigit()
-                        } else {
-                            let seconds = project.settings.outputDuration(for: project.timeline.duration, video: format == .mp4)
+                        if case .media(let type) = format {
+                            let seconds = project.settings.outputDuration(for: project.timeline.duration, format: type)
                             Text("\(timecode(seconds))  ·  \(project.settings.fps) fps")
                                 .foregroundStyle(.secondary).monospacedDigit()
+                        } else {
+                            Text("Source \(timecode(project.seconds))").foregroundStyle(.secondary).monospacedDigit()
                         }
                     }.padding(.vertical, 3).contentShape(Rectangle())
                 }.toggleStyle(.checkbox)
@@ -97,7 +100,7 @@ struct BatchExportSheet: View {
             HStack {
                 Text("Exported \(batch.saved.count) of \(batch.projects.count) projects").font(.title2.bold())
                 Spacer()
-                Text(batch.format.rawValue).foregroundStyle(.secondary)
+                Text(batch.format.title).foregroundStyle(.secondary)
             }.padding(20)
             Divider()
             List(batch.projects) { project in
@@ -143,8 +146,7 @@ struct BatchExportSheet: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         switch batch.format {
-        case .gif: panel.prompt = "Export GIFs"
-        case .mp4: panel.prompt = "Export MP4s"
+        case .media(let type): panel.prompt = "Export \(type.title)s"
         case .project: panel.prompt = "Save Project Copies"
         }
         guard panel.runModal() == .OK, let folder = panel.url else { return }
