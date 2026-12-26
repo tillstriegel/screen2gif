@@ -1,6 +1,35 @@
 import SwiftUI
 import Media
 
+/// Accept a decimal point or comma, including when a limit is pasted.
+/// A leading zero is incomplete input. Only the toggle turns the limit off.
+struct SizeLimitFormat: ParseableFormatStyle, ParseStrategy {
+    var locale = Locale.autoupdatingCurrent
+    var parseStrategy: Self { self }
+
+    private var number: FloatingPointFormatStyle<Double> {
+        .number.locale(locale).grouping(.never).precision(.fractionLength(0...6))
+    }
+
+    func format(_ value: Double) -> String { number.format(value) }
+
+    func parse(_ value: String) throws -> Double {
+        let separator = locale.decimalSeparator ?? "."
+        let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: separator)
+            .replacingOccurrences(of: ".", with: separator)
+        // Foundation can accept a numeric prefix and ignore the rest.
+        let parts = input.components(separatedBy: separator)
+        guard parts.count <= 2, parts.allSatisfy({ $0.allSatisfy(\.isNumber) }),
+              parts.count == 1 || parts[1].count <= 6,
+              let amount = try? number.parseStrategy.parse(input),
+              amount >= 0.000001, amount * 1_000_000 < Double(Int.max) else {
+            throw MediaError("Enter a positive size in MB.")
+        }
+        return amount
+    }
+}
+
 struct Inspector: View {
     @ObservedObject var studio: Studio
     let project: Project
@@ -134,9 +163,9 @@ struct Inspector: View {
                     }))
                     Spacer()
                     if settings.targetMB > 0 {
-                        TextField("MB", value: Binding(get: { settings.targetMB }, set: { value in
-                            studio.update { $0.settings.targetMB = max(0, value) }
-                        }), format: .number).frame(width: 54)
+                        TextField("MB", value: binding(\.targetMB), format: SizeLimitFormat())
+                            .frame(width: 64)
+                            .help("For a 500 KB limit, enter 0.5. Turn off Size limit to remove it.")
                         Text("MB")
                     }
                 }
