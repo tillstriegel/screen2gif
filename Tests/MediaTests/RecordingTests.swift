@@ -22,6 +22,45 @@ struct RecordingTests {
         #expect(tall == CGSize(width: 1024, height: 4096))
     }
 
+    @Test func recordingSizesUsePixelsAndFitInsideTheCurrentDisplay() throws {
+        let screen = CGSize(width: 1280, height: 800)
+        var options = CaptureOptions()
+        let fullHD = CGSize(width: 1920, height: 1080)
+        let standard = CaptureSize.choices(in: screen, options: options, displayScale: 2)
+        #expect(!standard.contains { $0.pixels == fullHD })
+        options.retina = true
+        let retina = CaptureSize.choices(in: screen, options: options, displayScale: 2)
+        let size = try #require(retina.first { $0.pixels == fullHD })
+        #expect(size.centered(on: .zero, in: screen) == CGRect(x: 160, y: 130, width: 960, height: 540))
+        let edge = CGRect(x: 1220, y: 750, width: 48, height: 42)
+        #expect(size.centered(on: edge, in: screen) == CGRect(x: 320, y: 260, width: 960, height: 540))
+        for scale: CGFloat in [1, 1.5, 2] {
+            for choice in CaptureSize.choices(in: screen, options: options, displayScale: scale) {
+                let area = choice.centered(on: edge, in: screen)
+                #expect(CGRect(origin: .zero, size: screen).contains(area))
+                #expect(options.pixelSize(for: area.size, displayScale: scale) == choice.pixels)
+            }
+        }
+    }
+
+    @Test func pinnedAreasKeepTheirLocationOnOneDisplay() throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let bounds = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let first = CGRect(x: 4, y: 10, width: 640, height: 360)
+        let second = first.offsetBy(dx: 720, dy: 80)
+        var pins = AreaPins(display: "left", defaults: defaults)
+        for rect in [first, second, first, .zero, first.offsetBy(dx: -10, dy: 0)] {
+            pins.pin(rect, in: bounds)
+        }
+        var saved = AreaPins(display: "left", defaults: defaults)
+        #expect(saved.areas == [second, first])
+        #expect(AreaPins(display: "right", defaults: defaults).areas.isEmpty)
+        saved.remove(second)
+        #expect(AreaPins(display: "left", defaults: defaults).areas == [first])
+    }
+
     @Test @MainActor func sleepPausesRecordingUntilAnExplicitResume() async {
         let notices = NotificationCenter()
         let session = CaptureSession(notifications: notices)

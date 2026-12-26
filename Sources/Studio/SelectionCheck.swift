@@ -59,7 +59,7 @@ func checkSelection() {
     surface.begin(at: CGPoint(x: 920, y: 498))
     surface.end(at: CGPoint(x: 920, y: 420), flags: [])
     verify(surface.rect == CGRect(x: 730, y: 300, width: 240, height: 120), "locked bottom edge")
-    for width: CGFloat in [360, 640, 960] {
+    for width: CGFloat in [320, 360, 460, 640, 800, 960] {
         let screen = CGRect(x: 0, y: 0, width: width, height: 480)
         let narrow = SelectionSurface(frame: screen, displayOrigin: .zero, windows: [], mode: .area,
                                       options: CaptureOptions(), key: nil, displayScale: 2)
@@ -70,6 +70,19 @@ func checkSelection() {
         verify(screen.contains(controls.frame), "selection controls outside the display")
         verify(!narrow.rect.intersects(controls.frame), "controls obscure the bottom edge")
     }
+
+    let key = "test-selection-\(UUID().uuidString)"
+    UserDefaults.standard.set(NSStringFromRect(surface.rect), forKey: key)
+    let restored = SelectionSurface(frame: frame, displayOrigin: .zero, windows: [], mode: .area,
+                                    options: CaptureOptions(), key: key)
+    UserDefaults.standard.removeObject(forKey: key)
+    container.contentView = restored
+    verify(restored.rect == surface.rect, "last selection was not restored")
+    verify(container.initialFirstResponder === restored, "a dimension field took focus")
+    container.makeFirstResponder(container.initialFirstResponder)
+    restored.layoutSubtreeIfNeeded()
+    let controls = restored.subviews[0]
+    verify(controls.frame.width > 350 && controls.frame.height > 40, "restored controls collapsed")
     print("Selection surface passed")
     exit(0)
 }
