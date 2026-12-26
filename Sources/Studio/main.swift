@@ -221,6 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return bar
     }
 
+    private var focusedText: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
@@ -241,9 +243,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case #selector(markup):
             item.title = studio.markup == nil ? "Show Markup" : "Hide Markup"
             return editing
-        case #selector(undoEdit): return editing && !studio.undoStack.isEmpty
+        case #selector(undoEdit):
+            if let text = focusedText {
+                item.title = text.undoManager?.undoMenuItemTitle ?? "Undo"
+                return text.undoManager?.canUndo == true
+            }
+            item.title = "Undo Edit"
+            return editing && !studio.undoStack.isEmpty
         case #selector(findPauses): return studio.canFindPauses
-        case #selector(redoEdit): return editing && !studio.redoStack.isEmpty
+        case #selector(redoEdit):
+            if let text = focusedText {
+                item.title = text.undoManager?.redoMenuItemTitle ?? "Redo"
+                return text.undoManager?.canRedo == true
+            }
+            item.title = "Redo Edit"
+            return editing && !studio.redoStack.isEmpty
         case #selector(split):
             return editing && studio.playback.position > 0 &&
                 studio.playback.position < (studio.current?.timeline.duration ?? 0)
@@ -318,8 +332,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func combineProjects() { studio.chooseProjectsToCombine() }
     @objc func copyFrame() { studio.exportFrame(to: .clipboard(.general)) }
     @objc func saveFrame() { studio.saveFrame() }
-    @objc func undoEdit() { if studio.available { studio.undo() } }
-    @objc func redoEdit() { if studio.available { studio.redo() } }
+    @objc func undoEdit() {
+        if let text = focusedText { text.undoManager?.undo() }
+        else if studio.available { studio.undo() }
+    }
+
+    @objc func redoEdit() {
+        if let text = focusedText { text.undoManager?.redo() }
+        else if studio.available { studio.redo() }
+    }
     @objc func markup() { studio.toggleMarkup() }
     @objc func findPauses() { studio.findPauses() }
     @objc func duplicate() {
