@@ -1,6 +1,36 @@
 import CoreGraphics
 import Foundation
 
+/// Use the same proportions for a recording area, a crop, or a padded canvas.
+public enum CanvasAspect: String, CaseIterable, Codable, Sendable {
+    case square, fourByThree, threeByTwo, sixteenByNine
+    case fourByFive, threeByFour, twoByThree, nineBySixteen
+
+    private var units: (width: Int, height: Int) {
+        switch self {
+        case .square: (1, 1)
+        case .fourByThree: (4, 3)
+        case .threeByTwo: (3, 2)
+        case .sixteenByNine: (16, 9)
+        case .fourByFive: (4, 5)
+        case .threeByFour: (3, 4)
+        case .twoByThree: (2, 3)
+        case .nineBySixteen: (9, 16)
+        }
+    }
+
+    public var title: String { "\(units.width):\(units.height)" }
+    public var ratio: CGFloat { CGFloat(units.width) / CGFloat(units.height) }
+
+    /// Keep every source pixel at original size. Round up in whole
+    /// multiples of the ratio so the canvas edges land on pixels.
+    func enclosing(_ size: CGSize) -> CGSize {
+        let w = CGFloat(units.width), h = CGFloat(units.height)
+        let count = ceil(max(size.width / w, size.height / h))
+        return CGSize(width: w * count, height: h * count)
+    }
+}
+
 /// A frame around the visible part of a recording. The output width includes
 /// the padding. Crop and markup coordinates stay in the original image.
 public struct Backdrop: Codable, Equatable, Sendable {
@@ -31,6 +61,7 @@ public struct Backdrop: Codable, Equatable, Sendable {
     }
 
     public var fill = Fill.tide
+    public var canvas: CanvasAspect?
     public var padding = Padding.medium
     public var rounded = true
     public var shadow = true
@@ -43,7 +74,8 @@ public struct Backdrop: Codable, Equatable, Sendable {
 
     public func originalSize(for source: CGSize) -> CGSize {
         let extra = 2 * margin(for: source)
-        return CGSize(width: source.width + extra, height: source.height + extra)
+        let padded = CGSize(width: source.width + extra, height: source.height + extra)
+        return canvas?.enclosing(padded) ?? padded
     }
 
     public struct Layout: Equatable, Sendable {
@@ -55,12 +87,24 @@ public struct Backdrop: Codable, Equatable, Sendable {
     }
 
     public func layout(for source: CGSize, in size: CGSize) -> Layout {
-        let bounds = CGRect(origin: .zero, size: size)
-        let margin = (margin(for: source) * size.width / originalSize(for: source).width).rounded()
-        let inset = min(margin, max(0, floor((min(size.width, size.height) - 2) / 2)))
-        let content = bounds.insetBy(dx: inset, dy: inset)
+        let content = contentRect(for: source, in: size)
+        let inset = min(content.minX, content.minY)
         let radius = rounded ? min(inset * 0.55, min(content.width, content.height) * 0.045) : 0
         return Layout(size: size, content: content, radius: radius)
+    }
+
+    private func contentRect(for source: CGSize, in size: CGSize) -> CGRect {
+        let original = originalSize(for: source)
+        if canvas != nil {
+            let scale = min(size.width / original.width, size.height / original.height)
+            let w = min(size.width, max(2, (source.width * scale).rounded()))
+            let h = min(size.height, max(2, (source.height * scale).rounded()))
+            return CGRect(x: floor((size.width - w) / 2), y: floor((size.height - h) / 2), width: w, height: h)
+        }
+        let bounds = CGRect(origin: .zero, size: size)
+        let margin = (margin(for: source) * size.width / original.width).rounded()
+        let inset = min(margin, max(0, floor((min(size.width, size.height) - 2) / 2)))
+        return bounds.insetBy(dx: inset, dy: inset)
     }
 
     /// The editor and both encoders use the same gradient and shadow.
@@ -76,7 +120,7 @@ public struct Backdrop: Codable, Equatable, Sendable {
             context.setFillColor(colors[0])
             context.fill(bounds)
         }
-        let margin = layout.content.minY
+        let margin = min(layout.content.minX, layout.content.minY)
         if shadow && margin > 0 {
             let shade = CGColor(srgbRed: 0.02, green: 0.03, blue: 0.07, alpha: 0.36)
             context.setShadow(offset: CGSize(width: 0, height: -margin * 0.16), blur: margin * 0.6, color: shade)

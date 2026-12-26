@@ -29,6 +29,18 @@ struct BackdropControls: View {
                     .labelsHidden().controlSize(.small).help("Choose a solid background color")
             }
             HStack {
+                Text("Canvas")
+                Spacer()
+                Picker("Canvas", selection: frame.canvas) {
+                    Text("Automatic").tag(nil as CanvasAspect?)
+                    Divider()
+                    ForEach(CanvasAspect.allCases, id: \.self) { shape in
+                        Text(shape.title).tag(Optional(shape))
+                    }
+                }.labelsHidden().frame(width: 114)
+                    .help("Fit the whole picture inside a fixed aspect ratio")
+            }
+            HStack {
                 Text("Padding")
                 Spacer()
                 Picker("Padding", selection: frame.padding) {

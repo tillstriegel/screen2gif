@@ -294,6 +294,17 @@ private func checkBackground(_ studio: Studio, in folder: URL) async throws {
     try await studio.savePreview(to: url)
     let saved = try Project.loadAll().first { $0.id == project.id }
     precondition(saved?.settings.backdrop == style && saved?.exportForSharing == url)
+    style.canvas = .fourByFive
+    studio.setBackdrop(style)
+    precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == url)
+    studio.export(.previewGIF)
+    await studio.work?.value
+    guard let portrait = studio.preview?.draft else { throw MediaError(studio.error ?? "Canvas preview failed.") }
+    let restored = try Project.loadAll().first { $0.id == project.id }
+    precondition(restored?.settings.backdrop == style && restored?.timeline == studio.current?.timeline)
+    let canvas = studio.current!.settings.outputSize(for: project.size)
+    precondition(portrait.result.size == canvas && canvas.height == (canvas.width * 1.25).rounded())
+    studio.preview = nil
     studio.setBackdrop(nil)
     precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == url)
     precondition(studio.canExport && studio.current?.settings.width == Int(project.size.width))

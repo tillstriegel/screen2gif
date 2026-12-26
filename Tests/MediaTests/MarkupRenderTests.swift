@@ -319,6 +319,55 @@ struct MarkupRenderTests {
         #expect(try pixel(square, 13, 14)[0] > 240)
     }
 
+    @Test func aSquareCanvasKeepsTheWholePictureAtFullResolution() throws {
+        var style = Backdrop()
+        style.canvas = .square
+        style.shadow = false
+        style.rounded = false
+        style.fill = .white
+        let canvas = style.originalSize(for: size)
+        #expect(canvas == CGSize(width: 348, height: 348))
+        let layer = try BackdropRenderer(style, source: size, size: canvas)
+        let bounds = CGRect(origin: .zero, size: size)
+        let mark = Annotation(kind: .cover, from: .zero, to: CGPoint(x: size.width, y: size.height), color: .black)
+        let result = try layer.image(around: AnnotationRenderer.image([mark], crop: bounds, size: size))
+        #expect(layer.layout.content == CGRect(x: 14, y: 84, width: 320, height: 180))
+        for (x, y) in [(14, 84), (333, 84), (14, 263), (333, 263)] {
+            #expect(try pixel(result, x, y)[0] < 30)
+        }
+        for (x, y) in [(13, 84), (334, 84), (14, 83), (333, 264)] {
+            #expect(try pixel(result, x, y)[0] > 240)
+        }
+    }
+
+    @Test func fixedCanvasSizesFitPortraitAndLandscapeClipsWithoutStretching() throws {
+        var style = Backdrop()
+        var settings = ExportSettings()
+        for shape in CanvasAspect.allCases {
+            style.canvas = shape
+            settings.backdrop = style
+            let data = try JSONEncoder().encode(settings)
+            #expect(try JSONDecoder().decode(ExportSettings.self, from: data) == settings)
+            for source in [size, CGSize(width: 391, height: 717), CGSize(width: 720, height: 720)] {
+                let original = style.originalSize(for: source)
+                #expect(original.width / original.height == shape.ratio)
+                #expect(style.layout(for: source, in: original).content.size == source)
+                for width in [2, 70, 127, 320, 960] {
+                    settings.width = width
+                    let target = settings.outputSize(for: source)
+                    let content = style.layout(for: source, in: target).content
+                    #expect(CGRect(origin: .zero, size: target).contains(content))
+                    #expect(content == content.integral && content.width >= 2 && content.height >= 2)
+                    #expect(abs(content.midX - target.width / 2) <= 0.5)
+                    #expect(abs(content.midY - target.height / 2) <= 0.5)
+                    let scale = min(target.width / original.width, target.height / original.height)
+                    #expect(content.width == max(2, (source.width * scale).rounded()))
+                    #expect(content.height == max(2, (source.height * scale).rounded()))
+                }
+            }
+        }
+    }
+
     @Test func olderSettingsOpenWithoutAFrameAndPresetsKeepTheStyle() throws {
         let old = Data(#"{"width":960,"fps":15,"colors":128,"dither":"bayer","loop":0,"endPause":0,"targetMB":0}"#.utf8)
         var settings = try JSONDecoder().decode(ExportSettings.self, from: old)

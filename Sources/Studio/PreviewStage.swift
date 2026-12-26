@@ -54,6 +54,8 @@ struct PreviewStage: View {
                 }
         }
         .onChange(of: project.id) { zoom = PreviewZoom() }
+        // Pixel zoom hides the surrounding canvas. Show a change as soon as it is made.
+        .onChange(of: project.settings.backdrop) { zoom = PreviewZoom() }
         .onChange(of: studio.cropping) { zoom.hand = false }
         .onChange(of: studio.markup != nil) { zoom.hand = false }
         .onChange(of: studio.markup?.tool) { zoom.hand = false }

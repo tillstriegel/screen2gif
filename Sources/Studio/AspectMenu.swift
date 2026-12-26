@@ -31,8 +31,8 @@ struct FrameAspect: Hashable {
     let ratio: CGFloat?
 
     static let free = FrameAspect(title: "Freeform", ratio: nil)
-    static let presets = [(1, 1), (4, 3), (3, 2), (16, 9), (4, 5), (3, 4), (2, 3), (9, 16)].map { w, h in
-        FrameAspect(title: "\(w):\(h)", ratio: CGFloat(w) / CGFloat(h))
+    static let presets = CanvasAspect.allCases.map {
+        FrameAspect(title: $0.title, ratio: $0.ratio)
     }
 
     static func locked(to size: CGSize) -> Self {

@@ -112,8 +112,8 @@ struct Inspector: View {
     }
 
     private func settingsForm(height: CGFloat) -> some View {
-        let compact = height < (settings.backdrop == nil ? 470 : 585)
-        let tight = height < 410 && settings.backdrop != nil
+        let compact = height < (settings.backdrop == nil ? 470 : 620)
+        let tight = height < 440 && settings.backdrop != nil
         let spacing: CGFloat = tight ? 4 : (compact ? 7 : 12)
         return ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
@@ -123,7 +123,7 @@ struct Inspector: View {
                         .monospacedDigit().frame(width: 66)
                     Text("× \(Int(output.height)) px").monospacedDigit()
                     Spacer()
-                    Button("1:1") { studio.update { $0.settings.width = project.originalWidth } }
+                    Button("Original") { studio.update { $0.settings.width = project.originalWidth } }
                         .help("Keep the picture at its original resolution, including any padding around it")
                 }
                 if settings.width < 2 || settings.width > project.originalWidth {
