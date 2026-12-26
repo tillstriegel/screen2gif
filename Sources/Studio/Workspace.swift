@@ -131,11 +131,21 @@ struct LibraryView: View {
                             }.padding(8).contentShape(Rectangle())
                                 .background(studio.selected == item.id ? Color.studio.opacity(0.17) : .clear,
                                             in: RoundedRectangle(cornerRadius: 10))
-                        }.buttonStyle(.plain).draggable(item.lastExport ?? item.movie)
+                        }.buttonStyle(.plain)
+                            .overlay(alignment: .topLeading) {
+                                if let url = item.exportForSharing {
+                                    Label(url.pathExtension.uppercased(), systemImage: "arrow.up.right.square")
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                                        .padding(.horizontal, 6).padding(.vertical, 3)
+                                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
+                                        .onDrag { item.dragExport() }
+                                        .help("Drag the last export to another app").padding(12)
+                                }
+                            }
                             .contextMenu {
                                 Button("Rename…") { studio.select(item); name = item.title; renaming = true }
                                 Button("Show source in Finder") { reveal(item.movie) }
-                                if let url = item.lastExport { Button("Show last export") { reveal(url) } }
+                                if let url = item.previousExport { Button("Show last export") { reveal(url) } }
                                 Divider()
                                 Button("Move to Trash…", role: .destructive) { studio.select(item); studio.confirmTrash = true }
                             }

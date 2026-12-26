@@ -119,8 +119,7 @@ extension Studio {
     }
 
     private func didExport(_ result: ExportResult, url: URL) {
-        update { $0.lastExport = url }
-        exported = result
+        update { $0.recordExport(url, bytes: result.bytes, size: result.size, selectionOnly: selectionOnly) }
         complete()
     }
 }

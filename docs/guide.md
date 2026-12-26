@@ -60,12 +60,15 @@ Use **Presets → Save current settings** to reuse width, frame rate, color opti
 
 ## Library and local data
 
-Reveal, copy, drag, or share the last export from the editor. The play button beside **Last export** opens a saved GIF. Right-click a library item to rename it or find its source. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
+Drag the **GIF** or **MP4** badge in the library to share a saved export. You can also reveal, preview, copy, or share it from the editor. After an edit, **Show previous export** opens the earlier file in Finder. Export again to share the new edit.
+
+The original movie can include parts you cut or cropped out. To find it, right-click the project and choose **Show source in Finder**. Closing the window leaves the menu bar item running. Use ⌘Q to quit.
 
 Source movies, posters, and project settings live in `~/Library/Application Support/screen2gif/Library`. Treat recordings as sensitive. Removing a project moves its folder to the Trash. Original imports and separately saved exports are unaffected. FFmpeg uses temporary lossless movie files during export and needs free disk space. There is no audio capture or keyboard logging.
 
 ## Checks
 
+- `./scripts/test.sh` runs the Swift Testing suites using Xcode or the standalone Command Line Tools.
 - `swift run Checks` generates media locally and exercises both encoders when FFmpeg is installed. Use `--built-in-only` for macOS media processing alone or `--software-only` with FFmpeg to skip the Apple H.264 writer and native media checks.
 - `./scripts/check-editor.sh` uses a temporary library and a private pasteboard. It checks selection playback, editing, clip drags, crop geometry, presets, preview, cancellation, and saving.
 - `swift run Studio --check-selection` checks the area picker in an offscreen panel without recording the desktop.

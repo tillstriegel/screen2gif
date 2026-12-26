@@ -48,7 +48,7 @@ func checkExportWorkflow() async {
         let frames = try await GIFFrames(url: url)
         precondition(frames.playCount == 3 && frames.delays.count == 15)
         precondition(abs(frames.delays.reduce(0, +) - 2) < 0.001)
-        precondition(!studio.available && studio.current == expected && studio.exported == nil)
+        precondition(!studio.available && studio.current == expected && studio.current?.exportInfo == nil)
         let bytes = try Data(contentsOf: url)
         let pasteboard = NSPasteboard.withUniqueName()
         try studio.preview?.copyGIF(to: pasteboard)
@@ -60,7 +60,7 @@ func checkExportWorkflow() async {
         }
         try await studio.savePreview(to: export)
         let saved = try Data(contentsOf: export)
-        precondition(bytes == saved && studio.exported?.bytes == bytes.count)
+        precondition(bytes == saved && studio.current?.exportInfo?.bytes == bytes.count)
         precondition(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes)
         pasteboard.releaseGlobally()
         precondition(studio.available && studio.preview == nil && !files.fileExists(atPath: url.path))
@@ -68,6 +68,7 @@ func checkExportWorkflow() async {
         precondition(studio.playback.selection == 0.5..<2)
         let reloaded = try Project.loadAll()
         precondition(reloaded.first?.lastExport == export && reloaded.first?.timeline == expected.timeline)
+        precondition(reloaded.first?.exportForSharing == export && reloaded.first?.exportInfo?.selectionOnly == true)
         studio.previewLastExport(export)
         precondition(studio.preview?.url == export && studio.preview?.draft == nil)
         studio.preview = nil
@@ -78,6 +79,7 @@ func checkExportWorkflow() async {
         precondition(!files.fileExists(atPath: retainedSheet.url.path) && studio.current?.lastExport == export)
         studio.edit(.speed(2))
         precondition(studio.playback.selection == 0.5..<1.25 && studio.selectionOnly)
+        precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == export)
         studio.select(studio.current)
         precondition(studio.undoStack.count == 1)
         studio.undo()

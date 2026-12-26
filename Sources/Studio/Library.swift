@@ -11,6 +11,7 @@ struct Project: Identifiable, Codable, Equatable {
     var timeline: Timeline
     var settings = ExportSettings()
     var lastExport: URL?
+    var exportInfo: SavedExport?
 
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -20,6 +21,28 @@ struct Project: Identifiable, Codable, Equatable {
     var movie: URL { directory.appendingPathComponent("Source.mov") }
     var thumbnail: URL { directory.appendingPathComponent("Poster.jpg") }
     var metadata: URL { directory.appendingPathComponent("Project.json") }
+
+    var exportForSharing: URL? {
+        guard let lastExport, let exportInfo, exportInfo.matches(lastExport) else { return nil }
+        return lastExport
+    }
+
+    func dragExport() -> NSItemProvider {
+        guard let url = exportForSharing else { return NSItemProvider() }
+        return NSItemProvider(object: url as NSURL)
+    }
+
+    var previousExport: URL? {
+        guard let lastExport, lastExport.isFileURL,
+              ["gif", "mp4"].contains(lastExport.pathExtension.lowercased()),
+              FileManager.default.fileExists(atPath: lastExport.path) else { return nil }
+        return lastExport
+    }
+
+    mutating func recordExport(_ url: URL, bytes: Int, size: CGSize, selectionOnly: Bool) {
+        lastExport = url
+        exportInfo = SavedExport(url: url, bytes: bytes, size: size, selectionOnly: selectionOnly)
+    }
 
     static func loadAll() throws -> [Project] {
         let manager = FileManager.default

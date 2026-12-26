@@ -38,21 +38,28 @@ struct Inspector: View {
             }
             Divider()
             VStack(spacing: 8) {
-                if let url = project.lastExport, FileManager.default.fileExists(atPath: url.path) {
-                    if let result = studio.exported {
+                if let url = project.exportForSharing {
+                    if let result = project.exportInfo {
                         Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
                             .font(.headline).foregroundStyle(.primary)
                     }
                     HStack {
-                        Button { reveal(url) } label: { Label("Last export", systemImage: "folder") }
+                        Button { reveal(url) } label: { Label(project.exportInfo?.selectionOnly == true ? "Selection" : "Last export", systemImage: "folder") }
                         Spacer()
                         if url.pathExtension.lowercased() == "gif" {
                             Button { studio.previewLastExport(url) } label: { Image(systemName: "play.rectangle") }
                                 .help("Preview last exported GIF").accessibilityLabel("Preview last exported GIF")
                         }
-                        Button { copyFile(url) } label: { Image(systemName: "doc.on.doc") }.help("Copy exported file")
+                        Button {
+                            if let file = project.exportForSharing { copyFile(file) }
+                            else { studio.error = "The exported file changed. Export again to copy it." }
+                        } label: { Image(systemName: "doc.on.doc") }
+                            .help("Copy exported file").accessibilityLabel("Copy exported file")
                         ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
-                    }.buttonStyle(.borderless).draggable(url)
+                    }.buttonStyle(.borderless).onDrag { project.dragExport() }
+                } else if let url = project.previousExport {
+                    Button { reveal(url) } label: { Label("Show previous export", systemImage: "folder") }
+                        .buttonStyle(.borderless).help("Reveal the earlier file in Finder. Export again to share this edit.")
                 }
                 ExportRange(playback: studio.playback, selectionOnly: $studio.selectionOnly, duration: project.timeline.duration)
                 Button { studio.export(.previewGIF) } label: {

@@ -19,7 +19,6 @@ final class Studio: ObservableObject {
     @Published var busy: String?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
-    @Published var exported: ExportResult?
     @Published var preview: PreviewFile? {
         didSet {
             // AppKit can retain the sheet after dismissal. Discard its draft now.
@@ -83,7 +82,6 @@ final class Studio: ObservableObject {
         undoStack = []
         redoStack = []
         cropping = false
-        exported = nil
         playback.load(project, failed: report)
     }
 
@@ -93,10 +91,10 @@ final class Studio: ObservableObject {
         var project = projects[index]
         change(&project)
         guard project != projects[index] else { return false }
+        if project.timeline != projects[index].timeline { project.exportInfo = nil }
         do {
             try project.save()
             projects[index] = project
-            exported = nil
             return true
         } catch {
             report(error)

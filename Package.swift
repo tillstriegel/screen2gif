@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "Media"),
         .executableTarget(name: "Studio", dependencies: ["Media"]),
-        .executableTarget(name: "Checks", dependencies: ["Media"], path: "Tests")
+        .executableTarget(name: "Checks", dependencies: ["Media"], path: "Tests", exclude: ["MediaTests"]),
+        .testTarget(name: "MediaTests", dependencies: ["Media", "Studio"])
     ]
 )
