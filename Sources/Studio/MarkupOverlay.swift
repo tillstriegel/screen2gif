@@ -25,8 +25,7 @@ struct MarkupOverlay: View {
     @State private var draft: Annotation?
 
     private var visible: [Annotation] {
-        let time = min(position, project.timeline.duration.nextDown)
-        return project.timeline.annotations.filter { $0.isVisible(at: time) }
+        project.timeline.visibleAnnotations(at: position)
     }
 
     private var displayed: [Annotation] {

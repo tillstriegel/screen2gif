@@ -77,6 +77,16 @@ struct AnnotationTests {
         #expect(abs(mark.ranges[0].upperBound - timeline.duration) < 0.000001)
     }
 
+    @Test func playheadAndCoverUseTheSameFrameBoundariesAfterACut() {
+        var timeline = Timeline(duration: 1)
+        timeline.setAnnotation(cover, during: 0.4..<0.8)
+        timeline.apply(.cut, to: 0..<0.1)
+        #expect(timeline.visibleAnnotations(at: 0.3).first?.id == cover.id)
+        #expect(timeline.visibleAnnotations(at: 0.7).isEmpty)
+        timeline.setAnnotation(cover, during: 0.8..<timeline.duration)
+        #expect(timeline.visibleAnnotations(at: timeline.duration).first?.id == cover.id)
+    }
+
     @Test func cuttingAtTheEndOfACoverLeavesNoExtraRange() throws {
         var timeline = Timeline(duration: 1)
         timeline.setAnnotation(cover, during: 0.2..<0.4)

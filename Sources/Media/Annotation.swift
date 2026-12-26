@@ -42,7 +42,13 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
     }
 
     public func isVisible(at time: Double) -> Bool {
-        ranges.contains { $0.contains(time) }
+        // A cut can turn 0.3 into 0.30000000000000004. Compare both
+        // boundaries on the same clock as the rendered movie.
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = (time * scale).rounded()
+        return ranges.contains {
+            ($0.lowerBound * scale).rounded() <= tick && tick < ($0.upperBound * scale).rounded()
+        }
     }
 
     /// Round covers outwards. A frame that straddles the start of a cover

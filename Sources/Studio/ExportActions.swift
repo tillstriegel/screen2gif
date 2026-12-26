@@ -31,8 +31,12 @@ struct PreviewFile: Identifiable {
 }
 
 extension Studio {
+    var canExportFrame: Bool {
+        available && !cropping && markup?.drawing != true && current != nil
+    }
+
     var canExport: Bool {
-        guard available, !cropping, markup?.drawing != true, let project = current else { return false }
+        guard canExportFrame, let project = current else { return false }
         return project.settings.width >= 2 && project.settings.width <= project.originalWidth
     }
 
@@ -64,11 +68,11 @@ extension Studio {
         if action == .previewGIF || action == .copyGIF {
             destination = nil
         } else {
-            guard let url = chooseDestination(name: name, video: video) else { return }
+            guard let url = chooseDestination(name: name, type: video ? .mpeg4Movie : .gif) else { return }
             destination = url
         }
         let engine = mediaEngine
-        copyNotice = nil
+        exportNotice = nil
         busy = MediaProgress(action == .previewGIF ? "Preparing GIF preview" : "Preparing export")
         work = Task {
             do {
@@ -87,7 +91,7 @@ extension Studio {
                 } else if action == .copyGIF {
                     try PreviewFile(draft: file, name: name).copyGIF(to: pasteboard ?? .general)
                     let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
-                    copyNotice = "GIF copied · \(size)"
+                    exportNotice = "GIF copied · \(size)"
                     complete()
                 } else {
                     preview = PreviewFile(draft: file, name: name)
@@ -97,16 +101,59 @@ extension Studio {
         }
     }
 
-    private func chooseDestination(name: String, video: Bool) -> URL? {
+    private func chooseDestination(name: String, type: UTType) -> URL? {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [video ? .mpeg4Movie : .gif]
+        panel.allowedContentTypes = [type]
         panel.nameFieldStringValue = name
         panel.canCreateDirectories = true
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    func saveFrame() {
+        guard canExportFrame, let project = current else { return }
+        playback.pause()
+        let stamp = timecode(playback.position).replacingOccurrences(of: ":", with: "-")
+        let name = "\(project.title) – Frame \(stamp).png"
+        guard let url = chooseDestination(name: name, type: .png) else { return }
+        exportFrame(to: .file(url))
+    }
+
+    enum FrameDestination {
+        case clipboard(NSPasteboard)
+        case file(URL)
+    }
+
+    func exportFrame(to destination: FrameDestination) {
+        guard canExportFrame, let project = current else { return }
+        playback.pause()
+        let position = playback.position
+        exportNotice = nil
+        busy = MediaProgress("Preparing current frame")
+        work = Task {
+            do {
+                let png = try await Export.png(source: project.movie, timeline: project.timeline,
+                                               at: position, backdrop: project.settings.backdrop)
+                try Task.checkCancellation()
+                work = nil
+                switch destination {
+                case .clipboard(let pasteboard):
+                    pasteboard.clearContents()
+                    guard pasteboard.setData(png, forType: .png) else {
+                        throw MediaError("Cannot copy this frame to the clipboard.")
+                    }
+                    exportNotice = "Frame copied as PNG"
+                case .file(let url):
+                    busy = MediaProgress("Saving PNG")
+                    try await Task.detached { try png.write(to: url, options: .atomic) }.value
+                    exportNotice = "Frame saved as PNG"
+                }
+                complete()
+            } catch { complete(error) }
+        }
+    }
+
     func savePreview() async throws {
-        guard let preview, let url = chooseDestination(name: preview.name, video: false) else { return }
+        guard let preview, let url = chooseDestination(name: preview.name, type: .gif) else { return }
         try await savePreview(to: url)
     }
 

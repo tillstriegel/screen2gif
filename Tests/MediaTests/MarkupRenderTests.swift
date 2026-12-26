@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import Testing
 @testable import Media
 
@@ -111,6 +112,22 @@ struct MarkupRenderTests {
             var backdrop = Backdrop()
             backdrop.fill = .custom(0xE73549)
             settings.backdrop = backdrop
+        }
+        for (time, hidden) in [(0.34, false), (0.35, true), (1.21, true), (1.22, false)] {
+            let png = try await Export.png(source: source, timeline: timeline, at: time, backdrop: settings.backdrop)
+            let file = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+            let frame = try #require(CGImageSourceCreateImageAtIndex(file, 0, nil))
+            #expect(frame.width == (framed ? 266 : 240))
+            #expect(frame.height == (framed ? 186 : 160))
+            let inset = framed ? 13 : 0
+            let inside = try pixel(frame, 100 + inset, 40 + inset)
+            let outside = try pixel(frame, 100 + inset, 120 + inset)
+            #expect(hidden ? inside[1] < 60 : inside[1] > 200)
+            #expect(outside[1] > 200)
+            if framed {
+                let corner = try pixel(frame, 2, 2)
+                #expect(corner[0] > 170 && corner[1] < 100)
+            }
         }
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {

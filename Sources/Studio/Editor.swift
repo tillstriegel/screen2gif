@@ -58,8 +58,10 @@ struct Editor: View {
                 }.help("Play or pause (Space)")
                 Button { playback.step(1) } label: { Image(systemName: "forward.frame.fill") }
                     .accessibilityLabel("Next frame").help("Next frame (→)")
-                Text(timecode(playback.position)).fontWeight(.medium)
-                Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(timecode(playback.position)).fontWeight(.medium)
+                    Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
+                }.fixedSize()
                 Spacer()
                 Button { playback.toggle(selectionOnly: true) } label: {
                     let title = playback.playingSelection ? "Pause selection" : "Play selection"
@@ -71,6 +73,16 @@ struct Editor: View {
                 }.help("Play selection (⇧Space)").disabled(full)
                 Toggle(isOn: $playback.loop) { Image(systemName: "repeat") }
                     .toggleStyle(.button).help("Loop preview")
+                Menu {
+                    Button("Copy Current Frame") { studio.exportFrame(to: .clipboard(.general)) }
+                    Button("Save Current Frame…") { studio.saveFrame() }
+                } label: {
+                    Image(systemName: "camera")
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Current frame")
+                .help("Copy or save the current frame as a full-resolution PNG")
+                .disabled(!studio.canExportFrame)
                 Button { playback.toggleZoom() } label: {
                     Image(systemName: playback.timelineWindow.zoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")
                 }
@@ -78,7 +90,7 @@ struct Editor: View {
                 .help(playback.timelineWindow.zoomed ? "Fit timeline (Z)" : "Zoom into the selection or playhead (Z)")
                 .accessibilityLabel(playback.timelineWindow.zoomed ? "Fit timeline" : "Zoom timeline")
                 Button { studio.beginCrop() } label: { Label("Crop", systemImage: "crop") }
-                    .disabled(studio.cropping)
+                    .fixedSize().disabled(studio.cropping)
             }.monospacedDigit().buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 48)
             Divider()
             VStack(spacing: 12) {

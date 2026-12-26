@@ -181,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
         file.addItem(item("Export MP4…", #selector(exportMP4), "E"))
         file.addItem(item("Export Projects…", #selector(exportProjects)))
+        file.addItem(.separator())
+        file.addItem(item("Copy Current Frame", #selector(copyFrame)))
+        file.addItem(item("Save Current Frame…", #selector(saveFrame), "S"))
+        file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = submenu("Edit")
         edit.addItem(item("Undo Edit", #selector(undoEdit), "z"))
@@ -214,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         switch item.action {
         case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4):
             return studio.canExport
+        case #selector(copyFrame), #selector(saveFrame):
+            return studio.canExportFrame
         case #selector(zoomIn): return editing && studio.playback.timelineWindow.canZoomIn
         case #selector(zoomOut), #selector(fitTimeline): return editing && studio.playback.timelineWindow.zoomed
         case #selector(zoomSelection):
@@ -288,6 +294,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func exportGIF() { studio.export(.gif) }
     @objc func exportMP4() { studio.export(.mp4) }
     @objc func exportProjects() { studio.chooseProjectsForExport() }
+    @objc func copyFrame() { studio.exportFrame(to: .clipboard(.general)) }
+    @objc func saveFrame() { studio.saveFrame() }
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
     @objc func markup() { studio.toggleMarkup() }

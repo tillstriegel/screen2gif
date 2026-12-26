@@ -70,7 +70,7 @@ struct Workspace: View {
             }
         }
         .overlay(alignment: .top) {
-            if let notice = studio.copyNotice, studio.available {
+            if let notice = studio.exportNotice, studio.available {
                 Label(notice, systemImage: "checkmark.circle.fill")
                     .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
@@ -78,10 +78,10 @@ struct Workspace: View {
                     .padding(.top, 58).allowsHitTesting(false)
             }
         }
-        .task(id: studio.copyNotice) {
-            guard studio.copyNotice != nil else { return }
+        .task(id: studio.exportNotice) {
+            guard studio.exportNotice != nil else { return }
             try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { studio.copyNotice = nil }
+            if !Task.isCancelled { studio.exportNotice = nil }
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard studio.available, urls.allSatisfy(\.isFileURL) else { return false }

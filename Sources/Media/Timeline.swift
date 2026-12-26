@@ -72,6 +72,31 @@ public struct Timeline: Codable, Equatable, Sendable {
         annotations.removeAll { $0.id == id }
     }
 
+    /// At the end of playback the last frame remains on screen.
+    public func visibleAnnotations(at position: Double) -> [Annotation] {
+        guard !annotations.isEmpty else { return [] }
+        let last = max(0, duration - 1 / Double(MovieComposition.editTimeScale))
+        return annotations.filter { $0.isVisible(at: min(position, last)) }
+    }
+
+    /// Resolve a still directly on the source. Seek just inside its sample,
+    /// without crossing the end of the selected clip.
+    func sourceFrame(at position: Double) -> Double? {
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = 1 / scale
+        let time = min((position * scale).rounded() / scale, duration - tick)
+        var cursor = 0.0
+        for clip in clips {
+            let end = cursor + clip.duration
+            if time < (end * scale).rounded() / scale {
+                let source = clip.sourceTime(at: max(0, time - cursor))
+                return max(clip.start, min(source + tick, clip.start + clip.length - tick))
+            }
+            cursor = end
+        }
+        return nil
+    }
+
     public mutating func duplicateAnnotation(_ id: UUID, as copy: Annotation) {
         guard copy.isValid, !annotations.contains(where: { $0.id == copy.id }),
               let original = annotations.first(where: { $0.id == id }) else { return }

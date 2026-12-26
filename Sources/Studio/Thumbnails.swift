@@ -18,7 +18,7 @@ struct EditedThumbnail: View {
             let x = proxy.size.width / viewport.width
             let y = proxy.size.height / viewport.height
             let scale = mode == .fit ? min(x, y) : max(x, y)
-            let marks = timeline.annotations.filter { $0.isVisible(at: time) }
+            let marks = timeline.visibleAnnotations(at: time)
             ZStack {
                 Image(decorative: image, scale: 1)
                     .resizable()

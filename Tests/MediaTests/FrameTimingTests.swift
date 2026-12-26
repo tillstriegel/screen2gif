@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import Testing
 @testable import Media
 @testable import Studio
@@ -129,6 +130,22 @@ struct FrameTimingTests {
         let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
         for i in 0..<frames { try await writer.appendWhenReady(colors[i % colors.count]) }
         try await writer.finish()
+    }
+
+    @Test func currentFrameUsesTheEditedPlayheadIncludingBothEnds() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 12, frames: 12)
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.moveToStart, to: (4.0 / 12)..<(7.0 / 12))
+        timeline.apply(.speed(2), to: 0..<0.25)
+        let points = [0.0, 1.0 / 24, 2.0 / 24, 0.125, 0.125 + 1.0 / 12, timeline.duration]
+        for (time, color) in zip(points, [1, 2, 0, 0, 1, 2]) {
+            let data = try await Export.png(source: url, timeline: timeline, at: time)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(try channel(image) == color, "Edited time \(time)")
+        }
     }
 
     @Test func steppingShowsTheIntendedPixelsAtFractionalSpeeds() async throws {
