@@ -379,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let project = studio.current { studio.duplicateProject(project) }
     }
     @objc func previewGIF() { studio.export(.previewGIF) }
-    @objc func copyGIF() { studio.export(.copyGIF) }
+    @objc func copyGIF() { studio.export(.copyGIF(.general)) }
     @objc func exportGIF() { studio.export(.save(.gif)) }
     @objc func exportMP4() { studio.export(.save(.mp4)) }
     @objc func exportPNG() { studio.export(.save(.png)) }

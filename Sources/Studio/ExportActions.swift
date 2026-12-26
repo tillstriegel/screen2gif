@@ -47,11 +47,43 @@ struct PreviewSource: Codable, Equatable {
     }
 }
 
+struct ExportNotice: Equatable {
+    let message: String
+    var icon = "checkmark.circle.fill"
+
+    static let clipboardChanged = Self(message: "Clipboard changed · Frame not copied", icon: "info.circle")
+}
+
+/// A video can take minutes to encode. Check the version before writing
+/// so we can detect a newer copy without reading the clipboard contents.
+@MainActor
+struct ClipboardRequest {
+    private let pasteboard: NSPasteboard
+    private let version: Int
+
+    static var general: Self { Self(.general) }
+
+    init(_ pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+        version = pasteboard.changeCount
+    }
+
+    func write(_ data: Data, type: NSPasteboard.PasteboardType) throws -> Bool {
+        guard pasteboard.changeCount == version else { return false }
+        pasteboard.clearContents()
+        guard pasteboard.setData(data, forType: type) else {
+            throw MediaError("Cannot copy this image to the clipboard.")
+        }
+        return true
+    }
+}
+
 struct PreviewFile: Identifiable {
     let url: URL
     let name: String
     let draft: EncodedMedia?
     let source: PreviewSource?
+    var clipboardChanged = false
     var id: URL { url }
 
     init(draft: EncodedMedia, name: String, source: PreviewSource? = nil) {
@@ -69,12 +101,9 @@ struct PreviewFile: Identifiable {
     }
 
     @MainActor
-    func copyGIF(to pasteboard: NSPasteboard) throws {
+    func copyGIF(to request: ClipboardRequest) throws -> Bool {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        pasteboard.clearContents()
-        guard pasteboard.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) else {
-            throw MediaError("Cannot copy this GIF to the clipboard.")
-        }
+        return try request.write(data, type: NSPasteboard.PasteboardType(UTType.gif.identifier))
     }
 }
 
@@ -101,9 +130,9 @@ extension Studio {
         preview = PreviewFile(saved: url, source: source)
     }
 
-    enum ExportAction: Equatable { case previewGIF, copyGIF, save(ExportFormat) }
+    enum ExportAction { case previewGIF, copyGIF(ClipboardRequest), save(ExportFormat) }
 
-    func export(_ action: ExportAction, pasteboard: NSPasteboard? = nil) {
+    func export(_ action: ExportAction) {
         guard canExport, let project = current else { return }
         playback.pause()
         let timeline: Timeline
@@ -130,7 +159,8 @@ extension Studio {
         }
         let engine = mediaEngine
         exportNotice = nil
-        busy = MediaProgress(action == .previewGIF ? "Preparing GIF preview" : "Preparing export")
+        let title = if case .previewGIF = action { "Preparing GIF preview" } else { "Preparing export" }
+        busy = MediaProgress(title)
         work = Task {
             do {
                 let file = try await withProgress { progress in
@@ -146,13 +176,15 @@ extension Studio {
                     busy = MediaProgress("Saving \(format.title)")
                     try await Task.detached { try file.save(to: destination) }.value
                     didExport(file.result, url: destination, source: source)
-                } else if action == .copyGIF {
-                    try PreviewFile(draft: file, name: name).copyGIF(to: pasteboard ?? .general)
-                    let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
-                    exportNotice = "GIF copied · \(size)"
-                    complete()
                 } else {
-                    preview = PreviewFile(draft: file, name: name, source: source)
+                    var gif = PreviewFile(draft: file, name: name, source: source)
+                    if case .copyGIF(let request) = action, try gif.copyGIF(to: request) {
+                        let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
+                        exportNotice = ExportNotice(message: "GIF copied · \(size)")
+                    } else {
+                        if case .copyGIF = action { gif.clipboardChanged = true }
+                        preview = gif
+                    }
                     complete()
                 }
             } catch { complete(error) }
@@ -189,7 +221,7 @@ extension Studio {
                 try await withProgress { progress in
                     try await ProjectDocument.save(project, to: url, progress: progress)
                 }
-                exportNotice = "Project copy saved"
+                exportNotice = ExportNotice(message: "Project copy saved")
                 complete()
             } catch { complete(error) }
         }
@@ -205,7 +237,7 @@ extension Studio {
     }
 
     enum FrameDestination {
-        case clipboard(NSPasteboard)
+        case clipboard(ClipboardRequest)
         case file(URL)
     }
 
@@ -222,16 +254,13 @@ extension Studio {
                 try Task.checkCancellation()
                 work = nil
                 switch destination {
-                case .clipboard(let pasteboard):
-                    pasteboard.clearContents()
-                    guard pasteboard.setData(png, forType: .png) else {
-                        throw MediaError("Cannot copy this frame to the clipboard.")
-                    }
-                    exportNotice = "Frame copied as PNG"
+                case .clipboard(let request):
+                    let copied = try request.write(png, type: .png)
+                    exportNotice = copied ? ExportNotice(message: "Frame copied as PNG") : .clipboardChanged
                 case .file(let url):
                     busy = MediaProgress("Saving PNG")
                     try await Task.detached { try png.write(to: url, options: .atomic) }.value
-                    exportNotice = "Frame saved as PNG"
+                    exportNotice = ExportNotice(message: "Frame saved as PNG")
                 }
                 complete()
             } catch { complete(error) }

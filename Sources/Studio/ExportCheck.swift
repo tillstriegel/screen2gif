@@ -42,11 +42,20 @@ func checkExportWorkflow() async {
         let direct = NSPasteboard.withUniqueName()
         defer { direct.releaseGlobally() }
         direct.setString("Before copy", forType: .string)
-        studio.export(.copyGIF, pasteboard: direct)
+        studio.export(.copyGIF(ClipboardRequest(direct)))
         studio.cancel()
         await studio.work?.value
         precondition(direct.string(forType: .string) == "Before copy" && studio.exportNotice == nil)
-        studio.export(.copyGIF, pasteboard: direct)
+        studio.export(.copyGIF(ClipboardRequest(direct)))
+        direct.clearContents()
+        direct.setString("Newer copy", forType: .string)
+        await studio.work?.value
+        guard direct.string(forType: .string) == "Newer copy", let fallback = studio.preview, fallback.clipboardChanged else {
+            throw MediaError("A GIF export replaced newer clipboard content or lost the finished GIF.")
+        }
+        let recovered = try Data(contentsOf: fallback.url)
+        studio.preview = nil
+        studio.export(.copyGIF(ClipboardRequest(direct)))
         await studio.work?.value
         precondition(studio.available && studio.current == expected && studio.preview == nil)
         precondition(studio.exportNotice != nil && studio.error == nil)
@@ -63,11 +72,12 @@ func checkExportWorkflow() async {
         precondition(abs(frames.delays.reduce(0, +) - 2) < 0.001)
         precondition(!studio.available && studio.current == expected && studio.current?.exportInfo == nil)
         let bytes = try Data(contentsOf: url)
-        precondition(direct.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes)
+        precondition(direct.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) == bytes && recovered == bytes)
         precondition(studio.exportNotice == nil)
-        print("Copy GIF matched the selection preview and cancellation preserved the previous clipboard")
+        print("Copy GIF matched the selection preview. Cancellation and export preserved newer clipboard items.")
         let pasteboard = NSPasteboard.withUniqueName()
-        try studio.preview?.copyGIF(to: pasteboard)
+        let copied = try studio.preview?.copyGIF(to: ClipboardRequest(pasteboard))
+        precondition(copied == true)
         do {
             try await studio.savePreview(to: folder.appendingPathComponent("missing/export.gif"))
             throw MediaError("Saving to a missing folder succeeded.")
@@ -203,12 +213,20 @@ private func checkFrameExport(_ studio: Studio, folder: URL) async throws {
     precondition(unchanged == sentinel)
 
     pasteboard.setString("Before copy", forType: .string)
-    studio.exportFrame(to: .clipboard(pasteboard))
+    studio.exportFrame(to: .clipboard(ClipboardRequest(pasteboard)))
     studio.cancel()
     await studio.work?.value
     precondition(pasteboard.string(forType: .string) == "Before copy" && studio.exportNotice == nil)
 
-    studio.exportFrame(to: .clipboard(pasteboard))
+    studio.exportFrame(to: .clipboard(ClipboardRequest(pasteboard)))
+    pasteboard.clearContents()
+    pasteboard.setString("Newer copy", forType: .string)
+    await studio.work?.value
+    guard pasteboard.string(forType: .string) == "Newer copy", studio.exportNotice == .clipboardChanged else {
+        throw MediaError("A PNG export replaced newer clipboard content without warning.")
+    }
+
+    studio.exportFrame(to: .clipboard(ClipboardRequest(pasteboard)))
     await studio.work?.value
     guard let png = pasteboard.data(forType: .png), let image = NSBitmapImageRep(data: png) else {
         throw MediaError(studio.error ?? "Could not read the PNG from the test clipboard.")

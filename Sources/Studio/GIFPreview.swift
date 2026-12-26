@@ -34,6 +34,10 @@ struct GIFPreview: View {
                     .keyboardShortcut(.cancelAction)
             }.padding()
             Divider()
+            if file.clipboardChanged && !copied {
+                Label("The clipboard changed during export. Choose Copy GIF to replace it.", systemImage: "info.circle")
+                    .padding(.top, 10)
+            }
             if let frames {
                 GIFPlayback(frames: frames, reference: reference, comparing: $comparing,
                             displayed: $displayed, error: $error)
@@ -93,8 +97,8 @@ struct GIFPreview: View {
 
     private func copyGIF() {
         do {
-            try file.copyGIF(to: .general)
-            copied = true
+            copied = try file.copyGIF(to: .general)
+            if !copied { error = "The clipboard changed. Choose Copy GIF again to replace it." }
         } catch { self.error = error.localizedDescription }
     }
 }

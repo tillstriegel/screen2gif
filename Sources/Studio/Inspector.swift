@@ -182,7 +182,7 @@ struct GIFQuickActions: View {
             }
             .accessibilityLabel("Preview GIF")
             .help("Check the encoded GIF before saving (⌘P)")
-            Button { studio.export(.copyGIF) } label: {
+            Button { studio.export(.copyGIF(.general)) } label: {
                 Label("Copy GIF", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity)
             }
             .help("Copy the animated GIF without saving a file (⇧⌘C)")

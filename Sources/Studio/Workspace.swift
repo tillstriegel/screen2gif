@@ -73,7 +73,7 @@ struct Workspace: View {
         }
         .overlay(alignment: .top) {
             if let notice = studio.exportNotice, studio.available {
-                Label(notice, systemImage: "checkmark.circle.fill")
+                Label(notice.message, systemImage: notice.icon)
                     .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
                     .shadow(color: .black.opacity(0.18), radius: 8, y: 3)

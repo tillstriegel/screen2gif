@@ -24,7 +24,7 @@ final class Studio: ObservableObject {
     private var sessions: [UUID: EditingSession] = [:]
     @Published var error: String?
     @Published var busy: MediaProgress?
-    @Published var exportNotice: String?
+    @Published var exportNotice: ExportNotice?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
     @Published var cropAspect = FrameAspect.free
