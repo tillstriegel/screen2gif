@@ -135,4 +135,51 @@ struct GIFTests {
         #expect(abs(frames.delays.reduce(0, +) - 1.45) < 0.001)
         #expect(frames.playCount == 0)
     }
+
+    @Test func aSmallSizeOverrunKeepsMostOfTheRequestedWidth() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = directory.appendingPathComponent("source.mov")
+        let writer = try FrameWriter(url: movie, width: 320, height: 180, fps: 10, realTime: false)
+        let context = try #require(CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for frame in 0..<10 {
+            for y in stride(from: 0, to: 180, by: 4) {
+                for x in stride(from: 0, to: 320, by: 4) {
+                    let value = CGFloat((x * 17 + y * 31 + frame * 53) % 251) / 250
+                    context.setFillColor(red: value, green: CGFloat(y) / 180, blue: CGFloat(x) / 320, alpha: 1)
+                    context.fill(CGRect(x: x, y: y, width: 4, height: 4))
+                }
+            }
+            try await writer.appendWhenReady(try #require(context.makeImage()))
+        }
+        try await writer.finish()
+        var settings = ExportSettings()
+        settings.width = 288
+        settings.fps = 10
+        let size = CGSize(width: 320, height: 180)
+        let timeline = Timeline(duration: 1)
+        let reference = try await Export.prepare(source: movie, size: size, timeline: timeline,
+                                                 settings: settings, engine: .builtIn)
+        let limit = reference.result.bytes - 1
+        settings.targetMB = Double(limit) / 1_000_000
+        let fitted = try await Export.prepare(source: movie, size: size, timeline: timeline,
+                                              settings: settings, engine: .builtIn)
+        let decoded = try await GIFFrames(url: fitted.url)
+        #expect(decoded.bytes <= limit)
+        #expect(decoded.size.width >= 270)
+        #expect(decoded.delays.count == 10)
+
+        let destination = directory.appendingPathComponent("existing.gif")
+        let original = Data("Keep this file".utf8)
+        try original.write(to: destination)
+        settings.targetMB = 0.000001
+        await #expect(throws: MediaError.self) {
+            try await Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                    destination: destination, engine: .builtIn)
+        }
+        #expect(try Data(contentsOf: destination) == original)
+    }
 }

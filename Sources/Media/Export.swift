@@ -154,20 +154,22 @@ public enum Export {
             let bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
             guard bytes > 0 else { throw MediaError("The selected range has no video frames.") }
             let budget = current.targetMB * 1_000_000
-            if !video && budget > 0 && Double(bytes) > budget && attempt < 6 {
-                let factor = min(0.89, sqrt(budget / Double(bytes)) * 0.93)
-                let nextWidth = max(64, Int(dimensions.width * factor))
-                guard CGFloat(nextWidth) < dimensions.width else {
+            if !video && budget > 0 && Double(bytes) > budget {
+                let minimum = 64
+                guard dimensions.width > CGFloat(minimum), attempt < 6 else {
                     throw MediaError("Cannot fit this clip in the target size. Increase the limit or trim the clip.")
                 }
+                // GIF size grows more slowly than pixel count on screen recordings.
+                // Keep a small margin on a near miss. Shrink more aggressively
+                // after repeated misses and reserve the last pass for the minimum.
+                let exponent = 0.6 + Double(attempt - 1) * 0.1
+                let factor = pow(budget / Double(bytes), exponent) * 0.98
+                let nextWidth = attempt == 5 ? minimum : max(minimum, Int(dimensions.width * factor))
                 current.width = nextWidth
                 attempt += 1
                 progress(MediaProgress("Trying a smaller GIF", detail: "Width \(nextWidth) px", fraction: 0))
                 try files.removeItem(at: output)
                 continue
-            }
-            if !video && budget > 0 && Double(bytes) > budget {
-                throw MediaError("The GIF still exceeds the limit. Reduce the frame rate or increase the target.")
             }
             try Task.checkCancellation()
             let result = ExportResult(bytes: bytes, size: dimensions, settings: current)
