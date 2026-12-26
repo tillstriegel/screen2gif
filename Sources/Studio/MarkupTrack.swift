@@ -45,24 +45,27 @@ struct MarkTimingDrag {
 struct MarkupTrack: View {
     @ObservedObject var studio: Studio
     let mark: Annotation
-    let duration: Double
+    let window: TimelineWindow
     @State private var gesture: MarkTimingDrag?
     @State private var draft: Range<Double>?
 
     var body: some View {
         GeometryReader { proxy in
-            let scale = proxy.size.width / duration
+            let scale = max(proxy.size.width, 1) / window.length
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 5).fill(.secondary.opacity(0.1))
                 ForEach(mark.ranges.indices, id: \.self) { i in
                     let range = gesture?.index == i ? (draft ?? mark.ranges[i]) : mark.ranges[i]
-                    let width = max(2, (range.upperBound - range.lowerBound) * scale)
-                    segment(range, width: width).offset(x: range.lowerBound * scale)
+                    let visible = range.clamped(to: window.range)
+                    if !visible.isEmpty {
+                        let width = max(2, (visible.upperBound - visible.lowerBound) * scale)
+                        segment(range, width: width).offset(x: window.x(visible.lowerBound, width: proxy.size.width))
+                    }
                 }
                 DragSurface(cursor: .openHand, changed: { drag in
                     if gesture == nil {
-                        let time = drag.startLocation.x / scale
-                        gesture = MarkTimingDrag(ranges: mark.ranges, time: time, duration: duration, margin: 8 / scale)
+                        let time = window.time(at: drag.startLocation.x, width: proxy.size.width)
+                        gesture = MarkTimingDrag(ranges: mark.ranges, time: time, duration: window.duration, margin: 8 / scale)
                         guard gesture != nil else { return }
                         studio.playback.pause()
                         studio.markup?.drawing = true
@@ -91,7 +94,7 @@ struct MarkupTrack: View {
             .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(tint, lineWidth: 1) }
             .overlay {
                 HStack(spacing: 3) {
-                    if width > 16 { grip }
+                    if width > 16 && window.shows(range.lowerBound) { grip }
                     Spacer(minLength: 0)
                     ViewThatFits(in: .horizontal) {
                         Label(mark.kind.title + "  " + timecode(range.lowerBound) + " – " + timecode(range.upperBound),
@@ -101,7 +104,7 @@ struct MarkupTrack: View {
                         Color.clear
                     }.font(.caption.weight(.medium).monospacedDigit())
                     Spacer(minLength: 0)
-                    if width > 16 { grip }
+                    if width > 16 && window.shows(range.upperBound) { grip }
                 }.padding(.horizontal, 4)
             }.frame(width: width).clipped()
     }

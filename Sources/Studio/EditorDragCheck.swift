@@ -60,7 +60,8 @@ func checkClipSurface(_ studio: Studio) throws {
     timeline.split(at: 1)
     timeline.split(at: 2)
     studio.replace(timeline)
-    let view = ClipStrip(studio: studio, timeline: timeline, selection: studio.playback.selection)
+    let view = ClipStrip(studio: studio, timeline: timeline, selection: studio.playback.selection,
+                         window: studio.playback.timelineWindow)
     try dragSurface(view, size: CGSize(width: 600, height: 22)) { surface in
         let first = CGPoint(x: 100, y: 10)
         drag(surface, from: first, to: first)
@@ -133,7 +134,7 @@ func checkMarkupSurface(_ studio: Studio) throws {
     precondition(studio.selectedMark == nil && studio.current!.timeline.annotations.count == 3)
     studio.selectMark(studio.current!.timeline.annotations.last)
     let active = studio.selectedMark!
-    let track = MarkupTrack(studio: studio, mark: active, duration: 3)
+    let track = MarkupTrack(studio: studio, mark: active, window: studio.playback.timelineWindow)
     let historyBeforeDrag = studio.undoStack.count
     try dragSurface(track, size: CGSize(width: 600, height: 22)) { surface in
         drag(surface, from: CGPoint(x: 200, y: 10), to: CGPoint(x: 300, y: 10))
@@ -143,8 +144,19 @@ func checkMarkupSurface(_ studio: Studio) throws {
     precondition(studio.undoStack.count == historyBeforeDrag + 1)
     studio.undo()
     precondition(studio.selectedMark == active)
+    studio.playback.zoom(by: 2)
+    let zoom = studio.playback.timelineWindow
+    let closer = MarkupTrack(studio: studio, mark: active, window: zoom)
+    try dragSurface(closer, size: CGSize(width: 600, height: 22)) { surface in
+        let x = zoom.x(0.9, width: surface.bounds.width)
+        drag(surface, from: CGPoint(x: x, y: 10), to: CGPoint(x: x + 120, y: 10))
+    }
+    precondition(studio.selectedMark?.ranges == [(0.4 + 0.3)..<2])
+    studio.undo()
+    precondition(studio.selectedMark == active && studio.playback.timelineWindow == zoom)
+    studio.playback.fitTimeline()
     studio.toggleMarkup()
-    let ruler = TimelineRuler(playback: studio.playback, duration: 3)
+    let ruler = TimelineRuler(playback: studio.playback)
     try dragSurface(ruler, size: CGSize(width: 600, height: 22)) { surface in
         let selection = studio.playback.selection
         drag(surface, from: CGPoint(x: 100, y: 10), to: CGPoint(x: 450, y: 10))
@@ -155,5 +167,44 @@ func checkMarkupSurface(_ studio: Studio) throws {
     let saved = try Project.loadAll()
     precondition(saved.first?.timeline == studio.current?.timeline)
     print("Markup draw, move, resize, nudge, undo, timing, captions, ruler and reload passed")
+}
+
+@MainActor
+func checkTimelineZoom(_ studio: Studio) throws {
+    let playback = studio.playback
+    var timeline = Timeline(duration: 3)
+    timeline.split(at: 1)
+    timeline.split(at: 2)
+    studio.replace(timeline, at: 1.5, selection: 1.2..<1.8)
+    studio.selectionOnly = true
+    playback.zoom(by: 2)
+    precondition(playback.timelineWindow.range == 0.75..<2.25)
+    let strip = Filmstrip(playback: playback, timeline: timeline, sourceSize: studio.current!.size)
+    try dragSurface(strip, size: CGSize(width: 612, height: 60)) { surface in
+        drag(surface, from: CGPoint(x: 100, y: 30), to: CGPoint(x: 300, y: 30))
+    }
+    precondition(playback.position == 1.5 && playback.selection == 1..<1.5)
+    try dragSurface(TimelineOverview(playback: playback), size: CGSize(width: 750, height: 20)) { surface in
+        let middle = CGPoint(x: surface.bounds.midX, y: 10)
+        drag(surface, from: middle, to: CGPoint(x: middle.x * 1.5, y: 10))
+    }
+    precondition(playback.timelineWindow.range == 1.5..<3)
+    precondition(playback.position == 1.5 && playback.selection == 1..<1.5 && studio.selectionOnly)
+    let clips = ClipStrip(studio: studio, timeline: timeline, selection: playback.selection,
+                          window: playback.timelineWindow)
+    try dragSurface(clips, size: CGSize(width: 600, height: 22)) { surface in
+        let click = CGPoint(x: 60, y: 10)
+        drag(surface, from: click, to: click)
+    }
+    precondition(playback.selection == 1..<2 && playback.position == 1)
+    precondition(playback.timelineWindow.shows(1))
+    let window = playback.timelineWindow
+    studio.edit(.trim)
+    precondition(!playback.timelineWindow.zoomed)
+    studio.undo()
+    precondition(playback.timelineWindow == window && playback.selection == 1..<2)
+    playback.toggleZoom()
+    precondition(!playback.timelineWindow.zoomed && studio.selectionOnly)
+    print("Zoomed filmstrip, overview pan, partial clip selection, markup timing and undo passed")
 }
 #endif

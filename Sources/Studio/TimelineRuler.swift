@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TimelineRuler: View {
     @ObservedObject var playback: Playback
-    let duration: Double
 
     // Space labels by at least 60 points and keep the interval easy to read.
     static func interval(duration: Double, width: CGFloat) -> Double {
@@ -13,15 +12,18 @@ struct TimelineRuler: View {
     }
 
     var body: some View {
+        let window = playback.timelineWindow
         GeometryReader { proxy in
             Canvas { graphics, size in
-                guard duration.isFinite, duration > 0 else { return }
-                let interval = Self.interval(duration: duration, width: size.width)
+                guard window.length > 0 else { return }
+                let interval = Self.interval(duration: window.length, width: size.width)
                 let step = interval / 5
-                let scale = size.width / duration
-                for index in 0...Int(duration / step) {
+                let start = Int(window.range.lowerBound / step)
+                let end = Int(window.range.upperBound / step)
+                for index in start...end {
                     let seconds = Double(index) * step
-                    let x = seconds * scale
+                    let x = window.x(seconds, width: size.width)
+                    guard x >= 0 else { continue }
                     let major = index.isMultiple(of: 5)
                     let tick = CGRect(x: x, y: major ? 14 : 18, width: 1, height: major ? 8 : 4)
                     graphics.fill(Path(tick), with: .color(.secondary.opacity(major ? 0.8 : 0.35)))
@@ -33,7 +35,7 @@ struct TimelineRuler: View {
             }
             DragSurface(cursor: .pointingHand, changed: { drag in
                 playback.pause()
-                playback.seek(duration * drag.location.x / max(1, proxy.size.width))
+                playback.seek(window.time(at: drag.location.x, width: proxy.size.width))
             })
         }.frame(height: 22).help("Drag along the ruler to scrub without changing the selection.")
     }

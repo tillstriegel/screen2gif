@@ -13,6 +13,7 @@ final class Studio: ObservableObject {
         let selectionOnly: Bool
         let width: Int
         let selectedMark: UUID?
+        let window: TimelineWindow
     }
     @Published private(set) var undoStack: [EditState] = []
     @Published private(set) var redoStack: [EditState] = []
@@ -110,7 +111,7 @@ final class Studio: ObservableObject {
         redoStack = session?.redo ?? []
         cropping = false
         markup = nil
-        playback.load(current, at: session?.state.position ?? 0, failed: report)
+        playback.load(current, at: session?.state.position ?? 0, window: session?.state.window, failed: report)
         if let session { playback.selection = session.state.selection }
     }
 
@@ -134,7 +135,8 @@ final class Studio: ObservableObject {
     private var editState: EditState? {
         guard let project = current else { return nil }
         return EditState(timeline: project.timeline, position: playback.position, selection: playback.selection,
-                         selectionOnly: selectionOnly, width: project.settings.width, selectedMark: markup?.selected)
+                         selectionOnly: selectionOnly, width: project.settings.width, selectedMark: markup?.selected,
+                         window: playback.timelineWindow)
     }
 
     func split() {
@@ -160,7 +162,8 @@ final class Studio: ObservableObject {
         guard let old = editState, old.timeline != timeline else { return }
         let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,
                               selectionOnly: selection != nil && selectionOnly, width: old.width,
-                              selectedMark: old.selectedMark)
+                              selectedMark: old.selectedMark,
+                              window: old.window.afterEdit(duration: timeline.duration, playhead: time))
         guard restore(state) else { return }
         undoStack.append(old)
         redoStack.removeAll()
@@ -180,9 +183,10 @@ final class Studio: ObservableObject {
         if old?.clips == state.timeline.clips && old?.crop == state.timeline.crop {
             // A markup change does not replace the movie under the playhead.
             playback.pause()
-            if playback.position != state.position { playback.seek(state.position) }
+            playback.show(state.window)
+            if playback.position != state.position { playback.seek(state.position, reveal: false) }
         } else {
-            playback.load(current, at: state.position, failed: report)
+            playback.load(current, at: state.position, window: state.window, failed: report)
         }
         if markup != nil {
             let selected = state.timeline.annotations.first { $0.id == state.selectedMark }

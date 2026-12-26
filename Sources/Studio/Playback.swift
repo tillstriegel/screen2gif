@@ -11,7 +11,9 @@ final class Playback: ObservableObject {
         let image: CGImage
         let time: Double
     }
-    @Published var frames: [Thumbnail] = []
+    static let thumbnailCount = 14
+    @Published private(set) var frames: [Int: Thumbnail] = [:]
+    @Published private(set) var timelineWindow = TimelineWindow(duration: 0)
     @Published var selection = 0.0..<1.0 {
         didSet { if playingSelection && selection != oldValue { pause() } }
     }
@@ -20,7 +22,8 @@ final class Playback: ObservableObject {
     private var observer: Any?
     private var end: NSObjectProtocol?
     private var loading: Task<Void, Never>?
-    private var duration = 0.0
+    private var thumbnails: Task<Void, Never>?
+    private var duration: Double { timelineWindow.duration }
     private var stepper: FrameStepper?
     private var pendingSeek = 0.0
 
@@ -31,18 +34,22 @@ final class Playback: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self, self.playing, time.seconds.isFinite else { return }
                 self.position = min(time.seconds, self.duration)
+                self.revealPlayhead()
             }
         }
     }
 
-    func load(_ project: Project?, at time: Double = 0, failed: @escaping (Error) -> Void) {
+    func load(_ project: Project?, at time: Double = 0, window: TimelineWindow? = nil,
+              failed: @escaping (Error) -> Void) {
         pause()
         loading?.cancel()
+        thumbnails?.cancel()
         if let end { NotificationCenter.default.removeObserver(end) }
         player.replaceCurrentItem(with: nil)
-        frames = []
+        frames = [:]
         stepper = nil
-        duration = project?.timeline.duration ?? 0
+        let length = project?.timeline.duration ?? 0
+        timelineWindow = window.flatMap { $0.duration == length ? $0 : nil } ?? TimelineWindow(duration: length)
         selection = 0..<duration
         pendingSeek = min(time, duration)
         position = pendingSeek
@@ -55,7 +62,7 @@ final class Playback: ObservableObject {
                 stepper = movie.stepper
                 let item = AVPlayerItem(asset: composition)
                 player.replaceCurrentItem(with: item)
-                seek(pendingSeek)
+                seek(pendingSeek, reveal: false)
                 end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
                     object: item, queue: .main) { [weak self] _ in
                         MainActor.assumeIsolated {
@@ -70,26 +77,60 @@ final class Playback: ObservableObject {
                             }
                         }
                     }
-                let generator = AVAssetImageGenerator(asset: composition)
-                generator.maximumSize = CGSize(width: 200, height: 128)
-                generator.requestedTimeToleranceAfter = 0.08.mediaTime
-                generator.requestedTimeToleranceBefore = 0.08.mediaTime
-                for i in 0..<14 {
-                    try Task.checkCancellation()
-                    let t = duration * (Double(i) + 0.25) / 14
-                    let frame = try await generator.image(at: t.mediaTime)
-                    try Task.checkCancellation()
-                    frames.append(Thumbnail(image: frame.image, time: frame.actualTime.seconds))
-                }
+                loadThumbnails()
             } catch {
                 if !Task.isCancelled && player.currentItem == nil { failed(error) }
             }
         }
     }
 
-    func seek(_ time: Double) {
+    private func loadThumbnails() {
+        thumbnails?.cancel()
+        frames = [:]
+        guard let asset = player.currentItem?.asset else { return }
+        let window = timelineWindow
+        thumbnails = Task { [weak self] in
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.maximumSize = CGSize(width: 200, height: 128)
+            generator.requestedTimeToleranceAfter = .zero
+            generator.requestedTimeToleranceBefore = .zero
+            var images: [Int: Thumbnail] = [:]
+            for i in 0..<Self.thumbnailCount {
+                guard !Task.isCancelled else { return }
+                let offset = window.length * (Double(i) + 0.25) / Double(Self.thumbnailCount)
+                let time = window.range.lowerBound + offset
+                if let frame = try? await generator.image(at: time.frameTime) {
+                    images[i] = Thumbnail(image: frame.image, time: time)
+                }
+            }
+            if !Task.isCancelled { self?.frames = images }
+        }
+    }
+
+    func show(_ window: TimelineWindow) {
+        guard window.duration == duration, window != timelineWindow else { return }
+        timelineWindow = window
+        loadThumbnails()
+    }
+
+    func zoom(by factor: Double) { show(timelineWindow.zoom(by: factor, around: position)) }
+    func zoomToSelection() { show(timelineWindow.focus(on: selection)) }
+    func fitTimeline() { show(TimelineWindow(duration: duration)) }
+
+    func toggleZoom() {
+        if timelineWindow.zoomed { fitTimeline() }
+        else if selection != 0..<duration { zoomToSelection() }
+        else { zoom(by: 2) }
+    }
+
+    private func revealPlayhead() {
+        if !timelineWindow.shows(position) { show(timelineWindow.centered(at: position)) }
+    }
+
+    func seek(_ time: Double, reveal: Bool = true) {
         position = min(max(0, time), duration)
         pendingSeek = position
+        if reveal { revealPlayhead() }
         let last = max(CMTime.zero, duration.mediaTime - CMTime(value: 1, timescale: 60_000))
         player.seek(to: min(position.frameTime, last), toleranceBefore: .zero, toleranceAfter: .zero)
     }

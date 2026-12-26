@@ -98,10 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 }
                 return nil
             }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "i": playback.mark(playback.position, start: true); return nil
+            case "o": playback.mark(playback.position, start: false); return nil
+            case "z": playback.toggleZoom(); return nil
+            default: break
+            }
             switch event.keyCode {
             case 49: playback.toggle(selectionOnly: event.modifierFlags.contains(.shift))
-            case 34: playback.mark(playback.position, start: true)
-            case 31: playback.mark(playback.position, start: false)
             case 123, 124:
                 let count = event.modifierFlags.contains(.shift) ? 10 : 1
                 playback.step(event.keyCode == 123 ? -count : count)
@@ -189,6 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(item("Trim to Selection", #selector(trim), "t"))
         edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
         edit.addItem(item("Reset Edits", #selector(resetEdits)))
+        let timeline = submenu("Timeline")
+        timeline.addItem(item("Zoom In", #selector(zoomIn), "+"))
+        timeline.addItem(item("Zoom Out", #selector(zoomOut), "-"))
+        timeline.addItem(item("Zoom to Selection", #selector(zoomSelection), "F"))
+        timeline.addItem(item("Fit Timeline", #selector(fitTimeline), "0"))
         let windows = submenu("Window")
         windows.addItem(item("Show Library", #selector(show), "l"))
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -200,6 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
         case #selector(previewGIF), #selector(exportGIF): return studio.canExport
+        case #selector(zoomIn): return editing && studio.playback.timelineWindow.canZoomIn
+        case #selector(zoomOut), #selector(fitTimeline): return editing && studio.playback.timelineWindow.zoomed
+        case #selector(zoomSelection):
+            return editing && studio.playback.selection != 0..<studio.playback.timelineWindow.duration
         case #selector(markup):
             item.title = studio.markup == nil ? "Show Markup" : "Hide Markup"
             return editing
@@ -257,6 +270,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
+    @objc func zoomIn() { studio.playback.zoom(by: 2) }
+    @objc func zoomOut() { studio.playback.zoom(by: 0.5) }
+    @objc func zoomSelection() { studio.playback.zoomToSelection() }
+    @objc func fitTimeline() { studio.playback.fitTimeline() }
     @objc func duplicateProject() {
         if let project = studio.current { studio.duplicateProject(project) }
     }

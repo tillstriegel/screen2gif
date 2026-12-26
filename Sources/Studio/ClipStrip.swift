@@ -6,35 +6,43 @@ struct ClipStrip: View {
     let studio: Studio
     let timeline: Timeline
     let selection: Range<Double>
+    let window: TimelineWindow
     @State private var dragged: Int?
     @State private var insertion: Int?
 
     var body: some View {
         let ranges = timeline.clipRanges
+        let visible = ranges.indices.filter { window.range.overlaps(ranges[$0]) }
         GeometryReader { proxy in
-            let scale = proxy.size.width / timeline.duration
+            let scale = proxy.size.width / window.length
             ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
-                    ForEach(ranges.indices, id: \.self) { index in
-                        let range = ranges[index]
+                    ForEach(visible, id: \.self) { index in
+                        let range = ranges[index].clamped(to: window.range)
                         let width = (range.upperBound - range.lowerBound) * scale
-                        clip(index, range: range, width: width)
+                        clip(index, range: ranges[index], width: width)
                     }
                 }
                 if let insertion {
                     let time = insertion < ranges.count ? ranges[insertion].lowerBound : timeline.duration
-                    Capsule().fill(Color.studio).frame(width: 4, height: 28).offset(x: time * scale - 2)
+                    let x = window.x(time, width: proxy.size.width)
+                    Capsule().fill(Color.studio).frame(width: 4, height: 28)
+                        .offset(x: min(proxy.size.width, max(0, x)) - 2)
                 }
             }.frame(width: proxy.size.width, height: 22)
                 .overlay {
                     DragSurface(cursor: dragged == nil ? .openHand : .closedHand, changed: { drag in
                         guard scale > 0 else { return }
-                        let start = drag.startLocation.x / scale
-                        guard let index = ranges.firstIndex(where: { $0.contains(start) }) else { return }
+                        let start = window.time(at: drag.startLocation.x, width: proxy.size.width)
+                        guard let index = visible.first(where: { ranges[$0].contains(start) }),
+                              let last = visible.last else { return }
                         if dragged == nil { studio.playback.pause() }
                         dragged = index
-                        let time = drag.location.x / scale
-                        let boundary = ranges.firstIndex { time < ($0.lowerBound + $0.upperBound) / 2 } ?? ranges.count
+                        let time = window.time(at: drag.location.x, width: proxy.size.width)
+                        let boundary = visible.first {
+                            let range = ranges[$0].clamped(to: window.range)
+                            return time < (range.lowerBound + range.upperBound) / 2
+                        } ?? (last + 1)
                         insertion = boundary == index || boundary == index + 1 ? nil : boundary
                     }, ended: { drag in
                         defer { dragged = nil; insertion = nil }

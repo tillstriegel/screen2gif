@@ -100,6 +100,7 @@ func checkExportWorkflow() async {
         try checkClipSurface(studio)
         checkPresets(studio)
         try checkMarkupSurface(studio)
+        try checkTimelineZoom(studio)
         try await checkRecovery(project)
         try await checkProjectCopies(studio)
         exit(0)
@@ -116,6 +117,8 @@ private func checkProjectCopies(_ studio: Studio) async throws {
     let redo = studio.redoStack.count
     studio.playback.seek(0.75)
     studio.playback.selection = 0.4..<1.7
+    studio.playback.zoomToSelection()
+    let window = studio.playback.timelineWindow
     studio.selectionOnly = true
     studio.duplicateProject(original)
     await studio.work?.value
@@ -128,6 +131,7 @@ private func checkProjectCopies(_ studio: Studio) async throws {
     let originalBytes = try Data(contentsOf: original.movie)
     precondition(copiedBytes == originalBytes)
     precondition(!studio.selectionOnly && studio.undoStack.isEmpty && studio.redoStack.isEmpty)
+    precondition(!studio.playback.timelineWindow.zoomed)
     studio.playback.selection = 0.2..<1.2
     studio.edit(.trim)
     let trimmed = studio.current!
@@ -136,6 +140,7 @@ private func checkProjectCopies(_ studio: Studio) async throws {
     precondition(studio.projects.first?.id == original.id && studio.current == trimmed)
     studio.select(studio.projects.first)
     precondition(studio.playback.position == 0.75 && studio.playback.selection == 0.4..<1.7)
+    precondition(studio.playback.timelineWindow == window)
     precondition(studio.selectionOnly && studio.undoStack.count == history && studio.redoStack.count == redo)
     precondition(studio.current!.timeline == original.timeline)
     studio.select(trimmed)
