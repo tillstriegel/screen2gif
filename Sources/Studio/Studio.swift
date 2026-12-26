@@ -198,14 +198,15 @@ final class Studio: ObservableObject {
         replace(timeline, at: held.lowerBound, selection: held)
     }
 
-    func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil) {
+    func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil,
+                 extendingLastEdit: Bool = false) {
         guard let old = editState, old.timeline != timeline else { return }
         let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,
                               selectionOnly: selection != nil && selectionOnly, width: old.width,
                               selectedMark: old.selectedMark,
                               window: old.window.afterEdit(duration: timeline.duration, playhead: time))
         guard restore(state) else { return }
-        undoStack.append(old)
+        if !extendingLastEdit || undoStack.isEmpty { undoStack.append(old) }
         redoStack.removeAll()
     }
 

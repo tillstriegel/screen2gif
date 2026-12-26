@@ -9,6 +9,7 @@ struct MarkupSession {
     var drawing = false
     var stepNumber = 1
     var dimsBackground = false
+    var nudging = false
 }
 
 struct CaptionDraft: Identifiable {
@@ -115,10 +116,10 @@ extension Studio {
         }
     }
 
-    func saveMark(_ mark: Annotation, during range: Range<Double>? = nil) {
+    func saveMark(_ mark: Annotation, during range: Range<Double>? = nil, continuingNudge: Bool = false) {
         guard var timeline = current?.timeline, mark.isValid else { return }
         timeline.setAnnotation(mark, during: range)
-        replace(timeline, at: playback.position, selection: playback.selection)
+        replace(timeline, at: playback.position, selection: playback.selection, extendingLastEdit: continuingNudge)
         if let saved = current?.timeline.annotations.first(where: { $0.id == mark.id }) { selectMark(saved) }
     }
 
@@ -136,10 +137,15 @@ extension Studio {
         if let mark = current?.timeline.annotations.first(where: { $0.id == id }) { selectMark(mark) }
     }
 
-    func nudgeMark(x: CGFloat, y: CGFloat) {
+    func nudgeMark(x: CGFloat, y: CGFloat, repeating: Bool = false) {
         guard let mark = selectedMark, let size = current?.size else { return }
         let moved = mark.moved(dx: x, dy: y, in: size)
-        if moved != mark { saveMark(moved) }
+        guard moved != mark else { return }
+        // A new selection, undo or other edit starts a fresh markup session.
+        // Group only the key repeats that follow a successful nudge.
+        saveMark(moved, continuingNudge: repeating && markup?.nudging == true)
+        let saved = selectedMark == moved
+        markup?.nudging = saved
     }
 
     func duplicateMark() {

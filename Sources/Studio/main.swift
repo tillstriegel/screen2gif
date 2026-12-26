@@ -79,10 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 if self.studio.selectedMark != nil {
                     let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
                     switch event.keyCode {
-                    case 123: self.studio.nudgeMark(x: -step, y: 0); return nil
-                    case 124: self.studio.nudgeMark(x: step, y: 0); return nil
-                    case 125: self.studio.nudgeMark(x: 0, y: step); return nil
-                    case 126: self.studio.nudgeMark(x: 0, y: -step); return nil
+                    case 123: self.studio.nudgeMark(x: -step, y: 0, repeating: event.isARepeat); return nil
+                    case 124: self.studio.nudgeMark(x: step, y: 0, repeating: event.isARepeat); return nil
+                    case 125: self.studio.nudgeMark(x: 0, y: step, repeating: event.isARepeat); return nil
+                    case 126: self.studio.nudgeMark(x: 0, y: -step, repeating: event.isARepeat); return nil
                     default: break
                     }
                 }

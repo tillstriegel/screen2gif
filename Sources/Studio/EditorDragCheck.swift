@@ -137,6 +137,20 @@ func checkMarkupSurface(_ studio: Studio) throws {
     studio.redo()
     studio.nudgeMark(x: 1, y: -10)
     precondition(studio.selectedMark?.bounds.origin == CGPoint(x: 101, y: 64))
+    let afterTap = studio.undoStack.count
+    studio.nudgeMark(x: 1, y: 0)
+    for _ in 0..<12 { studio.nudgeMark(x: 1, y: 0, repeating: true) }
+    precondition(studio.undoStack.count == afterTap + 1 && studio.selectedMark?.bounds.minX == 114)
+    studio.undo()
+    precondition(studio.selectedMark?.bounds.minX == 101)
+    studio.redo()
+    precondition(studio.selectedMark?.bounds.minX == 114)
+    studio.undo()
+    // A repeat arriving after Undo must not extend the earlier tap.
+    studio.nudgeMark(x: 1, y: 0, repeating: true)
+    precondition(studio.undoStack.count == afterTap + 1 && studio.redoStack.isEmpty)
+    studio.undo()
+    precondition(studio.selectedMark?.bounds.minX == 101)
 
     studio.chooseTool(.arrow)
     try draw(CGPoint(x: 164, y: 82), CGPoint(x: 120, y: 82))
