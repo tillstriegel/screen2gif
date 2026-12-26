@@ -54,9 +54,10 @@ struct Project: Identifiable, Codable, Equatable {
         return lastExport
     }
 
-    mutating func recordExport(_ url: URL, bytes: Int, size: CGSize, selectionOnly: Bool) {
+    mutating func recordExport(_ url: URL, bytes: Int, size: CGSize, selectionOnly: Bool,
+                               preview: PreviewSource? = nil) {
         lastExport = url
-        exportInfo = SavedExport(url: url, bytes: bytes, size: size, selectionOnly: selectionOnly)
+        exportInfo = SavedExport(url: url, bytes: bytes, size: size, selectionOnly: selectionOnly, preview: preview)
     }
 
     static func loadAll() throws -> [Project] {

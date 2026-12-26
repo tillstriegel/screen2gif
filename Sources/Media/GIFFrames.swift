@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -13,16 +14,32 @@ public actor GIFFrames {
     private let source: CGImageSource
     private var canvas: GIFCanvas?
 
-    public init(url: URL) async throws {
-        try await self.init(url: url, draft: nil)
+    public init(url: URL, matching checksum: Data? = nil) async throws {
+        guard let checksum else {
+            try await self.init(url: url, encoded: nil)
+            return
+        }
+        // Check the same snapshot used for metadata, drawing and frame navigation.
+        // A different file could have replaced the export at this path.
+        try Task.checkCancellation()
+        let data = try Data(contentsOf: url)
+        guard Data(SHA256.hash(data: data)) == checksum else {
+            throw MediaError("The saved GIF changed. Export again to preview this project.")
+        }
+        try await self.init(url: url, encoded: data)
     }
 
     public init(preview: EncodedMedia) async throws {
-        try await self.init(url: preview.url, draft: preview)
+        let data = try Data(contentsOf: preview.url, options: .mappedIfSafe)
+        try await self.init(url: preview.url, encoded: data)
     }
 
-    private init(url: URL, draft: EncodedMedia?) async throws {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+    private init(url: URL, encoded: Data?) async throws {
+        try Task.checkCancellation()
+        let input: CGImageSource?
+        if let encoded { input = CGImageSourceCreateWithData(encoded as CFData, nil) }
+        else { input = CGImageSourceCreateWithURL(url as CFURL, nil) }
+        guard let source = input,
               CGImageSourceGetType(source) == UTType.gif.identifier as CFString, CGImageSourceGetCount(source) > 0,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -31,7 +48,8 @@ public actor GIFFrames {
         }
         self.source = source
         size = CGSize(width: width, height: height)
-        bytes = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+        if let encoded { bytes = encoded.count }
+        else { bytes = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0 }
         let global = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
         let gif = global?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
         playCount = gif?[kCGImagePropertyGIFLoopCount] as? Int ?? 1
@@ -48,8 +66,8 @@ public actor GIFFrames {
             return Double(ticks) / 100
         }
         duration = Double(ticks) / 100
-        if let draft, size == draft.result.size {
-            canvas = try? GIFCanvas(url: url, size: size, count: delays.count)
+        if let encoded {
+            canvas = try? GIFCanvas(data: encoded, size: size, count: delays.count)
             try Task.checkCancellation()
         }
     }

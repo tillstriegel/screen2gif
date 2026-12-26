@@ -12,8 +12,8 @@ final class GIFCanvas {
     private var position = -1
     private var checkpoints = Checkpoints()
 
-    init(url: URL, size: CGSize, count: Int) throws {
-        var input = try GIFOutput(url)
+    init(data: Data, size: CGSize, count: Int) throws {
+        var input = try GIFOutput(data: data)
         guard size == CGSize(width: input.width, height: input.height) else { throw GIFOutput.invalid }
         width = input.width
         height = input.height

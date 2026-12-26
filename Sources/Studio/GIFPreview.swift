@@ -62,7 +62,7 @@ struct GIFPreview: View {
             .task {
                 do {
                     if let draft = file.draft { frames = try await GIFFrames(preview: draft) }
-                    else { frames = try await GIFFrames(url: file.url) }
+                    else { frames = try await GIFFrames(url: file.url, matching: file.source?.gifSHA256) }
                 } catch { self.error = error.localizedDescription }
             }
             .alert("GIF preview", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

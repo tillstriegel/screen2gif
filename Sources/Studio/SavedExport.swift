@@ -6,13 +6,15 @@ struct SavedExport: Codable, Equatable {
     let bytes: Int
     let size: CGSize
     let selectionOnly: Bool
+    let preview: PreviewSource?
     private let modified: Date
 
-    init?(url: URL, bytes: Int, size: CGSize, selectionOnly: Bool) {
+    init?(url: URL, bytes: Int, size: CGSize, selectionOnly: Bool, preview: PreviewSource? = nil) {
         guard let date = Self.modificationDate(of: url, bytes: bytes) else { return nil }
         self.bytes = bytes
         self.size = size
         self.selectionOnly = selectionOnly
+        self.preview = preview
         self.modified = date
     }
 

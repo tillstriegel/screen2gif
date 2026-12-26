@@ -4,14 +4,23 @@ import UniformTypeIdentifiers
 
 /// Map the picture on screen back to its time in the edited project.
 /// The end pause changes the last delay, not the source position.
-struct PreviewSource {
+struct PreviewSource: Codable, Equatable {
     let start: Double
     let samples: Int
     let fps: Int
     let direction: ExportDirection
+    var gifSHA256: Data?
+
+    static func forExport(_ result: ExportResult, timeline: Timeline, start: Double) -> Self? {
+        guard let checksum = result.gifSHA256 else { return nil }
+        let settings = result.settings
+        return Self(start: start, samples: timeline.frameCount(fps: settings.fps), fps: settings.fps,
+                    direction: settings.direction, gifSHA256: checksum)
+    }
 
     func time(for frame: Int, count: Int) -> Double? {
-        guard fps > 0, samples > 0, count == direction.frameCount(for: samples),
+        guard start.isFinite, start >= 0, (1...50).contains(fps), samples > 0, samples <= count,
+              samples <= Int.max / 2, count == direction.frameCount(for: samples),
               (0..<count).contains(frame) else { return nil }
         let index: Int
         switch direction {
@@ -37,11 +46,11 @@ struct PreviewFile: Identifiable {
         url = draft.url
     }
 
-    init(saved url: URL) {
+    init(saved url: URL, source: PreviewSource? = nil) {
         self.url = url
         name = url.lastPathComponent
         draft = nil
-        source = nil
+        self.source = source
     }
 
     @MainActor
@@ -73,7 +82,8 @@ extension Studio {
     func previewLastExport(_ url: URL) {
         guard available else { return }
         playback.pause()
-        preview = PreviewFile(saved: url)
+        let source = current?.exportForSharing == url ? current?.exportInfo?.preview : nil
+        preview = PreviewFile(saved: url, source: source)
     }
 
     enum ExportAction { case previewGIF, copyGIF, gif, mp4 }
@@ -112,22 +122,20 @@ extension Studio {
                                              settings: project.settings, video: video, engine: engine, progress: progress)
                 }
                 try Task.checkCancellation()
+                let source = PreviewSource.forExport(file.result, timeline: timeline, start: start)
                 if let destination {
                     // The save replaces a file atomically. Stop offering
                     // cancellation once this final step has started.
                     work = nil
                     busy = MediaProgress(video ? "Saving MP4" : "Saving GIF")
                     try await Task.detached { try file.save(to: destination) }.value
-                    didExport(file.result, url: destination)
+                    didExport(file.result, url: destination, source: source)
                 } else if action == .copyGIF {
                     try PreviewFile(draft: file, name: name).copyGIF(to: pasteboard ?? .general)
                     let size = ByteCountFormatter.string(fromByteCount: Int64(file.result.bytes), countStyle: .file)
                     exportNotice = "GIF copied · \(size)"
                     complete()
                 } else {
-                    let settings = file.result.settings
-                    let source = PreviewSource(start: start, samples: timeline.frameCount(fps: settings.fps),
-                                               fps: settings.fps, direction: settings.direction)
                     preview = PreviewFile(draft: file, name: name, source: source)
                     complete()
                 }
@@ -220,7 +228,7 @@ extension Studio {
     }
 
     func savePreview(to url: URL) async throws {
-        guard let draft = preview?.draft else { return }
+        guard let preview, let draft = preview.draft else { return }
         busy = MediaProgress("Saving GIF")
         do {
             try await Task.detached { try draft.save(to: url) }.value
@@ -229,11 +237,13 @@ extension Studio {
             throw error
         }
         self.preview = nil
-        didExport(draft.result, url: url)
+        didExport(draft.result, url: url, source: preview.source)
     }
 
-    private func didExport(_ result: ExportResult, url: URL) {
-        update { $0.recordExport(url, bytes: result.bytes, size: result.size, selectionOnly: selectionOnly) }
+    private func didExport(_ result: ExportResult, url: URL, source: PreviewSource?) {
+        update {
+            $0.recordExport(url, bytes: result.bytes, size: result.size, selectionOnly: selectionOnly, preview: source)
+        }
         complete()
     }
 }

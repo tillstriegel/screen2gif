@@ -27,4 +27,10 @@ struct PreviewSourceTests {
             #expect(source.time(for: count, count: count) == nil)
         }
     }
+
+    @Test func invalidSavedFrameCountsCannotOverflowOnTheReturnTrip() {
+        let invalid = PreviewSource(start: 0, samples: Int.max, fps: 12, direction: .bounce)
+        #expect(invalid.time(for: 0, count: 10) == nil)
+        #expect(invalid.time(for: 0, count: Int.max) == nil)
+    }
 }

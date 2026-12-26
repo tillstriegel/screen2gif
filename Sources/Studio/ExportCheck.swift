@@ -85,9 +85,15 @@ func checkExportWorkflow() async {
         precondition(reloaded.first?.lastExport == export && reloaded.first?.timeline == expected.timeline)
         precondition(reloaded.first?.exportForSharing == export && reloaded.first?.exportInfo?.selectionOnly == true)
         try await checkFrameExport(studio, folder: folder)
+        studio.update { $0.settings.fps = 20 }
         studio.previewLastExport(export)
         precondition(studio.preview?.url == export && studio.preview?.draft == nil)
-        studio.preview = nil
+        precondition(studio.preview?.source?.gifSHA256?.count == 32)
+        precondition(studio.preview?.source == reloaded.first?.exportInfo?.preview)
+        studio.editPreviewFrame(8, count: 15)
+        precondition(studio.preview == nil && studio.playback.position == 1.3)
+        studio.update { $0.settings.fps = 10 }
+        studio.playback.seek(1.25)
         studio.export(.previewGIF)
         await studio.work?.value
         let retainedSheet = studio.preview!
@@ -414,7 +420,9 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     precondition(batch.saved.count == 2 && batch.failures.count == 1 && batch.remaining == [projects[1]])
     precondition(batch.failures[projects[1].id]?.contains(missing.lastPathComponent) == true)
     let first = batch.saved[projects[0].id]!
-    let frames = try await GIFFrames(url: first)
+    let savedSource = studio.projects.first { $0.id == projects[0].id }?.exportInfo?.preview
+    precondition(savedSource?.start == 0 && savedSource?.gifSHA256?.count == 32)
+    let frames = try await GIFFrames(url: first, matching: savedSource?.gifSHA256)
     precondition(frames.delays.count == Int(projects[0].seconds * 24))
     try files.moveItem(at: backup, to: missing)
     await run()

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import CoreGraphics
 
@@ -94,6 +95,7 @@ public struct ExportResult: Sendable {
     public let bytes: Int
     public let size: CGSize
     public let settings: ExportSettings
+    public let gifSHA256: Data?
 }
 
 public enum MediaEngine: Sendable {
@@ -221,7 +223,9 @@ public enum Export {
                 continue
             }
             try Task.checkCancellation()
-            let result = ExportResult(bytes: bytes, size: dimensions, settings: current)
+            let checksum = video ? nil : try Data(SHA256.hash(data: Data(contentsOf: output, options: .mappedIfSafe)))
+            try Task.checkCancellation()
+            let result = ExportResult(bytes: bytes, size: dimensions, settings: current, gifSHA256: checksum)
             return try EncodedMedia(output: output, result: result)
         }
     }

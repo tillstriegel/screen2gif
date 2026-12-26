@@ -1,7 +1,7 @@
 import Foundation
 
-/// Read only the encoders' fresh scratch files. Saved and imported GIFs
-/// can have other layouts, so they always use the system reader.
+/// Read only fresh encoder output and verified copies of those same bytes.
+/// Other GIFs can have different layouts, so they use the system reader.
 struct GIFOutput {
     static let invalid = MediaError("Cannot read the encoded GIF. Try a smaller width.")
 
@@ -19,8 +19,8 @@ struct GIFOutput {
     let width: Int
     let height: Int
 
-    init(_ url: URL) throws {
-        data = try Data(contentsOf: url, options: .mappedIfSafe)
+    init(data: Data) throws {
+        self.data = data
         guard data.starts(with: "GIF".utf8), data.count >= 13 else { throw Self.invalid }
         width = Int(data[6]) | Int(data[7]) << 8
         height = Int(data[8]) | Int(data[9]) << 8
@@ -92,7 +92,7 @@ extension GIFOutput {
     /// shorter LZW dictionaries only for these unusually compact frames.
     static func finish(_ url: URL, size: CGSize) throws {
         guard size.width * size.height >= 3_000_000 else { return }
-        var gif = try GIFOutput(url)
+        var gif = try GIFOutput(data: Data(contentsOf: url, options: .mappedIfSafe))
         try gif.writeChanges(to: url)
     }
 

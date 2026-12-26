@@ -121,8 +121,9 @@ extension Studio {
                     // A project copy contains the original footage. It must
                     // never replace the GIF or MP4 offered for quick sharing.
                     if let info {
+                        let source = PreviewSource.forExport(info, timeline: project.timeline, start: 0)
                         update(id: project.id) {
-                            $0.recordExport(url, bytes: info.bytes, size: info.size, selectionOnly: false)
+                            $0.recordExport(url, bytes: info.bytes, size: info.size, selectionOnly: false, preview: source)
                         }
                     }
                 } catch {

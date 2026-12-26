@@ -78,7 +78,7 @@ struct GIFTests {
         }
         try writer.finish()
         let gif = try await GIFFrames(url: url)
-        let canvas = try GIFCanvas(url: url, size: size, count: gif.delays.count)
+        let canvas = try GIFCanvas(data: Data(contentsOf: url), size: size, count: gif.delays.count)
         // Begin after a full refresh, then seek through cached and uncached frames.
         let retained = try canvas.image(at: 122)
         for index in [122, 8, 0, 57, 91, 52, 48, 47, 49, 60, 59, 120, 10, 123, 123] {
@@ -167,6 +167,17 @@ struct GIFTests {
         let saved = try await frames.image(at: 49)
         let displayed = try await preview.image(at: 49)
         #expect(try pixels(displayed) == pixels(saved))
+
+        let url = directory.appendingPathComponent("saved.gif")
+        try gif.save(to: url)
+        let checksum = try #require(gif.result.gifSHA256)
+        let reopened = try await GIFFrames(url: url, matching: checksum)
+        var changed = try Data(contentsOf: url)
+        changed[changed.count / 2] ^= 1
+        try changed.write(to: url)
+        await #expect(throws: MediaError.self) { try await GIFFrames(url: url, matching: checksum) }
+        let retained = try await reopened.image(at: 49)
+        #expect(try pixels(retained) == pixels(saved))
     }
 
     @Test func aSmallSizeOverrunKeepsMostOfTheRequestedWidth() async throws {
