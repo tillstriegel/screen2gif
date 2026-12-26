@@ -145,7 +145,8 @@ func checkExportWorkflow() async {
         precondition(studio.current?.settings.width == expected.settings.width)
         studio.select(nil)
         studio.select(studio.projects.first)
-        precondition(!studio.selectionOnly && studio.playback.selection == 0..<studio.current!.timeline.duration)
+        precondition(studio.selectionOnly && studio.playback.selection == 0.5..<1.25)
+        precondition(studio.undoStack.isEmpty && studio.redoStack.isEmpty)
         print("Selection preview, cancellation, retry, exact save, clipboard, cleanup and project reload passed")
         print("Speed, crop, undo, redo and selection history passed")
         try await checkSelectionPlayback(studio.playback)
@@ -637,9 +638,25 @@ private func checkProjectCopies(_ studio: Studio) async throws {
     precondition(studio.current == trimmed && studio.undoStack.count == 1 && !studio.selectionOnly)
     studio.undo()
     precondition(studio.current!.timeline == original.timeline && studio.playback.selection == 0.2..<1.2)
+    studio.playback.seek(0.65)
+    studio.playback.zoomToSelection()
+    studio.rememberPosition()
     let reopened = Studio()
     precondition(reopened.projects.first?.id == original.id && reopened.projects.first?.isPinned == true)
     precondition(reopened.current?.id == copy.id && reopened.undoStack.isEmpty)
+    precondition(reopened.playback.position == 0.65 && reopened.playback.selection == 0.2..<1.2)
+    precondition(!reopened.selectionOnly && reopened.playback.timelineWindow == studio.playback.timelineWindow)
+    reopened.select(reopened.projects.first)
+    precondition(reopened.playback.position == 0.75 && reopened.playback.selection == 0.4..<1.7)
+    precondition(reopened.selectionOnly && reopened.playback.timelineWindow == window)
+    precondition(reopened.undoStack.isEmpty && reopened.redoStack.isEmpty)
+    reopened.select(copy)
+    var rearranged = original
+    rearranged.timeline.split(at: 0.125)
+    _ = rearranged.timeline.moveClip(at: 0, before: rearranged.timeline.clips.count)
+    precondition(rearranged.timeline.duration == original.timeline.duration)
+    precondition(EditorPosition.load(for: original) != nil && EditorPosition.load(for: rearranged) == nil)
+    print("Playhead, timeline zoom, selection and export range survived a relaunch")
     print("Independent project copies, pinning, history and last project passed")
     checkLibrarySelection(reopened, other: original)
 }
@@ -741,6 +758,7 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
     }
     playback.show(full)
     print("Progressive thumbnails follow the most recent zoom and pan")
+    playback.selection = full.range
     playback.mark(1.0 / 120, start: false)
     guard playback.selection == 0..<(1.0 / 120) else {
         throw MediaError("Setting Out for a 120 fps frame changed its length to \(playback.selection.upperBound).")

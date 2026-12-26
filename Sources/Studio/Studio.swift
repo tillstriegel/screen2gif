@@ -17,7 +17,7 @@ final class Studio: ObservableObject {
     @Published private(set) var undoStack: [EditState] = []
     @Published private(set) var redoStack: [EditState] = []
     private struct EditingSession {
-        let state: EditState
+        let position: EditorPosition
         let undo: [EditState]
         let redo: [EditState]
     }
@@ -122,25 +122,38 @@ final class Studio: ObservableObject {
 
     func report(_ problem: Error) { error = problem.localizedDescription }
 
+    private var editorPosition: EditorPosition {
+        EditorPosition(playhead: playback.position, selection: playback.selection,
+                       selectionOnly: selectionOnly, window: playback.timelineWindow)
+    }
+
+    func rememberPosition() {
+        guard let current else { return }
+        // A missing bookmark must never prevent a switch or a quit.
+        try? editorPosition.save(for: current)
+    }
+
     func select(_ project: Project?) {
         guard selected != project?.id else { return }
         playback.pause()
+        rememberPosition()
         if project == nil {
             sessions.removeAll()
-        } else if let selected, let state = editState {
-            sessions[selected] = EditingSession(state: state, undo: undoStack, redo: redoStack)
+        } else if let current {
+            sessions[current.id] = EditingSession(position: editorPosition, undo: undoStack, redo: redoStack)
         }
         selected = project?.id
         exportNotice = nil
         UserDefaults.standard.set(selected?.uuidString, forKey: "lastProject")
         let session = selected.flatMap { sessions.removeValue(forKey: $0) }
-        selectionOnly = session?.state.selectionOnly ?? false
+        let position = session?.position ?? current.flatMap(EditorPosition.load)
+        selectionOnly = position?.selectionOnly ?? false
         undoStack = session?.undo ?? []
         redoStack = session?.redo ?? []
         cropping = false
         markup = nil
-        playback.load(current, at: session?.state.position ?? 0, window: session?.state.window, failed: report)
-        if let session { playback.selection = session.state.selection }
+        playback.load(current, at: position?.playhead ?? 0, window: position?.window, failed: report)
+        if let position { playback.selection = position.selection }
     }
 
     @discardableResult

@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        studio.playback.pause()
+        studio.rememberPosition()
         studio.preview = nil
     }
 

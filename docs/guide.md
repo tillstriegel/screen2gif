@@ -105,7 +105,9 @@ Choose **Presets → Save current settings** to reuse export settings. Choose a 
 
 ## Manage projects
 
-Press **⌘F** to search names and captions. Right-click a project to rename it, pin it to the top, or show the source in Finder. Edits save in the library. Undo and redo survive project switches during the same session.
+Press **⌘F** to search names and captions. Right-click a project to rename it, pin it to the top, or show the source in Finder. Edits save in the library.
+
+When you switch projects or quit, screen2gif remembers your playhead, selection, timeline zoom, and export range on this Mac. Check **Export range** before sharing. A project copy opens at the start with the whole timeline selected. Undo and redo survive project switches until you quit.
 
 | Goal | Command |
 | --- | --- |
