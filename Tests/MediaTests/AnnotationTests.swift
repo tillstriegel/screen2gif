@@ -6,6 +6,40 @@ struct AnnotationTests {
     private let cover = Annotation(kind: .cover, from: CGPoint(x: 24, y: 8),
                                    to: CGPoint(x: 192, y: 64), color: .black)
 
+    @Test func layerChangesKeepNumbersAndTimingAcrossEditsAndReloads() throws {
+        var timeline = Timeline(duration: 5)
+        timeline.setAnnotation(cover)
+        let step = Annotation(kind: .step, from: .zero, to: CGPoint(x: 72, y: 72), color: .blue, text: "11")
+        timeline.setAnnotation(step, during: 1..<3)
+        let front = timeline.annotations
+        #expect(front.count == 2)
+        timeline.moveAnnotation(step.id, to: 0)
+        #expect(timeline.annotations == Array(front.reversed()))
+        #expect(timeline.visibleAnnotations(at: 2).last?.id == cover.id)
+        timeline.moveAnnotation(cover.id, to: -1)
+        timeline.moveAnnotation(step.id, to: 2)
+        timeline.moveAnnotation(UUID(), to: 0)
+        #expect(timeline.annotations.first?.id == step.id)
+        timeline.moveAnnotation(step.id, to: 1)
+        #expect(timeline.annotations == front)
+        let data = try JSONEncoder().encode(timeline)
+        let saved = try JSONDecoder().decode(Timeline.self, from: data)
+        #expect(saved.annotations == front)
+        #expect(saved.annotations.last?.stepNumber == 11)
+    }
+
+    @Test func stepsRequireSquareBoundsAndPlainPositiveNumbers() {
+        var step = Annotation(kind: .step, from: .zero, to: CGPoint(x: 44, y: 44), color: .red)
+        for label in ["", "0", "012", "+8", "1000", "a", "1.5", "-1"] {
+            step.text = label
+            #expect(!step.isValid)
+        }
+        step.text = "999"
+        #expect(step.isValid)
+        step.to.y = 62
+        #expect(!step.isValid)
+    }
+
     @Test func legacyTimelinesOpenWithoutAnnotations() throws {
         let data = Data(#"{"clips":[{"start":0,"length":4,"rate":1}]}"#.utf8)
         let timeline = try JSONDecoder().decode(Timeline.self, from: data)

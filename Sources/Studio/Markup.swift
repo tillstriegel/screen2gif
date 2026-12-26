@@ -7,6 +7,7 @@ struct MarkupSession {
     var selected: UUID?
     var selectionOnly = false
     var drawing = false
+    var stepNumber = 1
 }
 
 struct CaptionDraft: Identifiable {
@@ -22,6 +23,7 @@ extension Annotation.Kind {
         case .highlight: "Highlight"
         case .arrow: "Arrow"
         case .caption: "Caption"
+        case .step: "Step"
         }
     }
 
@@ -31,6 +33,7 @@ extension Annotation.Kind {
         case .highlight: "rectangle"
         case .arrow: "arrow.up.right"
         case .caption: "textformat"
+        case .step: "number.circle"
         }
     }
 
@@ -38,7 +41,25 @@ extension Annotation.Kind {
         switch self {
         case .cover, .caption: .black
         case .highlight, .arrow: .red
+        case .step: .blue
         }
+    }
+}
+
+extension Annotation {
+    var title: String {
+        if let number = stepNumber { return "Step \(number)" }
+        return kind.title
+    }
+}
+
+extension Timeline {
+    var nextStepNumber: Int {
+        let used = annotations.compactMap(\.stepNumber)
+        let next = (used.max() ?? 0) + 1
+        if Annotation.stepNumbers.contains(next) { return next }
+        let taken = Set(used)
+        return Annotation.stepNumbers.first { !taken.contains($0) } ?? 1
     }
 }
 
@@ -64,6 +85,12 @@ extension Studio {
         let partial = playback.selection != 0..<project.timeline.duration
         markup = MarkupSession(tool: tool, color: tool?.defaultColor ?? .black,
                                selectionOnly: tool != nil && tool != .cover && partial)
+        if tool == .step {
+            markup?.stepNumber = project.timeline.nextStepNumber
+            if let last = project.timeline.annotations.last(where: { $0.kind == .step }) {
+                markup?.color = last.color
+            }
+        }
         if markup?.selectionOnly == true && !playback.selection.contains(playback.position) {
             playback.seek(playback.selection.lowerBound)
         }
@@ -99,6 +126,14 @@ extension Studio {
         replace(timeline, at: playback.position, selection: playback.selection)
     }
 
+    func moveMark(_ id: UUID, to index: Int) {
+        guard var timeline = current?.timeline else { return }
+        timeline.moveAnnotation(id, to: index)
+        guard timeline != current?.timeline else { return }
+        replace(timeline, at: playback.position, selection: playback.selection)
+        if let mark = current?.timeline.annotations.first(where: { $0.id == id }) { selectMark(mark) }
+    }
+
     func nudgeMark(x: CGFloat, y: CGFloat) {
         guard let mark = selectedMark, let size = current?.size else { return }
         let moved = mark.moved(dx: x, dy: y, in: size)
@@ -110,7 +145,8 @@ extension Studio {
         let dx: CGFloat = mark.bounds.maxX + 16 <= size.width ? 16 : -16
         let dy: CGFloat = mark.bounds.maxY + 16 <= size.height ? 16 : -16
         let moved = mark.moved(dx: dx, dy: dy, in: size)
-        let copy = Annotation(kind: mark.kind, from: moved.from, to: moved.to, color: mark.color, text: mark.text)
+        let text = mark.kind == .step ? String(timeline.nextStepNumber) : mark.text
+        let copy = Annotation(kind: mark.kind, from: moved.from, to: moved.to, color: mark.color, text: text)
         timeline.duplicateAnnotation(mark.id, as: copy)
         replace(timeline, at: playback.position, selection: playback.selection)
         if let saved = current?.timeline.annotations.last, saved.id == copy.id { selectMark(saved) }

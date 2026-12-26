@@ -21,6 +21,28 @@ struct MarkupRenderTests {
         return Array(UnsafeBufferPointer(start: data, count: 4))
     }
 
+    @Test func stepNumbersAndLayerOrderReachTheCroppedOutput() throws {
+        var timeline = Timeline(duration: 1)
+        timeline.setAnnotation(cover)
+        var step = Annotation(kind: .step, from: CGPoint(x: 100, y: 30),
+                              to: CGPoint(x: 180, y: 110), color: .blue, text: "1")
+        timeline.setAnnotation(step)
+        let visible = try AnnotationRenderer.image(timeline.annotations, crop: crop, size: output)
+        #expect(try pixel(visible, 34, 30)[2] > 190)
+        #expect(try pixel(visible, 30, 10)[2] < 30)
+        #expect(try pixel(visible, 30, 49)[3] == 0)
+        step.text = "77"
+        timeline.setAnnotation(step)
+        let changed = try AnnotationRenderer.image(timeline.annotations, crop: crop, size: output)
+        let first = try #require(visible.dataProvider?.data)
+        let second = try #require(changed.dataProvider?.data)
+        #expect(!CFEqual(first, second))
+        timeline.moveAnnotation(cover.id, to: 1)
+        let behind = try AnnotationRenderer.image(timeline.annotations, crop: crop, size: output)
+        #expect(try pixel(behind, 34, 30)[2] < 30)
+        #expect(try pixel(behind, 50, 45)[2] > 190)
+    }
+
     @Test func aCoverReachesTheOuterPixelsOfAFractionalCrop() throws {
         let layer = try AnnotationRenderer.image([cover], crop: crop, size: output)
         for (x, y) in [(30, 10), (70, 10), (70, 36), (30, 36)] {

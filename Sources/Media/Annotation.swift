@@ -5,7 +5,7 @@ import Foundation
 /// edited movie. A move or a duplicate can leave one mark on several ranges.
 public struct Annotation: Identifiable, Codable, Equatable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case cover, highlight, arrow, caption
+        case cover, highlight, arrow, caption, step
     }
 
     public enum Color: String, Codable, CaseIterable, Sendable {
@@ -34,9 +34,18 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
                width: abs(to.x - from.x), height: abs(to.y - from.y))
     }
 
+    public static let stepNumbers = 1...999
+
+    public var stepNumber: Int? {
+        guard kind == .step, let number = Int(text), Self.stepNumbers.contains(number),
+              text == String(number) else { return nil }
+        return number
+    }
+
     public var isValid: Bool {
         guard from.x.isFinite, from.y.isFinite, to.x.isFinite, to.y.isFinite else { return false }
         if kind == .arrow { return from != to }
+        if kind == .step && (stepNumber == nil || abs(bounds.width - bounds.height) > 0.0001) { return false }
         if kind == .caption && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
         return !bounds.isEmpty
     }

@@ -54,6 +54,10 @@ struct MarkupInspector: View {
                         HStack {
                             Label(mark.kind.title, systemImage: mark.kind.symbol).font(.headline)
                             Spacer()
+                            Menu { arrange(mark) } label: { Image(systemName: "square.3.layers.3d") }
+                                .menuStyle(.borderlessButton).fixedSize()
+                                .accessibilityLabel("Arrange mark").help("Arrange mark")
+                                .disabled(project.timeline.annotations.count < 2)
                             Button { studio.duplicateMark() } label: { Image(systemName: "plus.square.on.square") }
                                 .accessibilityLabel("Duplicate mark").help("Duplicate mark (⌘D)")
                             Button(role: .destructive) { studio.deleteMark() } label: { Image(systemName: "trash") }
@@ -62,12 +66,14 @@ struct MarkupInspector: View {
                         if mark.kind == .caption {
                             Button("Edit caption…") { studio.captionDraft = CaptionDraft(mark: mark, range: nil) }
                         }
+                        if let number = mark.stepNumber {
+                            stepNumber(number, for: mark)
+                        }
                         colors
                         timing(mark)
                     } else if let tool {
                         Label(tool.title, systemImage: tool.symbol).font(.headline)
-                        Text(tool == .arrow ? "Drag from the tail to the tip of the arrow." :
-                                "Drag on the video to draw, or click to place a \(tool.title.lowercased()).")
+                        Text(instructions(for: tool))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         colors
                         newTiming
@@ -95,6 +101,35 @@ struct MarkupInspector: View {
                 GIFQuickActions(studio: studio, project: project)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
+    }
+
+    private func instructions(for tool: Annotation.Kind) -> String {
+        switch tool {
+        case .arrow: "Drag from the tail to the tip of the arrow."
+        case .step: "Click to place step \(studio.markup?.stepNumber ?? 1), or drag to set its size."
+        default: "Drag on the video to draw, or click to place a \(tool.title.lowercased())."
+        }
+    }
+
+    private func stepNumber(_ number: Int, for mark: Annotation) -> some View {
+        let value = Binding<Int>(get: { number }, set: { newValue in
+            guard newValue != number, Annotation.stepNumbers.contains(newValue) else { return }
+            var updated = mark
+            updated.text = String(newValue)
+            studio.saveMark(updated)
+        })
+        return StepNumberEditor(number: value).id(mark.id)
+    }
+
+    @ViewBuilder private func arrange(_ mark: Annotation) -> some View {
+        let marks = project.timeline.annotations
+        if let index = marks.firstIndex(where: { $0.id == mark.id }) {
+            let front = marks.count - 1
+            Button("Bring to Front") { studio.moveMark(mark.id, to: front) }.disabled(index == front)
+            Button("Bring Forward") { studio.moveMark(mark.id, to: index + 1) }.disabled(index == front)
+            Button("Send Backward") { studio.moveMark(mark.id, to: index - 1) }.disabled(index == 0)
+            Button("Send to Back") { studio.moveMark(mark.id, to: 0) }.disabled(index == 0)
+        }
     }
 
     private var colors: some View {
@@ -180,7 +215,7 @@ struct MarkupInspector: View {
                 Circle().fill(Color(cgColor: mark.color.cgColor)).frame(width: 11, height: 11)
                     .overlay { Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(mark.kind == .caption ? mark.text : mark.kind.title).lineLimit(1)
+                    Text(mark.kind == .caption ? mark.text : mark.title).lineLimit(1)
                     Text(timingLabel(mark)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -189,6 +224,7 @@ struct MarkupInspector: View {
                 .background(active ? Color.studio.opacity(0.14) : Color.secondary.opacity(0.065),
                             in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            .contextMenu { arrange(mark) }
     }
 
     private func timingLabel(_ mark: Annotation) -> String {
@@ -199,6 +235,35 @@ struct MarkupInspector: View {
 
     private func rangeLabel(_ range: Range<Double>) -> String {
         "\(timecode(range.lowerBound)) – \(timecode(range.upperBound))"
+    }
+}
+
+private struct StepNumberEditor: View {
+    @Binding var number: Int
+    @State private var draft: String?
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        HStack {
+            Text("Number")
+            Spacer()
+            TextField("Step number", text: Binding(get: { draft ?? String(number) }, set: { draft = $0 }))
+                .frame(width: 50).multilineTextAlignment(.trailing)
+                .focused($editing).help("Enter a whole number from 1 to 999")
+                .onSubmit { commit() }
+                .onChange(of: editing) { if !editing { commit() } }
+            Stepper("Step number", value: $number, in: Annotation.stepNumbers).labelsHidden()
+                .onChange(of: number) { draft = nil }
+        }
+    }
+
+    // Typing several digits is a single undoable change.
+    private func commit() {
+        guard let draft else { return }
+        self.draft = nil
+        if let value = Int(draft), Annotation.stepNumbers.contains(value) {
+            number = value
+        }
     }
 }
 

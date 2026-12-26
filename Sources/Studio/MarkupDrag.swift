@@ -10,6 +10,20 @@ extension Annotation {
                 CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
     }
 
+    func handle(at point: CGPoint, tolerance: CGFloat) -> Int? {
+        // On small marks the handles overlap. Keep the center free for moving.
+        var distance = min(tolerance, hypot(bounds.midX - point.x, bounds.midY - point.y))
+        var closest: Int?
+        for (index, handle) in handles.enumerated() {
+            let d = hypot(handle.x - point.x, handle.y - point.y)
+            if d <= distance {
+                closest = index
+                distance = d
+            }
+        }
+        return closest
+    }
+
     func moved(dx: CGFloat, dy: CGFloat, in size: CGSize) -> Annotation {
         let x = min(size.width - bounds.maxX, max(-bounds.minX, dx))
         let y = min(size.height - bounds.maxY, max(-bounds.minY, dy))
@@ -20,6 +34,9 @@ extension Annotation {
     }
 
     func contains(_ point: CGPoint, tolerance: CGFloat) -> Bool {
+        if kind == .step {
+            return hypot(point.x - bounds.midX, point.y - bounds.midY) <= bounds.width / 2
+        }
         guard kind == .arrow else { return bounds.contains(point) }
         let dx = to.x - from.x, dy = to.y - from.y
         let distance = dx * dx + dy * dy
@@ -57,13 +74,18 @@ struct MarkupDrag {
         let radius = 9 / scale
         tolerance = radius
         if let tool = session.tool {
-            original = Annotation(kind: tool, from: point, to: point, color: session.color,
-                                  text: tool == .caption ? "Caption" : "")
+            let text: String
+            switch tool {
+            case .caption: text = "Caption"
+            case .step: text = String(session.stepNumber)
+            default: text = ""
+            }
+            original = Annotation(kind: tool, from: point, to: point, color: session.color, text: text)
             action = .add
             return
         }
         if let mark = marks.first(where: { $0.id == session.selected }),
-           let corner = mark.handles.firstIndex(where: { hypot($0.x - point.x, $0.y - point.y) <= radius }) {
+           let corner = mark.handle(at: point, tolerance: radius) {
             original = mark
             if mark.kind == .arrow {
                 action = corner == 0 ? .arrowStart : .arrowEnd
@@ -87,26 +109,42 @@ struct MarkupDrag {
         case .add:
             if hypot(dx, dy) < tolerance * 0.5 {
                 // A click places a useful initial shape. A drag sets its exact size.
-                let width = viewport.width * (mark.kind == .caption ? 0.4 : 0.25)
-                let height = viewport.height * (mark.kind == .arrow ? 0.25 : 0.12)
+                let width: CGFloat, height: CGFloat
+                if mark.kind == .step {
+                    width = max(1, (min(viewport.width, viewport.height) * 0.12).rounded())
+                    height = width
+                } else {
+                    width = viewport.width * (mark.kind == .caption ? 0.4 : 0.25)
+                    height = viewport.height * (mark.kind == .arrow ? 0.25 : 0.12)
+                }
                 let x = min(viewport.maxX - width, max(viewport.minX, start.x - width / 2))
                 let y = min(viewport.maxY - height, max(viewport.minY, start.y - height / 2))
                 let up = mark.kind == .arrow
                 mark.from = CGPoint(x: x, y: up ? y + height : y)
                 mark.to = CGPoint(x: x + width, y: up ? y : y + height)
             } else {
-                mark.to = end
+                mark.to = mark.kind == .step ? squareCorner(from: start, to: end) : end
             }
         case .move:
             return original.moved(dx: dx.rounded(), dy: dy.rounded(), in: sourceSize)
         case .resize(let opposite):
             mark.from = opposite
-            mark.to = end
+            mark.to = mark.kind == .step ? squareCorner(from: opposite, to: end) : end
         case .arrowStart:
             mark.from = end
         case .arrowEnd:
             mark.to = end
         }
         return mark.isValid ? mark : original
+    }
+
+    private func squareCorner(from anchor: CGPoint, to end: CGPoint) -> CGPoint {
+        let dx = end.x - anchor.x, dy = end.y - anchor.y
+        let right = dx == 0 ? anchor.x <= viewport.midX : dx > 0
+        let down = dy == 0 ? anchor.y <= viewport.midY : dy > 0
+        let width = right ? viewport.maxX - anchor.x : anchor.x - viewport.minX
+        let height = down ? viewport.maxY - anchor.y : anchor.y - viewport.minY
+        let side = min(max(abs(dx), abs(dy)), width, height)
+        return CGPoint(x: anchor.x + (right ? side : -side), y: anchor.y + (down ? side : -side))
     }
 }

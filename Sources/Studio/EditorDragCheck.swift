@@ -179,6 +179,19 @@ func checkMarkupSurface(_ studio: Studio) throws {
     studio.undo()
     precondition(studio.selectedMark == active && studio.playback.timelineWindow == zoom)
     studio.playback.fitTimeline()
+    studio.chooseTool(.step)
+    try draw(CGPoint(x: 76, y: 35), CGPoint(x: 76, y: 35))
+    guard let step = studio.selectedMark else { throw MediaError("The first step was not saved.") }
+    precondition(step.stepNumber == 1 && step.ranges == [0.4..<1.7])
+    studio.duplicateMark()
+    guard let next = studio.selectedMark else { throw MediaError("The second step was not saved.") }
+    precondition(next.stepNumber == 2 && next.ranges == step.ranges)
+    studio.moveMark(next.id, to: 0)
+    precondition(studio.current!.timeline.annotations.first == next && studio.selectedMark == next)
+    studio.undo()
+    precondition(studio.current!.timeline.annotations.last == next)
+    studio.redo()
+    precondition(studio.current!.timeline.annotations.first == next)
     studio.toggleMarkup()
     let ruler = TimelineRuler(playback: studio.playback)
     try dragSurface(ruler, size: CGSize(width: 600, height: 22)) { surface in
@@ -190,7 +203,7 @@ func checkMarkupSurface(_ studio: Studio) throws {
     }
     let saved = try Project.loadAll()
     precondition(saved.first?.timeline == studio.current?.timeline)
-    print("Markup draw, move, resize, nudge, undo, timing, captions, ruler and reload passed")
+    print("Markup draw, move, resize, nudge, undo, timing, captions, steps, layer order, ruler and reload passed")
 }
 
 @MainActor

@@ -115,6 +115,14 @@ public struct Timeline: Codable, Equatable, Sendable {
         annotations.removeAll { $0.id == id }
     }
 
+    /// Marks are drawn back to front. Reordering a mark keeps its timing.
+    public mutating func moveAnnotation(_ id: UUID, to index: Int) {
+        guard annotations.indices.contains(index), let old = annotations.firstIndex(where: { $0.id == id }),
+              old != index else { return }
+        let mark = annotations.remove(at: old)
+        annotations.insert(mark, at: index)
+    }
+
     /// At the end of playback the last frame remains on screen.
     public func visibleAnnotations(at position: Double) -> [Annotation] {
         guard !annotations.isEmpty else { return [] }

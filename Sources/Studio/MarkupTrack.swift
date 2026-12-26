@@ -97,9 +97,9 @@ struct MarkupTrack: View {
                     if width > 16 && window.shows(range.lowerBound) { grip }
                     Spacer(minLength: 0)
                     ViewThatFits(in: .horizontal) {
-                        Label(mark.kind.title + "  " + timecode(range.lowerBound) + " – " + timecode(range.upperBound),
+                        Label(mark.title + "  " + timecode(range.lowerBound) + " – " + timecode(range.upperBound),
                               systemImage: mark.kind.symbol).fixedSize()
-                        Label(mark.kind.title, systemImage: mark.kind.symbol).fixedSize()
+                        Label(mark.title, systemImage: mark.kind.symbol).fixedSize()
                         Image(systemName: mark.kind.symbol)
                         Color.clear
                     }.font(.caption.weight(.medium).monospacedDigit())

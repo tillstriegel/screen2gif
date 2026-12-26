@@ -17,6 +17,51 @@ struct MarkupDragTests {
         #expect(mark.isValid)
     }
 
+    @Test func aStepKeepsItsNumberAndStaysRoundWhenDrawnOrResized() throws {
+        let start = CGPoint(x: 85, y: 126)
+        let session = MarkupSession(tool: .step, color: .blue, stepNumber: 23)
+        let draw = try #require(MarkupDrag(session: session, marks: [], point: start, viewport: viewport,
+                                           sourceSize: size, scale: 0.5))
+        let mark = draw.update(at: CGPoint(x: 310, y: 91))
+        #expect(mark.stepNumber == 23)
+        #expect(mark.bounds == CGRect(x: 85, y: 30, width: 96, height: 96))
+        #expect(!mark.contains(mark.bounds.origin, tolerance: 9))
+        #expect(mark.contains(CGPoint(x: 133, y: 78), tolerance: 9))
+        let selection = MarkupSession(tool: nil, selected: mark.id)
+        for (index, handle) in mark.handles.enumerated() {
+            let drag = try #require(MarkupDrag(session: selection, marks: [mark], point: handle, viewport: viewport,
+                                               sourceSize: size, scale: 1))
+            let resized = drag.update(at: CGPoint(x: 156, y: 98))
+            #expect(resized.handles.contains(mark.handles[(index + 2) % 4]))
+            #expect(resized.bounds.width == resized.bounds.height)
+            #expect(resized.stepNumber == 23)
+        }
+    }
+
+    @Test func tinyMarksCanStillMoveAndUseTheNearestHandle() throws {
+        let mark = Annotation(kind: .step, from: CGPoint(x: 60, y: 60), to: CGPoint(x: 70, y: 70),
+                              color: .mint, text: "8")
+        let select = MarkupSession(tool: nil, selected: mark.id)
+        let drag = try #require(MarkupDrag(session: select, marks: [mark], point: CGPoint(x: 65, y: 65),
+                                           viewport: viewport, sourceSize: size, scale: 0.2))
+        #expect(drag.update(at: CGPoint(x: 80, y: 90)).bounds == mark.bounds.offsetBy(dx: 15, dy: 25))
+        #expect(mark.handle(at: CGPoint(x: 68, y: 69), tolerance: 45) == 2)
+    }
+
+    @Test func stepNumbersFollowTheHighestNumberEvenWhenEarlierStepsAreHidden() {
+        var timeline = Timeline(duration: 4)
+        #expect(timeline.nextStepNumber == 1)
+        for number in [1, 2, 8, 4, 3] {
+            let mark = Annotation(kind: .step, from: .zero, to: CGPoint(x: 60, y: 60), color: .blue,
+                                  text: String(number))
+            timeline.setAnnotation(mark, during: 1..<2)
+        }
+        #expect(timeline.nextStepNumber == 9)
+        timeline.setAnnotation(Annotation(kind: .step, from: .zero, to: CGPoint(x: 60, y: 60),
+                                          color: .red, text: "999"))
+        #expect(timeline.nextStepNumber == 5)
+    }
+
     @Test func hitTestingRespectsTheArrowAndStackingOrder() throws {
         let cover = Annotation(kind: .cover, from: viewport.origin, to: CGPoint(x: 420, y: 240), color: .white)
         let arrow = Annotation(kind: .arrow, from: CGPoint(x: 80, y: 60), to: CGPoint(x: 180, y: 160), color: .red)

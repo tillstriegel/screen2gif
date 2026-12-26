@@ -114,10 +114,18 @@ public enum AnnotationRenderer {
             context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
             context.fillPath()
             drawText(mark.text, in: rect, color: mark.color.contrast, context: context)
+        case .step:
+            let rim = rect.width * 0.05
+            context.setLineWidth(rim)
+            context.setStrokeColor(mark.color.contrast)
+            context.addEllipse(in: rect.insetBy(dx: rim / 2, dy: rim / 2))
+            context.drawPath(using: .fillStroke)
+            let label = rect.insetBy(dx: rect.width * 0.11, dy: rim)
+            drawText(mark.text, in: label, color: mark.color.contrast, context: context)
         }
     }
 
-    /// Fit each caption as a block so it looks the same at every export width.
+    /// Scale text as a block so it looks the same at every export width.
     private static func drawText(_ text: String, in rect: CGRect, color: CGColor, context: CGContext) {
         guard let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, 100, nil) else { return }
         let attributes: [NSAttributedString.Key: Any] = [
