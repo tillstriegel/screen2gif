@@ -3,7 +3,9 @@ import AVFoundation
 /// The player and the built-in exporter use the same cuts and speed changes.
 /// Only the video track is copied, including when importing a movie with audio.
 public struct MovieComposition {
+    public static let editTimeScale: CMTimeScale = 6_000_000
     public let asset: AVMutableComposition
+    public let stepper: FrameStepper
     let track: AVMutableCompositionTrack
     let duration: CMTime
     let bounds: CGRect
@@ -30,19 +32,35 @@ public struct MovieComposition {
             throw MediaError("Cannot create a video track.")
         }
         let edits = timeline ?? Timeline(duration: range.duration.seconds)
+        // A movie edit list can offset reordered H.264 frames. Sample cursors
+        // use media timestamps, while the composition uses track timestamps.
+        let segments = try? await input.load(.segments)
+        let fps = try? await input.load(.nominalFrameRate)
+        let mediaStart = segments?.first(where: { !$0.isEmpty })?.timeMapping.source.start ?? range.start
+        stepper = FrameStepper(track: input, start: mediaStart, fps: fps ?? 30, timeline: edits)
         annotations = edits.annotations
+        // Keep sub-frame edits more precise than the 60,000 Hz player clock.
+        let scale = Self.editTimeScale
         var cursor = CMTime.zero
+        var elapsed = 0.0
         for clip in edits.clips {
             try Task.checkCancellation()
-            let start = range.start + CMTime(seconds: clip.start, preferredTimescale: 60_000)
-            let length = CMTime(seconds: clip.length, preferredTimescale: 60_000)
-            let duration = CMTime(seconds: clip.duration, preferredTimescale: 60_000)
+            // Round cumulative boundaries so fractional ticks do not add up
+            // across many short cuts or speed changes.
+            elapsed += clip.duration
+            let end = CMTime(seconds: elapsed, preferredTimescale: scale)
+            let duration = end - cursor
+            guard duration > .zero else { continue }
+            let start = range.start + CMTime(seconds: clip.start, preferredTimescale: scale)
+            let length = max(CMTime(value: 1, timescale: scale),
+                             CMTime(seconds: clip.length, preferredTimescale: scale))
             try output.insertTimeRange(CMTimeRange(start: start, duration: length), of: input, at: cursor)
-            if clip.rate != 1 {
+            if duration != length {
                 output.scaleTimeRange(CMTimeRange(start: cursor, duration: length), toDuration: duration)
             }
-            cursor = cursor + duration
+            cursor = end
         }
+        guard cursor > .zero else { throw MediaError("Select a longer section of the movie.") }
         asset = composition
         track = output
         duration = cursor

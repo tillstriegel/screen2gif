@@ -21,6 +21,7 @@ final class Playback: ObservableObject {
     private var end: NSObjectProtocol?
     private var loading: Task<Void, Never>?
     private var duration = 0.0
+    private var stepper: FrameStepper?
     private var pendingSeek = 0.0
 
     init() {
@@ -40,6 +41,7 @@ final class Playback: ObservableObject {
         if let end { NotificationCenter.default.removeObserver(end) }
         player.replaceCurrentItem(with: nil)
         frames = []
+        stepper = nil
         duration = project?.timeline.duration ?? 0
         selection = 0..<duration
         pendingSeek = min(time, duration)
@@ -47,8 +49,10 @@ final class Playback: ObservableObject {
         guard let project else { return }
         loading = Task {
             do {
-                let composition = try await MovieComposition(source: project.movie, timeline: project.timeline).asset
+                let movie = try await MovieComposition(source: project.movie, timeline: project.timeline)
                 try Task.checkCancellation()
+                let composition = movie.asset
+                stepper = movie.stepper
                 let item = AVPlayerItem(asset: composition)
                 player.replaceCurrentItem(with: item)
                 seek(pendingSeek)
@@ -86,8 +90,24 @@ final class Playback: ObservableObject {
     func seek(_ time: Double) {
         position = min(max(0, time), duration)
         pendingSeek = position
-        let safeTime = min(position, max(0, duration - 0.001))
-        player.seek(to: safeTime.mediaTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        let last = max(CMTime.zero, duration.mediaTime - CMTime(value: 1, timescale: 60_000))
+        player.seek(to: min(position.frameTime, last), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func step(_ count: Int) {
+        guard let stepper else { return }
+        pause()
+        var target = position
+        for _ in 0..<abs(count) {
+            target = stepper.step(from: target, forward: count > 0)
+        }
+        seek(target)
+    }
+
+    func jumpToCut(forward: Bool) {
+        guard let stepper else { return }
+        pause()
+        seek(stepper.boundary(from: position, forward: forward))
     }
 
     func mark(_ seconds: Double, start: Bool) {

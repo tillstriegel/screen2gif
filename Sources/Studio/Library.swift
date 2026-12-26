@@ -128,4 +128,11 @@ func timecode(_ seconds: Double) -> String {
 
 extension Double {
     var mediaTime: CMTime { CMTime(seconds: self, preferredTimescale: 60_000) }
+
+    /// Converting a fractional frame boundary can round down to the previous
+    /// sample. Seek just inside the intended frame without moving the edit.
+    var frameTime: CMTime {
+        guard self > 0, self < Double(Int64.max / 60_000) else { return .zero }
+        return CMTime(value: Int64((self * 60_000).rounded()) + 1, timescale: 60_000)
+    }
 }

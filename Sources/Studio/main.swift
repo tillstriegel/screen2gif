@@ -60,10 +60,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.window.isKeyWindow, self.window.attachedSheet == nil,
-                  !(self.window.firstResponder is NSTextView), self.studio.current != nil,
-                  self.studio.available, event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+                  !(self.window.firstResponder is NSTextView), let project = self.studio.current,
+                  self.studio.available, event.modifierFlags.intersection([.command, .control]).isEmpty
             else { return event }
             let playback = self.studio.playback
+            if event.modifierFlags.contains(.option) {
+                guard !self.studio.cropping, event.keyCode == 123 || event.keyCode == 124 else { return event }
+                playback.jumpToCut(forward: event.keyCode == 124)
+                return nil
+            }
             if self.studio.markup != nil {
                 if event.keyCode == 53 { self.studio.toggleMarkup(); return nil }
                 if event.keyCode == 51 { self.studio.deleteMark(); return nil }
@@ -98,8 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             case 34: playback.mark(playback.position, start: true)
             case 31: playback.mark(playback.position, start: false)
             case 123, 124:
+                let count = event.modifierFlags.contains(.shift) ? 10 : 1
+                playback.step(event.keyCode == 123 ? -count : count)
+            case 115, 119:
                 playback.pause()
-                playback.seek(playback.position + (event.keyCode == 123 ? -1.0 : 1.0) / 30)
+                playback.seek(event.keyCode == 115 ? 0 : project.timeline.duration)
             case 51: self.studio.edit(.cut)
             default: return event
             }

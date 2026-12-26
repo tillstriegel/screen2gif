@@ -79,6 +79,17 @@ struct FrameTimingTests {
 
         var timeline = Timeline(duration: 3)
         timeline.apply(.speed(0.5), to: 1..<2)
+        let stepper = try await MovieComposition(source: source, timeline: timeline).stepper
+        let indices = sparse ? [0, 10, 20, 29] : Array(0..<30)
+        let times = indices.map { index -> Double in
+            let sourceTime = Double(index) / 10
+            if index < 10 { return sourceTime }
+            if index < 20 { return 1 + (sourceTime - 1) * 2 }
+            return 1 + sourceTime
+        } + [4]
+        checkSteps(stepper, times: times)
+        #expect(stepper.boundary(from: 1.5, forward: true) == 3)
+        #expect(stepper.boundary(from: 1, forward: false) == 0)
         var settings = ExportSettings()
         settings.fps = 20
         let result = try await Export.prepare(source: source, size: CGSize(width: 160, height: 90),
@@ -95,5 +106,58 @@ struct FrameTimingTests {
             }
         }
         #expect(changes == [0, 20, 60])
+    }
+
+    @Test func steppingInAnImportedMoviePreservesTheFirstFrames() async throws {
+        guard FFmpeg.executable != nil else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try FFmpeg.run(["-f", "lavfi", "-i", "color=red:size=160x90:rate=60:duration=1",
+                        "-c:v", "libx264", "-bf", "3", url.path])
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.cut, to: 0.125..<0.5)
+        let stepper = try await MovieComposition(source: url, timeline: timeline).stepper
+        let first = (0..<8).map { Double($0) / 60 }
+        let second = (0...30).map { 0.125 + Double($0) / 60 }
+        checkSteps(stepper, times: first + second)
+    }
+
+    @Test func steppingShowsTheIntendedPixelsAtFractionalSpeeds() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30, realTime: false)
+        let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
+        for i in 0..<30 { try await writer.appendWhenReady(colors[i % 3]) }
+        try await writer.finish()
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.speed(0.75), to: 0..<1)
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let reader = AVAssetImageGenerator(asset: movie.asset)
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        var position = 0.0
+        for index in 0..<30 {
+            let frame = try await reader.image(at: position.frameTime)
+            #expect(try channel(frame.image) == index % 3)
+            position = movie.stepper.step(from: position, forward: true)
+        }
+
+        timeline.apply(.trim, to: 0..<(1.0 / 22.5))
+        for _ in 0..<7 { timeline.apply(.duplicate, to: 0..<timeline.duration) }
+        let manyCuts = try await MovieComposition(source: url, timeline: timeline)
+        let actual = try await manyCuts.asset.load(.duration).seconds
+        #expect(abs(actual - timeline.duration) < 1 / 60_000.0)
+    }
+
+    private func checkSteps(_ stepper: FrameStepper, times: [Double]) {
+        var position = 0.0
+        for expected in times.dropFirst() {
+            position = stepper.step(from: position, forward: true)
+            #expect(abs(position - expected) < 0.000001)
+        }
+        for expected in times.reversed().dropFirst() {
+            position = stepper.step(from: position, forward: false)
+            #expect(abs(position - expected) < 0.000001)
+        }
     }
 }

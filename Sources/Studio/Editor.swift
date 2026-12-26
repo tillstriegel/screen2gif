@@ -47,12 +47,12 @@ struct Editor: View {
                     .aspectRatio(viewport.size, contentMode: .fit).padding(18)
             }.clipped()
             HStack(spacing: 14) {
-                Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }
+                Button { playback.step(-1) } label: { Image(systemName: "backward.frame.fill") }
                     .accessibilityLabel("Previous frame").help("Previous frame (←)")
                 Button { playback.toggle() } label: {
                     Image(systemName: playback.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 22)
                 }.help("Play or pause (Space)")
-                Button { step(1) } label: { Image(systemName: "forward.frame.fill") }
+                Button { playback.step(1) } label: { Image(systemName: "forward.frame.fill") }
                     .accessibilityLabel("Next frame").help("Next frame (→)")
                 Text(timecode(playback.position)).fontWeight(.medium)
                 Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
@@ -165,10 +165,6 @@ struct Editor: View {
         return rates.count == 1 ? "Speed  \(rates.first!.formatted())×" : "Speed  Mixed"
     }
 
-    private func step(_ direction: Double) {
-        playback.pause()
-        playback.seek(playback.position + direction / 30)
-    }
 }
 
 struct Filmstrip: View {

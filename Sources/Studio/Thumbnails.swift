@@ -51,7 +51,7 @@ struct ProjectPoster: View {
             generator.maximumSize = CGSize(width: 360, height: 220)
             generator.requestedTimeToleranceBefore = .zero
             generator.requestedTimeToleranceAfter = .zero
-            return try await generator.image(at: time.mediaTime).image
+            return try await generator.image(at: time.frameTime).image
         }
     }
 

@@ -83,10 +83,10 @@ extension Project {
     }
 
     // Validate before building ranges, converting to integer pixels or asking
-    // AVFoundation for a time at the editor's 60,000 tick time scale.
+    // AVFoundation for a time at the composition's edit time scale.
     private var validEdits: Bool {
         let duration = timeline.duration
-        let limit = Double(Int64.max / 60_000)
+        let limit = Double(Int64.max / Int64(MovieComposition.editTimeScale))
         let bounds = CGRect(origin: .zero, size: size)
         guard Self.validSize(size), seconds > 0, seconds < limit, duration > 0, duration < limit,
               timeline.clips.allSatisfy({ clip in
