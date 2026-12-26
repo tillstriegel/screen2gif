@@ -18,25 +18,65 @@ public struct Clip: Codable, Equatable, Sendable {
     }
 }
 
+/// The original timeline range travels with each cut until the edit is applied.
+struct ClipSlice {
+    let range: Range<Double>
+    var clip: Clip
+}
+
 public struct Timeline: Codable, Equatable, Sendable {
     public private(set) var clips: [Clip]
     public var duration: Double { clips.reduce(0) { $0 + $1.duration } }
     /// Pixel coordinates in the oriented source, measured from the top left.
     public var crop: CGRect?
+    public private(set) var annotations: [Annotation] = []
 
     public init(duration: Double) {
         clips = [Clip(start: 0, length: duration)]
     }
 
+    public init(from decoder: Decoder) throws {
+        let data = try decoder.container(keyedBy: CodingKeys.self)
+        clips = try data.decode([Clip].self, forKey: .clips)
+        crop = try data.decodeIfPresent(CGRect.self, forKey: .crop)
+        annotations = try data.decodeIfPresent([Annotation].self, forKey: .annotations) ?? []
+    }
+
+    /// New marks default to the whole timeline. Editing a mark keeps its timing
+    /// unless the user explicitly assigns a new range.
+    public mutating func setAnnotation(_ mark: Annotation, during range: Range<Double>? = nil) {
+        guard mark.isValid else { return }
+        var result = mark
+        let index = annotations.firstIndex { $0.id == mark.id }
+        if let range {
+            guard range.lowerBound >= 0, range.lowerBound < duration, !range.isEmpty,
+                  range.upperBound <= duration + 0.00001 else { return }
+            result.ranges = [range.lowerBound..<min(range.upperBound, duration)]
+        } else {
+            result.ranges = index.map { annotations[$0].ranges } ?? [0..<duration]
+        }
+        if let index { annotations[index] = result }
+        else { annotations.append(result) }
+    }
+
+    public mutating func removeAnnotation(_ id: UUID) {
+        annotations.removeAll { $0.id == id }
+    }
+
     public func slice(_ range: Range<Double>) -> [Clip] {
+        pieces(in: range).map(\.clip)
+    }
+
+    private func pieces(in range: Range<Double>) -> [ClipSlice] {
         var offset = 0.0
-        var result: [Clip] = []
+        var result: [ClipSlice] = []
         for clip in clips {
-            let lower = max(0, range.lowerBound - offset)
-            let upper = min(clip.duration, range.upperBound - offset)
+            let lower = max(offset, range.lowerBound)
+            let upper = min(offset + clip.duration, range.upperBound)
             if upper - lower > 0.00001 {
-                result.append(Clip(start: clip.start + lower * clip.rate,
-                                   length: (upper - lower) * clip.rate, rate: clip.rate))
+                let part = Clip(start: clip.start + (lower - offset) * clip.rate,
+                                length: (upper - lower) * clip.rate, rate: clip.rate)
+                result.append(ClipSlice(range: lower..<upper, clip: part))
             }
             offset += clip.duration
         }
@@ -47,7 +87,9 @@ public struct Timeline: Codable, Equatable, Sendable {
     public func excerpt(_ range: Range<Double>) -> Timeline? {
         guard range.lowerBound >= 0, range.upperBound <= duration + 0.00001 else { return nil }
         var result = self
-        result.clips = slice(range)
+        let selected = pieces(in: range)
+        result.clips = selected.map(\.clip)
+        result.annotations = annotations.compactMap { $0.retimed(along: selected) }
         return result.clips.isEmpty ? nil : result
     }
 
@@ -76,8 +118,11 @@ public struct Timeline: Codable, Equatable, Sendable {
         guard clips.indices.contains(index), (0...clips.count).contains(boundary),
               boundary != index, boundary != index + 1 else { return nil }
         let destination = boundary > index ? boundary - 1 : boundary
-        let clip = clips.remove(at: index)
-        clips.insert(clip, at: destination)
+        var pieces = zip(clipRanges, clips).map(ClipSlice.init)
+        let piece = pieces.remove(at: index)
+        pieces.insert(piece, at: destination)
+        annotations = annotations.compactMap { $0.retimed(along: pieces) }
+        clips = pieces.map(\.clip)
         return clipRanges[destination]
     }
 
@@ -89,10 +134,10 @@ public struct Timeline: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func apply(_ edit: Edit, to selection: Range<Double>) -> Range<Double>? {
         guard selection.lowerBound >= 0, selection.upperBound <= duration + 0.00001 else { return nil }
-        var before = slice(0..<selection.lowerBound)
-        var part = slice(selection)
+        var before = pieces(in: 0..<selection.lowerBound)
+        var part = pieces(in: selection)
         guard !part.isEmpty else { return nil }
-        var after = slice(min(duration, selection.upperBound)..<duration)
+        var after = pieces(in: min(duration, selection.upperBound)..<duration)
         switch edit {
         case .trim:
             before = []
@@ -110,15 +155,15 @@ public struct Timeline: Codable, Equatable, Sendable {
         case .move(let destination):
             guard destination >= 0, destination <= duration else { return nil }
             if destination < selection.lowerBound {
-                before = slice(0..<destination)
-                after = slice(destination..<selection.lowerBound) + after
+                before = pieces(in: 0..<destination)
+                after = pieces(in: destination..<selection.lowerBound) + after
             } else if destination > selection.upperBound {
-                before += slice(selection.upperBound..<destination)
-                after = slice(destination..<duration)
+                before += pieces(in: selection.upperBound..<destination)
+                after = pieces(in: destination..<duration)
             } else { return nil }
         case .speed(let rate):
             guard (0.1...16).contains(rate) else { return nil }
-            for index in part.indices { part[index].rate = rate }
+            for index in part.indices { part[index].clip.rate = rate }
         }
         let updated = before + part + after
         guard !updated.isEmpty else { return nil }
@@ -126,8 +171,10 @@ public struct Timeline: Codable, Equatable, Sendable {
         let splits = Set(zip(clips, clips.dropFirst()).compactMap { previous, next in
             next.continues(previous) ? next.start : nil
         })
+        annotations = annotations.compactMap { $0.retimed(along: updated) }
         clips = []
-        for clip in updated {
+        for piece in updated {
+            let clip = piece.clip
             if let last = clips.last, clip.continues(last), !splits.contains(clip.start) {
                 clips[clips.count - 1].length += clip.length
             } else {
@@ -135,8 +182,8 @@ public struct Timeline: Codable, Equatable, Sendable {
             }
         }
         guard !part.isEmpty else { return nil }
-        let start = before.reduce(0) { $0 + $1.duration }
-        let end = after.isEmpty ? duration : part.reduce(start) { $0 + $1.duration }
+        let start = before.reduce(0) { $0 + $1.clip.duration }
+        let end = after.isEmpty ? duration : part.reduce(start) { $0 + $1.clip.duration }
         return start..<min(end, duration)
     }
 }

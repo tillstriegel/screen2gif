@@ -110,20 +110,21 @@ public enum Export {
                 dimensions.height = floor(dimensions.height / 2) * 2
             }
             if let composition {
-                if video {
-                    progress("Encoding MP4")
-                    try await composition.writeMovie(to: output, crop: crop, size: dimensions, fps: current.fps)
-                } else {
-                    do {
+                do {
+                    if video {
+                        progress("Encoding MP4")
+                        try await composition.writeMovie(to: output, crop: crop, size: dimensions,
+                                                         fps: current.fps, progress: progress)
+                    } else {
                         try await composition.writeGIF(to: output, crop: crop, size: dimensions,
                                                        settings: current, progress: progress)
-                    } catch is FrameReadTimeout where !retriedRead {
-                        try Task.checkCancellation()
-                        retriedRead = true
-                        try files.removeItem(at: output)
-                        progress("Retrying after a slow video frame")
-                        continue
                     }
+                } catch is FrameReadTimeout where !retriedRead {
+                    try Task.checkCancellation()
+                    retriedRead = true
+                    if files.fileExists(atPath: output.path) { try files.removeItem(at: output) }
+                    progress("Retrying after a slow video frame")
+                    continue
                 }
             } else {
                 try renderWithFFmpeg(source: source, timeline: timeline, crop: crop, dimensions: dimensions,
@@ -163,6 +164,7 @@ public enum Export {
         let list = folder.appendingPathComponent("clips.txt")
         let fps = settings.fps
         let scale = "scale=\(Int(dimensions.width)):\(Int(dimensions.height)):flags=lanczos"
+        let markup = try FFmpegMarkup(timeline: timeline, crop: crop, size: dimensions, fps: fps, folder: folder)
         var entries = ""
         var elapsed = 0.0
         var emitted = 0
@@ -185,9 +187,11 @@ public enum Export {
                 "settb=AVTB", "setpts=(PTS-\(lead)/TB)/\(clip.rate)",
                 "fps=\(fps):start_time=0:round=near"
             ]
-            try FFmpeg.run(["-ss", String(seek), "-i", source.path, "-an",
-                            "-vf", filters.joined(separator: ","), "-frames:v", String(count),
-                            "-c:v", "ffv1", "-pix_fmt", "bgr0", folder.appendingPathComponent(name).path])
+            let graph = markup.arguments(filters: filters, clip: (end - count)..<end)
+            try FFmpeg.run(["-ss", String(seek), "-i", source.path] + graph + [
+                "-an", "-frames:v", String(count), "-c:v", "ffv1", "-pix_fmt", "bgr0",
+                folder.appendingPathComponent(name).path
+            ])
             entries += "file '\(name)'\n"
         }
         try entries.write(to: list, atomically: true, encoding: .utf8)

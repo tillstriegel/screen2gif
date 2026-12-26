@@ -11,7 +11,9 @@ public final class FrameWriter {
 
     public init(url: URL, width: Int, height: Int, fps: Int, realTime: Bool = true) throws {
         self.fps = Int32(fps)
-        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
+        writer = try AVAssetWriter(outputURL: url, fileType: type)
+        writer.shouldOptimizeForNetworkUse = !realTime
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             // Capture and image imports both supply sRGB pixels. Without tags,
@@ -28,7 +30,13 @@ public final class FrameWriter {
         ]
         input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = realTime
-        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        let attributes: [String: Any] = [
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+        ]
+        adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
         guard writer.canAdd(input) else { throw MediaError("This recording size is unsupported.") }
         writer.add(input)
         guard writer.startWriting() else { throw writer.error ?? MediaError("Cannot start the movie file.") }
@@ -56,6 +64,30 @@ public final class FrameWriter {
         }
         try Task.checkCancellation()
         try write(buffer, at: frames)
+    }
+
+    func appendWhenReady(_ image: CGImage) async throws {
+        let buffer = try autoreleasepool {
+            var result: CVPixelBuffer?
+            guard let pool = adaptor.pixelBufferPool,
+                  CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess,
+                  let result, CVPixelBufferLockBaseAddress(result, []) == kCVReturnSuccess else {
+                throw MediaError("Cannot allocate the movie frame.")
+            }
+            defer { CVPixelBufferUnlockBaseAddress(result, []) }
+            let width = CVPixelBufferGetWidth(result), height = CVPixelBufferGetHeight(result)
+            guard let context = CGContext(data: CVPixelBufferGetBaseAddress(result), width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(result),
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                              CGBitmapInfo.byteOrder32Little.rawValue) else {
+                throw MediaError("Cannot draw the movie frame.")
+            }
+            context.setBlendMode(.copy)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return result
+        }
+        try await appendWhenReady(buffer)
     }
 
     func finish() async throws {

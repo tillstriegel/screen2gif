@@ -9,7 +9,12 @@ extension MovieComposition {
         let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
         do {
             let gif = try GIFStream(url: url, loop: settings.loop)
-            let changes = try GIFChanges(size: size)
+            // Never reuse a previous color when a cover appears or disappears,
+            // even if it is close enough to be considered compression noise.
+            let boundaries = annotations.filter { $0.kind == .cover }
+                .flatMap { $0.frameRanges(fps: fps, count: count) }
+                .flatMap { [$0.lowerBound, $0.upperBound] }
+            let changes = try GIFChanges(size: size, refreshFrames: Set(boundaries))
             try await renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
                 try gif.append(changes.next(image), delay: delay)
             }

@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import Media
+
+struct AnnotationTests {
+    private let cover = Annotation(kind: .cover, from: CGPoint(x: 24, y: 8),
+                                   to: CGPoint(x: 192, y: 64), color: .black)
+
+    @Test func legacyTimelinesOpenWithoutAnnotations() throws {
+        let data = Data(#"{"clips":[{"start":0,"length":4,"rate":1}]}"#.utf8)
+        let timeline = try JSONDecoder().decode(Timeline.self, from: data)
+        #expect(timeline == Timeline(duration: 4))
+        #expect(timeline.annotations.isEmpty)
+    }
+
+    @Test func editsDoNotChangeTimingOrLayerOrder() throws {
+        var timeline = Timeline(duration: 5)
+        timeline.setAnnotation(cover, during: 1..<3)
+        let arrow = Annotation(kind: .arrow, from: CGPoint(x: 200, y: 50),
+                               to: CGPoint(x: 80, y: 50), color: .red)
+        timeline.setAnnotation(arrow)
+        var changed = cover
+        changed.color = .white
+        timeline.setAnnotation(changed)
+        #expect(timeline.annotations.map(\.id) == [cover.id, arrow.id])
+        #expect(timeline.annotations[0].ranges == [1..<3])
+        #expect(timeline.annotations[1].ranges == [0..<5])
+        #expect(timeline.annotations[0].color == .white)
+        #expect(timeline.annotations[1].bounds.minX == 80)
+        #expect(timeline.annotations[1].isValid)
+        let reopened = try JSONDecoder().decode(Timeline.self, from: JSONEncoder().encode(timeline))
+        #expect(reopened == timeline)
+        timeline.removeAnnotation(cover.id)
+        #expect(timeline.annotations.map(\.id) == [arrow.id])
+    }
+
+    @Test func speedTrimReorderAndSelectionExport() throws {
+        var timeline = Timeline(duration: 10)
+        timeline.setAnnotation(cover, during: 2..<6)
+        timeline.apply(.speed(2), to: 1..<9)
+        #expect(timeline.annotations.first?.ranges == [1.5..<3.5])
+        timeline.apply(.trim, to: 1..<4)
+        #expect(timeline.annotations.first?.ranges == [0.5..<2.5])
+        timeline.split(at: 1)
+        #expect(timeline.moveClip(at: 1, before: 0) == 0..<2)
+        #expect(timeline.annotations.first?.ranges == [0..<1.5, 2.5..<3])
+        let selection = try #require(timeline.excerpt(1..<3))
+        #expect(selection.annotations.first?.ranges == [0..<0.5, 1.5..<2])
+        #expect(timeline.excerpt(1.5..<2.5)?.annotations.isEmpty == true)
+        #expect(timeline.annotations.first?.ranges == [0..<1.5, 2.5..<3])
+    }
+
+    @Test func duplicatesCarryTheMarkAndCutsRemoveOnlyTheirOwnPortion() {
+        var timeline = Timeline(duration: 12)
+        timeline.setAnnotation(cover, during: 3..<5)
+        timeline.apply(.duplicate, to: 2..<6)
+        #expect(timeline.annotations.first?.ranges == [3..<5, 7..<9])
+        timeline.apply(.moveToStart, to: 6..<10)
+        #expect(timeline.annotations.first?.ranges == [1..<3, 7..<9])
+        timeline.apply(.cut, to: 0..<4)
+        #expect(timeline.annotations.first?.ranges == [3..<5])
+        timeline.apply(.cut, to: 3..<5)
+        #expect(timeline.annotations.isEmpty)
+    }
+
+    @Test func aWholeTimelineCoverRemainsContinuous() throws {
+        var timeline = Timeline(duration: 7.3)
+        timeline.setAnnotation(cover)
+        timeline.apply(.speed(3), to: 1.1..<5.4)
+        timeline.apply(.duplicate, to: 0.37..<1.58)
+        timeline.split(at: 0.72)
+        _ = timeline.moveClip(at: 0, before: timeline.clips.count)
+        timeline.apply(.cut, to: 0.125..<0.475)
+        let mark = try #require(timeline.annotations.first)
+        #expect(mark.ranges.count == 1)
+        #expect(mark.ranges[0].lowerBound == 0)
+        #expect(abs(mark.ranges[0].upperBound - timeline.duration) < 0.000001)
+    }
+
+    @Test func invalidMarksAndEmptyRangesCannotReplaceExistingTiming() {
+        var timeline = Timeline(duration: 4)
+        timeline.setAnnotation(cover, during: 1..<3)
+        let original = timeline
+        timeline.setAnnotation(cover, during: 4.000001..<4.000002)
+        timeline.setAnnotation(cover, during: 2..<2)
+        var invalid = cover
+        invalid.to = invalid.from
+        timeline.setAnnotation(invalid)
+        timeline.setAnnotation(Annotation(kind: .caption, from: .zero, to: cover.to, color: .mint, text: "  "))
+        #expect(timeline == original)
+    }
+}

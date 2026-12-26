@@ -53,6 +53,7 @@ extension MovieComposition {
                 throw reader.error ?? MediaError("Cannot start reading the movie.")
             }
             let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+            let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
             var latest: CGImage?
             for index in 0..<count {
                 try Task.checkCancellation()
@@ -73,7 +74,13 @@ extension MovieComposition {
                     }
                 }
                 guard let image = latest else { throw MediaError("No video frames in the selected range.") }
-                try await consume(index, image)
+                let visible = schedule.compactMap { entry in
+                    entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
+                }
+                let frame = try autoreleasepool {
+                    visible.isEmpty ? image : try AnnotationRenderer.image(visible, crop: crop, size: size, over: image)
+                }
+                try await consume(index, frame)
             }
             try Task.checkCancellation()
         } onCancel: {

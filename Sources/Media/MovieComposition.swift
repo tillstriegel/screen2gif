@@ -8,6 +8,7 @@ public struct MovieComposition {
     let duration: CMTime
     let bounds: CGRect
     let hasColorPrimaries: Bool
+    let annotations: [Annotation]
     private let orientation: CGAffineTransform
 
     public init(source: URL, timeline: Timeline? = nil) async throws {
@@ -29,6 +30,7 @@ public struct MovieComposition {
             throw MediaError("Cannot create a video track.")
         }
         let edits = timeline ?? Timeline(duration: range.duration.seconds)
+        annotations = edits.annotations
         var cursor = CMTime.zero
         for clip in edits.clips {
             try Task.checkCancellation()
@@ -64,7 +66,22 @@ public struct MovieComposition {
         return video
     }
 
-    func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int) async throws {
+    func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int,
+                    progress: (String) -> Void = { _ in }) async throws {
+        if !annotations.isEmpty {
+            let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
+                                         fps: fps, realTime: false)
+            defer { writer.cancel() }
+            let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+            try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
+                if index % fps == 0 || index == count - 1 {
+                    progress("Encoding MP4 · Frame \(index + 1) of \(count)")
+                }
+                try await writer.appendWhenReady(image)
+            }
+            try await writer.finish()
+            return
+        }
         guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw MediaError("Cannot start the movie encoder.")
         }

@@ -13,9 +13,10 @@ final class GIFChanges {
 
     private var previous: CGContext
     private var current: CGContext
+    private let refreshFrames: Set<Int>
     private var index = 0
 
-    init(size: CGSize) throws {
+    init(size: CGSize, refreshFrames: Set<Int> = []) throws {
         func buffer() throws -> CGContext {
             guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
                                           bitsPerComponent: 8, bytesPerRow: Int(size.width) * 4,
@@ -28,6 +29,7 @@ final class GIFChanges {
         }
         previous = try buffer()
         current = try buffer()
+        self.refreshFrames = refreshFrames
     }
 
     func next(_ image: CGImage) throws -> Update {
@@ -39,7 +41,7 @@ final class GIFChanges {
         let failure = MediaError("Cannot prepare the next GIF frame.")
         // A periodic opaque frame limits the work needed for a backwards seek.
         defer { index += 1 }
-        if index.isMultiple(of: 60) {
+        if index.isMultiple(of: 60) || refreshFrames.contains(index) {
             guard let frame = current.makeImage() else { throw failure }
             swap(&previous, &current)
             return Update(image: frame, origin: .zero, fullFrame: true)

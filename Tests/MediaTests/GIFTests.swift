@@ -91,6 +91,16 @@ struct GIFTests {
         }
     }
 
+    @Test func aCoverBoundaryOverridesTheNoiseFilter() throws {
+        let changes = try GIFChanges(size: size, refreshFrames: [2])
+        _ = try changes.next(image(dot: nil))
+        let noise = try changes.next(image(dot: nil, background: 2))
+        #expect(noise.image.width == 1)
+        let actual = try changes.next(image(dot: nil, background: 3))
+        #expect(actual.fullFrame)
+        #expect(try pixels(actual.image) == pixels(image(dot: nil, background: 3)))
+    }
+
     @Test func aStillScreenFitsWithoutResizingOrDroppingFrames() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
