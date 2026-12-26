@@ -198,7 +198,7 @@ public enum Export {
                 report(MediaProgress("Retrying after a slow video frame"))
                 continue
             }
-            if !video { try LargeGIF.finish(output, size: dimensions) }
+            if !video { try GIFOutput.finish(output, size: dimensions) }
             // URL resource values may still hold the previous pass's file size.
             let bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
             guard bytes > 0 else { throw MediaError("The selected range has no video frames.") }

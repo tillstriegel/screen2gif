@@ -11,8 +11,17 @@ public actor GIFFrames {
     public nonisolated let duration: Double
     public nonisolated let playCount: Int
     private let source: CGImageSource
+    private var canvas: GIFCanvas?
 
     public init(url: URL) async throws {
+        try await self.init(url: url, draft: nil)
+    }
+
+    public init(preview: EncodedMedia) async throws {
+        try await self.init(url: preview.url, draft: preview)
+    }
+
+    private init(url: URL, draft: EncodedMedia?) async throws {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetType(source) == UTType.gif.identifier as CFString, CGImageSourceGetCount(source) > 0,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -39,6 +48,10 @@ public actor GIFFrames {
             return Double(ticks) / 100
         }
         duration = Double(ticks) / 100
+        if let draft, size == draft.result.size {
+            canvas = try? GIFCanvas(url: url, size: size, count: delays.count)
+            try Task.checkCancellation()
+        }
     }
 
     public nonisolated func frameIndex(at seconds: Double) -> Int {
@@ -54,9 +67,14 @@ public actor GIFFrames {
 
     public func image(at index: Int) throws -> CGImage {
         try Task.checkCancellation()
+        guard delays.indices.contains(index) else { throw MediaError("That GIF frame is not available.") }
+        if let canvas {
+            do { return try canvas.image(at: index) }
+            catch is CancellationError { throw CancellationError() }
+            catch { self.canvas = nil } // An unfamiliar layout can still use ImageIO.
+        }
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-        guard delays.indices.contains(index),
-              let frame = CGImageSourceCreateImageAtIndex(source, index, options) else {
+        guard let frame = CGImageSourceCreateImageAtIndex(source, index, options) else {
             throw MediaError("Cannot decode frame \(index + 1).")
         }
         // ImageIO can defer GIF compositing until the first draw, even with

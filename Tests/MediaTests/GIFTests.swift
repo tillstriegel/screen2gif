@@ -67,6 +67,28 @@ struct GIFTests {
         }
     }
 
+    @Test func previewSeeksAcrossFullAndTransparentFramesWithoutChangingOlderPictures() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try GIFStream(url: url, loop: 0)
+        let changes = try GIFChanges(size: size)
+        for i in 0..<124 {
+            let point = CGPoint(x: i * 7 % 31, y: i * 5 % 17)
+            try writer.append(changes.next(image(dot: point)), delay: 4)
+        }
+        try writer.finish()
+        let gif = try await GIFFrames(url: url)
+        let canvas = try GIFCanvas(url: url, size: size, count: gif.delays.count)
+        // Begin after a full refresh, then seek through cached and uncached frames.
+        let retained = try canvas.image(at: 122)
+        for index in [122, 8, 0, 57, 91, 52, 48, 47, 49, 60, 59, 120, 10, 123, 123] {
+            let expected = try await gif.image(at: index)
+            #expect(try pixels(canvas.image(at: index)) == pixels(expected))
+        }
+        let original = try await gif.image(at: 122)
+        #expect(try pixels(retained) == pixels(original))
+    }
+
     @Test func aGradualFadeCannotDisappearIntoTheNoiseFilter() throws {
         let changes = try GIFChanges(size: size)
         _ = try changes.next(image(dot: nil))
@@ -141,6 +163,10 @@ struct GIFTests {
         #expect(frames.delays.count == 50)
         #expect(abs(frames.delays.reduce(0, +) - 1.45) < 0.001)
         #expect(frames.playCount == 0)
+        let preview = try await GIFFrames(preview: gif)
+        let saved = try await frames.image(at: 49)
+        let displayed = try await preview.image(at: 49)
+        #expect(try pixels(displayed) == pixels(saved))
     }
 
     @Test func aSmallSizeOverrunKeepsMostOfTheRequestedWidth() async throws {

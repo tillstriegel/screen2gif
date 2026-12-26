@@ -61,7 +61,8 @@ struct GIFPreview: View {
             .disabled(saving).interactiveDismissDisabled(saving)
             .task {
                 do {
-                    frames = try await GIFFrames(url: file.url)
+                    if let draft = file.draft { frames = try await GIFFrames(preview: draft) }
+                    else { frames = try await GIFFrames(url: file.url) }
                 } catch { self.error = error.localizedDescription }
             }
             .alert("GIF preview", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

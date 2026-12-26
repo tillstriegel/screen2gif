@@ -39,8 +39,12 @@ struct LargeGIFTests {
             #expect(gif.size == size)
             #expect(gif.playCount == 2)
             #expect(gif.delays == [0.5, 0.5, 1.25])
+            let canvas = try GIFCanvas(url: file.url, size: size, count: gif.delays.count)
             for index in 0..<3 {
                 let frame = try await gif.image(at: index)
+                let preview = try canvas.image(at: index)
+                #expect(try isWhite(preview, x: 8, y: 8) == (index != 1))
+                #expect(try isWhite(preview, x: width - 8, y: height - 8) == (index != 1))
                 #expect(try isWhite(frame, x: 8, y: 8) == (index != 1))
                 #expect(try isWhite(frame, x: width - 8, y: height - 8) == (index != 1))
                 #expect(try isWhite(frame, x: width / 2, y: height / 2))
