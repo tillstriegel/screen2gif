@@ -18,7 +18,7 @@ struct BackdropControls: View {
         Toggle("Background", isOn: Binding(get: { style != nil }, set: { enabled in
             if let style { last = style }
             style = enabled ? last : nil
-        })).help("Add space around your recording in GIF and MP4 exports")
+        })).help("Add a background around the picture in previews and exports")
         if let frame = Binding($style) {
             HStack(spacing: 3) {
                 ForEach(Backdrop.Fill.presets, id: \.self) { fill in

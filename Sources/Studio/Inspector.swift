@@ -155,7 +155,7 @@ struct Inspector: View {
                         Spacer()
                         Text("Automatic").foregroundStyle(.secondary)
                     }
-                        .help("macOS chooses the colors for each frame. FFmpeg adds manual color and dithering controls.")
+                        .help("The built-in encoder chooses the colors for each frame. FFmpeg adds manual color and dithering controls.")
                 }
                 HStack {
                     Toggle("Size limit", isOn: Binding(get: { settings.targetMB > 0 }, set: { enabled in
