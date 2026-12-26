@@ -222,6 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         windows.addItem(item("Show Library", #selector(show), "l"))
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         NSApp.windowsMenu = windows
+        let help = submenu("Help")
+        help.addItem(item("New Sample Project", #selector(newSample)))
+        NSApp.helpMenu = help
         return bar
     }
 
@@ -230,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
+        case #selector(newSample): return studio.canCreateSample
         case #selector(NSText.paste(_:)):
             return studio.canPasteMedia && window?.isKeyWindow == true
         case #selector(findProject):
@@ -319,6 +323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         studio.show()
     }
     @objc func show() { if session.phase == .idle { studio.showLibrary = true; studio.show() } }
+    @objc func newSample() {
+        guard studio.canCreateSample else { return }
+        studio.show()
+        studio.createSample()
+    }
     @objc func findProject() { studio.findProject() }
     @objc func settings() { if studio.available { studio.show(); studio.settingsOpen = true } }
     @objc func area() { session.select(.area) }

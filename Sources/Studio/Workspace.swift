@@ -133,6 +133,10 @@ struct Welcome: View {
                     .buttonStyle(.borderedProminent).tint(.studio)
                 Button { studio.browse() } label: { Label("Import media…", systemImage: "folder") }
             }.controlSize(.large)
+            Button { studio.createSample() } label: {
+                Label("Try a sample project", systemImage: "play.rectangle")
+            }.buttonStyle(.link)
+                .help("Add an editable example to your library without recording your screen")
             Spacer()
             Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import      ⌘V  Paste")
                 .foregroundStyle(.secondary).font(.callout).padding(.bottom, 28)

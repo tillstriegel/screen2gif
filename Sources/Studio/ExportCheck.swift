@@ -142,11 +142,38 @@ func checkExportWorkflow() async {
         try await checkImports(Studio(), movie: project.movie, images: images)
         try await checkPasting(Studio(), gif: bytes, images: images)
         try await checkProjectDocuments(Studio(), source: project, in: folder, images: images)
+        try await checkSampleProject(Studio())
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkSampleProject(_ studio: Studio) async throws {
+    let before = studio.projects
+    studio.createSample()
+    studio.cancel()
+    await studio.work?.value
+    precondition(studio.projects == before && studio.error == nil && studio.available)
+    studio.createSample()
+    studio.createSample()
+    await studio.work?.value
+    guard let sample = studio.current, studio.projects.count == before.count + 1 else {
+        throw MediaError(studio.error ?? "The sample project did not open.")
+    }
+    let saved = try Project.loadAll()
+    precondition(saved.contains(sample) && sample.validEdits && sample.timeline.clips.count == 3)
+    let frame = try await Export.png(source: sample.movie, timeline: sample.timeline, at: 0)
+    studio.toggleMarkup()
+    studio.selectMark(sample.timeline.annotations.first)
+    studio.deleteMark()
+    let edited = try await Export.png(source: sample.movie, timeline: studio.current!.timeline, at: 0)
+    precondition(frame != edited)
+    studio.undo()
+    precondition(studio.current == sample)
+    print("Sample creation, cancellation, reload, editable captions and undo passed")
 }
 
 @MainActor
