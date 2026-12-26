@@ -91,8 +91,9 @@ final class Playback: ObservableObject {
                                 self.seek(range.lowerBound)
                                 self.player.play()
                             } else {
+                                let stop = self.playingSelection ? self.lastInSelection : self.duration
                                 self.pause()
-                                self.position = range.upperBound
+                                self.seek(stop)
                             }
                         }
                     }
@@ -214,12 +215,18 @@ final class Playback: ObservableObject {
         }
     }
 
+    // The upper bound is the first time outside the selection. Stop
+    // one microsecond inside it so an exact seek cannot cross a cut.
+    private var lastInSelection: Double {
+        max(selection.lowerBound, selection.upperBound - 0.000001)
+    }
+
     func toggle(selectionOnly: Bool = false) {
         if playing && (!selectionOnly || playingSelection) { pause(); return }
         guard let item = player.currentItem else { return }
         if selectionOnly {
             playingSelection = true
-            item.forwardPlaybackEndTime = selection.upperBound.mediaTime
+            item.forwardPlaybackEndTime = lastInSelection.mediaTime
             seek(selection.lowerBound)
         } else if position >= duration - 0.01 {
             seek(0)

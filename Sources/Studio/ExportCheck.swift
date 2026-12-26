@@ -757,16 +757,20 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
         throw MediaError("The selection did not include the last picture.")
     }
     print("Precise endpoints and single-frame selection passed")
-    playback.selection = 0.25..<0.65
+    // Stop exactly at the boundary with the next, excluded picture.
+    playback.selection = 0.25..<0.75
     playback.loop = false
     playback.toggle(selectionOnly: true)
     precondition(playback.playingSelection && playback.position == 0.25)
     try await waitFor("selection playback to finish") { !playback.playing }
-    precondition(playback.position == 0.65 && !playback.playingSelection)
+    guard !playback.playingSelection, playback.selection == 0.25..<0.75,
+          playback.selection.contains(playback.position), playback.currentFrame == 0.5..<0.75 else {
+        throw MediaError("The selection stopped on a picture outside its range.")
+    }
     playback.loop = true
     playback.toggle(selectionOnly: true)
     try await Task.sleep(for: .milliseconds(750))
-    precondition(playback.playingSelection && playback.position >= 0.25 && playback.position <= 0.65)
+    precondition(playback.playingSelection && playback.selection.contains(playback.position))
     playback.pause()
     precondition(playback.player.currentItem?.forwardPlaybackEndTime.isValid == false)
     playback.seek(0)
@@ -777,8 +781,11 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
     // Simulate the last periodic display update arriving before Pause.
     playback.position = 0.05
     playback.pause()
-    guard abs(playback.position - playback.player.currentTime().seconds) < 0.00001 else {
+    guard playback.position >= 0.1 else {
         throw MediaError("Pausing left the playhead behind the picture.")
+    }
+    try await waitFor("the player to finish seeking to the paused picture") {
+        abs(playback.position - playback.player.currentTime().seconds) < 0.00001
     }
     print("Selected playback, loop and return to full playback passed")
 }
