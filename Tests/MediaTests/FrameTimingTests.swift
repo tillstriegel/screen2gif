@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 @testable import Media
+@testable import Studio
 
 struct FrameTimingTests {
     private func solid(_ bgra: UInt32) throws -> CVPixelBuffer {
@@ -29,6 +30,33 @@ struct FrameTimingTests {
         return try #require((0..<3).first { pixel[$0] > 200 })
     }
 
+    @Test func stoppingWhilePausedKeepsTheLastVisibleScreen() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30)
+        let frames = RecordingFrames(writer: writer, fps: 30, duration: 0)
+        frames.receive(try solid(0xffff0000))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try frames.tick(at: 0) == nil {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        for i in 1...8 { _ = try frames.tick(at: Double(i) / 30) }
+        frames.setPaused(true)
+        frames.receive(try solid(0xff00ff00))
+        #expect(try frames.tick(at: 50) == nil)
+        try await frames.finish()
+
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration).seconds
+        #expect(abs(duration - 0.3) < 0.001)
+        let reader = AVAssetImageGenerator(asset: asset)
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        let last = try await reader.image(at: CMTime(value: 8, timescale: 30))
+        #expect(try channel(last.image) == 0)
+    }
+
     @Test(arguments: [false, true])
     func repeatedFramesStayAtTheirPresentationTimes(sparse: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -41,11 +69,7 @@ struct FrameTimingTests {
         for i in 0..<30 {
             if sparse {
                 if [0, 10, 20, 29].contains(i) {
-                    let deadline = ContinuousClock.now + .seconds(5)
-                    while try !writer.append(colors[i / 10], at: Int64(i)) {
-                        try #require(ContinuousClock.now < deadline)
-                        try await Task.sleep(for: .milliseconds(5))
-                    }
+                    try await writer.appendWhenReady(colors[i / 10], at: Int64(i))
                 }
             } else {
                 try await writer.appendWhenReady(colors[i / 10])

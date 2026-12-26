@@ -30,7 +30,8 @@ public final class FrameWriter {
             ],
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: max(800_000, min(80_000_000, width * height * fps / 3)),
-                AVVideoMaxKeyFrameIntervalKey: fps, AVVideoAllowFrameReorderingKey: false
+                AVVideoMaxKeyFrameIntervalKey: fps, AVVideoMaxKeyFrameIntervalDurationKey: 1.0,
+                AVVideoAllowFrameReorderingKey: false
             ]
         ]
         input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -64,13 +65,15 @@ public final class FrameWriter {
     }
 
     /// Imports must wait for the encoder. Live capture can skip a frame instead.
-    func appendWhenReady(_ buffer: CVPixelBuffer) async throws {
+    public func appendWhenReady(_ buffer: CVPixelBuffer, at index: Int64? = nil) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
         while !input.isReadyForMoreMediaData {
             guard writer.status == .writing else { throw writer.error ?? MediaError("Cannot write the movie.") }
+            guard ContinuousClock.now < deadline else { throw MediaError("The movie encoder stopped responding.") }
             try await Task.sleep(for: .milliseconds(5))
         }
         try Task.checkCancellation()
-        try write(buffer, at: frames)
+        try write(buffer, at: index ?? frames)
     }
 
     func appendWhenReady(_ image: CGImage) async throws {
@@ -97,7 +100,7 @@ public final class FrameWriter {
         try await appendWhenReady(buffer)
     }
 
-    func finish() async throws {
+    public func finish() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             finish { error in
                 if let error { continuation.resume(throwing: error) }

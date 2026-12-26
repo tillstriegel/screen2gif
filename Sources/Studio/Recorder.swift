@@ -21,11 +21,8 @@ enum CaptureTarget {
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "screen2gif.frames", qos: .userInitiated)
     private var stream: SCStream?
-    private let writer: FrameWriter
-    private var latest: CVPixelBuffer?
+    private let frames: RecordingFrames
     private var timer: DispatchSourceTimer?
-    private var clock: RecordingClock
-    private var lastProgress = 0.0
     private var stopped = false
     private let fps: Int
     var onError: ((Error) -> Void)?
@@ -35,7 +32,6 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard (1...60).contains(options.fps), (0...(Int.max / options.fps)).contains(options.duration) else {
             throw MediaError("Check the recording frame rate and stop time.")
         }
-        clock = RecordingClock(fps: options.fps, duration: options.duration)
         let config = SCStreamConfiguration()
         let filter: SCContentFilter
         var size: CGSize
@@ -71,7 +67,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(options.fps))
         config.queueDepth = 5
         fps = options.fps
-        writer = try FrameWriter(url: url, width: config.width, height: config.height, fps: fps)
+        let writer = try FrameWriter(url: url, width: config.width, height: config.height, fps: fps)
+        frames = RecordingFrames(writer: writer, fps: fps, duration: options.duration)
         super.init()
         let capture = SCStream(filter: filter, configuration: config, delegate: self)
         try capture.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -81,7 +78,6 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func begin() async throws {
         try await stream?.startCapture()
         queue.sync {
-            lastProgress = ProcessInfo.processInfo.systemUptime
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now(), repeating: 1 / Double(fps))
             timer.setEventHandler { [weak self] in self?.tick() }
@@ -97,7 +93,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
                 as? [[SCStreamFrameInfo: Any]],
               let status = info.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               let buffer = sampleBuffer.imageBuffer else { return }
-        latest = buffer
+        frames.receive(buffer)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -105,17 +101,11 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func tick() {
-        guard !clock.paused, !stopped else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        guard !stopped else { return }
         do {
-            if let latest, let seconds = try clock.tick(at: now, append: { try writer.append(latest, at: $0) }) {
-                lastProgress = now
-                if clock.finished { timer?.cancel() }
+            if let seconds = try frames.tick(at: ProcessInfo.processInfo.systemUptime) {
+                if frames.finished { timer?.cancel() }
                 DispatchQueue.main.async { self.onTime?(seconds) }
-            } else if now - lastProgress > 8 {
-                throw MediaError(latest == nil
-                    ? "No frames arrived. Check the selected window and screen recording permission."
-                    : "The movie encoder stopped responding. Check the available disk space.")
             }
         } catch {
             timer?.cancel()
@@ -125,8 +115,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func setPaused(_ value: Bool) {
         queue.sync {
-            clock.setPaused(value)
-            lastProgress = ProcessInfo.processInfo.systemUptime
+            if !stopped { frames.setPaused(value) }
         }
     }
 
@@ -134,17 +123,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.sync {
             stopped = true
             timer?.cancel()
-            latest = nil
         }
         try? await stream?.stopCapture()
         stream = nil
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.sync {
-                self.writer.finish { error in
-                    if let error { continuation.resume(throwing: error) }
-                    else { continuation.resume() }
-                }
-            }
-        }
+        try await frames.finish()
     }
 }
