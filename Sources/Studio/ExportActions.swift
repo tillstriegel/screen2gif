@@ -69,21 +69,26 @@ extension Studio {
             destination = url
         }
         let engine = mediaEngine
-        busy = action == .previewGIF ? "Preparing GIF preview" : "Preparing export"
-        work = Task.detached {
+        busy = MediaProgress(action == .previewGIF ? "Preparing GIF preview" : "Preparing export")
+        work = Task {
             do {
-                let file = try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
-                                                    settings: project.settings, video: video, engine: engine) { status in
-                    Task { @MainActor in if self.busy != nil { self.busy = status } }
+                let file = try await withProgress { progress in
+                    try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
+                                             settings: project.settings, video: video, engine: engine, progress: progress)
                 }
                 try Task.checkCancellation()
                 if let destination {
-                    try file.save(to: destination)
-                    await self.didExport(file.result, url: destination)
+                    // The save replaces a file atomically. Stop offering
+                    // cancellation once this final step has started.
+                    work = nil
+                    busy = MediaProgress(video ? "Saving MP4" : "Saving GIF")
+                    try await Task.detached { try file.save(to: destination) }.value
+                    didExport(file.result, url: destination)
                 } else {
-                    await self.showPreview(PreviewFile(draft: file, name: name))
+                    preview = PreviewFile(draft: file, name: name)
+                    complete()
                 }
-            } catch { await self.complete(error) }
+            } catch { complete(error) }
         }
     }
 
@@ -95,11 +100,6 @@ extension Studio {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    private func showPreview(_ file: PreviewFile) {
-        if work?.isCancelled == false { preview = file }
-        complete()
-    }
-
     func savePreview() async throws {
         guard let preview, let url = chooseDestination(name: preview.name, video: false) else { return }
         try await savePreview(to: url)
@@ -107,7 +107,7 @@ extension Studio {
 
     func savePreview(to url: URL) async throws {
         guard let draft = preview?.draft else { return }
-        busy = "Saving GIF"
+        busy = MediaProgress("Saving GIF")
         do {
             try await Task.detached { try draft.save(to: url) }.value
         } catch {

@@ -24,7 +24,7 @@ final class Studio: ObservableObject {
     }
     private var sessions: [UUID: EditingSession] = [:]
     @Published var error: String?
-    @Published var busy: String?
+    @Published var busy: MediaProgress?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
     @Published var markup: MarkupSession?
@@ -248,7 +248,7 @@ final class Studio: ObservableObject {
     func duplicateProject(_ project: Project) {
         guard available, !cropping else { return }
         playback.pause()
-        busy = "Duplicating project"
+        busy = MediaProgress("Duplicating project")
         let base = project.title + " copy"
         var title = base
         var number = 2
@@ -279,7 +279,7 @@ final class Studio: ObservableObject {
         guard available, let first = files.first else { return }
         show()
         playback.pause()
-        busy = "Importing media"
+        busy = MediaProgress("Importing media")
         let fps = imageFPS
         let engine = mediaEngine
         let videos = files.allSatisfy { url in
@@ -309,7 +309,7 @@ final class Studio: ObservableObject {
     }
 
     private func importProgress(_ index: Int, total: Int) {
-        busy = "Importing movie \(index) of \(total)"
+        busy = MediaProgress("Importing movie \(index) of \(total)", fraction: Double(index - 1) / Double(total))
     }
 
     private func insert(_ project: Project) {
@@ -328,7 +328,7 @@ final class Studio: ObservableObject {
     }
 
     func addRecording(_ draft: RecordingDraft, recovered: Bool = false) async throws {
-        busy = "Preparing preview"
+        busy = MediaProgress("Preparing preview")
         defer { busy = nil }
         let project = try await draft.makeProject(recovered: recovered)
         insert(project)
@@ -349,7 +349,28 @@ final class Studio: ObservableObject {
         recoveryOpen = false
     }
 
-    func cancel() { work?.cancel() }
+    /// Keep only the most recent update. A fast encoder can report more
+    /// frames than the UI can draw, particularly on a long still screen.
+    func withProgress<T>(_ perform: (@escaping @Sendable (MediaProgress) -> Void) async throws -> T) async rethrows -> T {
+        let updates = AsyncStream<MediaProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let display = Task {
+            for await status in updates.stream {
+                guard !Task.isCancelled, work?.isCancelled == false else { return }
+                busy = status
+            }
+        }
+        defer {
+            updates.continuation.finish()
+            display.cancel()
+        }
+        return try await perform { updates.continuation.yield($0) }
+    }
+
+    func cancel() {
+        guard let work else { return }
+        work.cancel()
+        busy = MediaProgress("Cancelling…")
+    }
 
     func complete(_ problem: Error? = nil) {
         busy = nil

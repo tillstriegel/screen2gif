@@ -57,13 +57,31 @@ struct Workspace: View {
             if let status = studio.busy {
                 ZStack {
                     Color.black.opacity(0.22)
-                    VStack(spacing: 16) {
-                        ProgressView().controlSize(.regular)
-                        Text(status).font(.headline)
-                        if studio.work != nil {
+                    VStack(spacing: 12) {
+                        if let fraction = status.fraction {
+                            HStack {
+                                Text(status.title).font(.headline)
+                                Spacer()
+                                Text(fraction, format: .percent.precision(.fractionLength(0)))
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: fraction).tint(.studio)
+                        } else {
+                            ProgressView().controlSize(.regular)
+                            Text(status.title).font(.headline)
+                        }
+                        if let detail = status.detail {
+                            Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if studio.work?.isCancelled == false {
                             Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
                         }
-                    }.padding(28).frame(minWidth: 230).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .frame(width: 290).padding(24)
+                    .background {
+                        RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor))
+                            .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+                    }
                 }
             } else if dropping {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.studio, lineWidth: 4).padding(6)

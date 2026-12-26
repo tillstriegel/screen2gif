@@ -6,7 +6,7 @@ extension MovieComposition {
     /// passes, one for its palette and one for the final file. No clip movies
     /// or full-size markup images need to be written to disk.
     func writeWithFFmpeg(to output: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
-                         video: Bool, progress: (String) -> Void) async throws {
+                         video: Bool, progress: (MediaProgress) -> Void) async throws {
         let fps = settings.fps
         let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
         let width = Int(size.width), height = Int(size.height)
@@ -21,11 +21,11 @@ extension MovieComposition {
             throw MediaError("Cannot allocate the frame. Try a smaller width.")
         }
 
-        func run(_ title: String, _ arguments: [String]) async throws {
+        func run(_ title: String, _ arguments: [String], pass: Int = 1) async throws {
             try await FFmpeg.stream(input + arguments) { pipe in
                 try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
-                    if index % fps == 0 || index == count - 1 {
-                        progress("\(title) · Frame \(index + 1) of \(count)")
+                    if index % max(1, fps / 3) == 0 || index == count - 1 {
+                        progress(.frame(title, index: index, count: count, pass: pass, passes: video ? 1 : 2))
                     }
                     try autoreleasepool {
                         context.setFillColor(gray: 0, alpha: 1)
@@ -48,7 +48,8 @@ extension MovieComposition {
             let filter = "paletteuse=dither=\(settings.dither.rawValue):diff_mode=rectangle"
             let delay = settings.gifDelay(at: count - 1, count: count)
             try await run("Compressing GIF", ["-i", palette.path, "-lavfi", filter, "-gifflags", "+offsetting+transdiff",
-                                               "-loop", String(settings.loop), "-final_delay", String(delay), output.path])
+                                               "-loop", String(settings.loop), "-final_delay", String(delay), output.path],
+                          pass: 2)
         }
     }
 }

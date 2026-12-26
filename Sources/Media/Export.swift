@@ -76,7 +76,7 @@ public enum Export {
     public static func render(source: URL, size: CGSize, timeline: Timeline,
                               settings: ExportSettings, destination: URL,
                               engine: MediaEngine = .preferred,
-                              progress: (String) -> Void = { _ in }) async throws -> ExportResult {
+                              progress: (MediaProgress) -> Void = { _ in }) async throws -> ExportResult {
         let file = try await prepare(source: source, size: size, timeline: timeline, settings: settings,
                                      video: destination.pathExtension.lowercased() == "mp4",
                                      engine: engine, progress: progress)
@@ -87,7 +87,7 @@ public enum Export {
     public static func prepare(source: URL, size: CGSize, timeline: Timeline,
                                settings: ExportSettings, video: Bool = false,
                                engine: MediaEngine = .preferred,
-                               progress: (String) -> Void = { _ in }) async throws -> EncodedMedia {
+                               progress: (MediaProgress) -> Void = { _ in }) async throws -> EncodedMedia {
         try Task.checkCancellation()
         guard (1...50).contains(settings.fps), settings.width >= 2,
               settings.targetMB.isFinite, settings.targetMB >= 0 else {
@@ -118,23 +118,30 @@ public enum Export {
                 dimensions.width = floor(dimensions.width / 2) * 2
                 dimensions.height = floor(dimensions.height / 2) * 2
             }
+            func report(_ stage: MediaProgress) {
+                var status = stage
+                let retry = attempt > 1 ? "Fit to size, attempt \(attempt)" : nil
+                let size = "\(Int(dimensions.width)) × \(Int(dimensions.height))"
+                status.detail = [retry, size, stage.detail].compactMap { $0 }.joined(separator: " · ")
+                progress(status)
+            }
             do {
                 if engine == .ffmpeg {
                     try await composition.writeWithFFmpeg(to: output, crop: crop, size: dimensions,
-                                                          settings: current, video: video, progress: progress)
+                                                          settings: current, video: video, progress: report)
                 } else if video {
-                    progress("Encoding MP4")
+                    report(MediaProgress("Encoding MP4"))
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions,
-                                                     fps: current.fps, progress: progress)
+                                                     fps: current.fps, progress: report)
                 } else {
                     try await composition.writeGIF(to: output, crop: crop, size: dimensions,
-                                                   settings: current, progress: progress)
+                                                   settings: current, progress: report)
                 }
             } catch is FrameReadTimeout where !retriedRead {
                 try Task.checkCancellation()
                 retriedRead = true
                 if files.fileExists(atPath: output.path) { try files.removeItem(at: output) }
-                progress("Retrying after a slow video frame")
+                report(MediaProgress("Retrying after a slow video frame"))
                 continue
             }
             // URL resource values may still hold the previous pass's file size.
@@ -149,7 +156,7 @@ public enum Export {
                 }
                 current.width = nextWidth
                 attempt += 1
-                progress("Trying a smaller GIF · Pass \(attempt)")
+                progress(MediaProgress("Trying a smaller GIF", detail: "Width \(nextWidth) px", fraction: 0))
                 try files.removeItem(at: output)
                 continue
             }

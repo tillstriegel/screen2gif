@@ -59,7 +59,7 @@ struct LibraryRecovery: View {
             HStack {
                 if let status = studio.busy {
                     ProgressView().controlSize(.small)
-                    Text(status)
+                    Text(status.title)
                 }
                 Spacer()
                 Button("Close") { studio.recoveryOpen = false }.keyboardShortcut(.cancelAction)

@@ -109,8 +109,18 @@ struct MarkupRenderTests {
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
             for video in [false, true] {
+                var progress: [MediaProgress] = []
                 let file = try await Export.prepare(source: source, size: size, timeline: timeline,
-                                                    settings: settings, video: video, engine: engine)
+                                                    settings: settings, video: video, engine: engine) {
+                    progress.append($0)
+                }
+                let fractions = progress.compactMap(\.fraction)
+                #expect(fractions == fractions.sorted())
+                #expect(fractions.last == 1)
+                if engine == .ffmpeg && !video {
+                    #expect(fractions.contains(0.5))
+                    #expect(progress.first?.title != progress.last?.title)
+                }
                 let gif = video ? nil : try await GIFFrames(url: file.url)
                 let movie = video ? AVAssetImageGenerator(asset: AVURLAsset(url: file.url)) : nil
                 movie?.requestedTimeToleranceBefore = .zero

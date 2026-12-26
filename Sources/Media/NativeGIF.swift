@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 extension MovieComposition {
     func writeGIF(to url: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
-                  progress: (String) -> Void) async throws {
+                  progress: (MediaProgress) -> Void) async throws {
         let fps = settings.fps
         let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
         do {
@@ -28,7 +28,7 @@ extension MovieComposition {
     }
 
     private func writeFullFrames(to url: URL, crop: CGRect, size: CGSize, count: Int,
-                                 settings: ExportSettings, progress: (String) -> Void) async throws {
+                                 settings: ExportSettings, progress: (MediaProgress) -> Void) async throws {
         guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else {
             throw MediaError("Cannot create the GIF.")
         }
@@ -48,11 +48,11 @@ extension MovieComposition {
     }
 
     private func renderFrames(crop: CGRect, size: CGSize, count: Int, settings: ExportSettings,
-                              progress: (String) -> Void, append: (CGImage, Int) throws -> Void) async throws {
+                              progress: (MediaProgress) -> Void, append: (CGImage, Int) throws -> Void) async throws {
         let fps = settings.fps
         try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
-            if index % fps == 0 || index == count - 1 {
-                progress("Encoding GIF · Frame \(index + 1) of \(count)")
+            if index % max(1, fps / 3) == 0 || index == count - 1 {
+                progress(.frame("Encoding GIF", index: index, count: count))
             }
             try autoreleasepool {
                 try append(image, settings.gifDelay(at: index, count: count))
