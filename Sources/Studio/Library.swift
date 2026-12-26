@@ -12,6 +12,19 @@ struct Project: Identifiable, Codable, Equatable {
     var settings = ExportSettings()
     var lastExport: URL?
     var exportInfo: SavedExport?
+    var pinned: Bool?
+
+    var isPinned: Bool { pinned == true }
+
+    static func libraryOrder(_ a: Project, _ b: Project) -> Bool {
+        a.isPinned != b.isPinned ? a.isPinned : a.created > b.created
+    }
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) || timeline.annotations.contains {
+            $0.kind == .caption && $0.text.localizedStandardContains(query)
+        }
+    }
 
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -64,20 +77,37 @@ struct Project: Identifiable, Codable, Equatable {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 360, height: 220)
         let poster = try await generator.image(at: .zero).image
-        let files = FileManager.default
-        try files.createDirectory(at: root, withIntermediateDirectories: true)
-        try files.createDirectory(at: project.directory, withIntermediateDirectories: false)
-        do {
-            try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])?
-                .write(to: project.thumbnail)
-            try project.save()
-            // Move the original only after every other write succeeds.
-            try files.moveItem(at: movie, to: project.movie)
-        } catch {
-            try? files.removeItem(at: project.directory)
-            throw error
+        let jpeg = NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+        try project.install(poster: jpeg) {
+            try FileManager.default.moveItem(at: movie, to: project.movie)
         }
         return project
+    }
+
+    func duplicate(title: String) throws -> Project {
+        let copy = Project(id: UUID(), title: title, created: Date(), size: size, seconds: seconds,
+                           timeline: timeline, settings: settings)
+        try copy.install(poster: try? Data(contentsOf: thumbnail)) {
+            try Task.checkCancellation()
+            try FileManager.default.copyItem(at: movie, to: copy.movie)
+            try Task.checkCancellation()
+        }
+        return copy
+    }
+
+    private func install(poster: Data?, addSource: () throws -> Void) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: Self.root, withIntermediateDirectories: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            try poster?.write(to: thumbnail)
+            try save()
+            // Move the original only after every other write succeeds.
+            try addSource()
+        } catch {
+            try? files.removeItem(at: directory)
+            throw error
+        }
     }
 
     func save(backupEdits: Bool = true) throws {

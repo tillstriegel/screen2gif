@@ -16,6 +16,12 @@ final class Studio: ObservableObject {
     }
     @Published private(set) var undoStack: [EditState] = []
     @Published private(set) var redoStack: [EditState] = []
+    private struct EditingSession {
+        let state: EditState
+        let undo: [EditState]
+        let redo: [EditState]
+    }
+    private var sessions: [UUID: EditingSession] = [:]
     @Published var error: String?
     @Published var busy: String?
     @Published var cropping = false
@@ -75,7 +81,8 @@ final class Studio: ObservableObject {
             let library = try ProjectLibrary()
             projects = library.projects
             unavailableProjects = library.unavailable
-            select(projects.first)
+            let last = UserDefaults.standard.string(forKey: "lastProject")
+            select(projects.first { $0.id.uuidString == last } ?? projects.first)
             recordings = try RecordingDraft.unfinished()
         } catch { report(error) }
     }
@@ -90,18 +97,26 @@ final class Studio: ObservableObject {
 
     func select(_ project: Project?) {
         guard selected != project?.id else { return }
+        if project == nil {
+            sessions.removeAll()
+        } else if let selected, let state = editState {
+            sessions[selected] = EditingSession(state: state, undo: undoStack, redo: redoStack)
+        }
         selected = project?.id
-        selectionOnly = false
-        undoStack = []
-        redoStack = []
+        UserDefaults.standard.set(selected?.uuidString, forKey: "lastProject")
+        let session = selected.flatMap { sessions.removeValue(forKey: $0) }
+        selectionOnly = session?.state.selectionOnly ?? false
+        undoStack = session?.undo ?? []
+        redoStack = session?.redo ?? []
         cropping = false
         markup = nil
-        playback.load(project, failed: report)
+        playback.load(current, at: session?.state.position ?? 0, failed: report)
+        if let session { playback.selection = session.state.selection }
     }
 
     @discardableResult
-    func update(_ change: (inout Project) -> Void) -> Bool {
-        guard let index = projects.firstIndex(where: { $0.id == selected }) else { return false }
+    func update(id: UUID? = nil, _ change: (inout Project) -> Void) -> Bool {
+        guard let index = projects.firstIndex(where: { $0.id == (id ?? selected) }) else { return false }
         var project = projects[index]
         change(&project)
         guard project != projects[index] else { return false }
@@ -216,8 +231,34 @@ final class Studio: ObservableObject {
         do {
             try FileManager.default.trashItem(at: project.directory, resultingItemURL: nil)
             projects.removeAll { $0.id == project.id }
+            sessions.removeValue(forKey: project.id)
             select(projects.first)
         } catch { report(error) }
+    }
+
+    func togglePin(_ project: Project) {
+        guard available else { return }
+        if update(id: project.id, { $0.pinned = !$0.isPinned }) { projects.sort(by: Project.libraryOrder) }
+    }
+
+    func duplicateProject(_ project: Project) {
+        guard available, !cropping else { return }
+        playback.pause()
+        busy = "Duplicating project"
+        let base = project.title + " copy"
+        var title = base
+        var number = 2
+        while projects.contains(where: { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }) {
+            title = "\(base) \(number)"
+            number += 1
+        }
+        work = Task.detached { [title] in
+            do {
+                let copy = try project.duplicate(title: title)
+                await self.insert(copy)
+                await self.complete()
+            } catch { await self.complete(error) }
+        }
     }
 
     func browse() {
@@ -268,7 +309,8 @@ final class Studio: ObservableObject {
     }
 
     private func insert(_ project: Project) {
-        projects.insert(project, at: 0)
+        projects.append(project)
+        projects.sort(by: Project.libraryOrder)
         select(project)
     }
 
@@ -299,9 +341,7 @@ final class Studio: ObservableObject {
     func restoreProject(_ item: UnavailableProject) throws {
         let project = try item.restore()
         unavailableProjects.removeAll { $0.id == item.id }
-        projects.append(project)
-        projects.sort { $0.created > $1.created }
-        select(project)
+        insert(project)
         recoveryOpen = false
     }
 

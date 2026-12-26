@@ -162,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         captureItems(file)
         file.addItem(.separator())
         file.addItem(item("Import…", #selector(browse), "o"))
+        file.addItem(item("Duplicate Project", #selector(duplicateProject), "D"))
+        file.addItem(.separator())
         file.addItem(item("Preview GIF…", #selector(previewGIF), "p"))
         file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -203,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case #selector(duplicate):
             item.title = studio.markup == nil ? "Duplicate Selection" : "Duplicate Mark"
             return editing && (studio.markup == nil || studio.selectedMark != nil)
-        case #selector(resetEdits): return editing
+        case #selector(resetEdits), #selector(duplicateProject): return editing
         case #selector(area), #selector(recordWindow), #selector(display), #selector(browse),
              #selector(recent(_:)), #selector(settings): return studio.available
         default: return true
@@ -247,6 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
+    @objc func duplicateProject() {
+        if let project = studio.current { studio.duplicateProject(project) }
+    }
     @objc func previewGIF() { studio.export(.previewGIF) }
     @objc func exportGIF() { studio.export(.gif) }
     @objc func undoEdit() { if studio.available { studio.undo() } }

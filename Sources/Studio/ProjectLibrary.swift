@@ -21,7 +21,7 @@ struct ProjectLibrary {
                 unavailable.append(UnavailableProject(directory: folder, hasMovie: hasMovie, backup: backup))
             }
         }
-        projects.sort { $0.created > $1.created }
+        projects.sort(by: Project.libraryOrder)
     }
 }
 

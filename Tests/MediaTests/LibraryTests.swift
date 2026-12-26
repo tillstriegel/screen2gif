@@ -88,6 +88,18 @@ struct LibraryTests {
         #expect(item.exportForSharing == nil)
     }
 
+    @Test func searchFindsProjectNamesAndCaptions() {
+        var item = project()
+        item.title = "Résumé"
+        item.timeline.setAnnotation(Annotation(kind: .caption, from: .zero, to: CGPoint(x: 150, y: 92),
+                                               color: .white, text: "Send the handoff"), during: 1..<2)
+        #expect(item.matches("resume"))
+        #expect(item.matches("HANDOFF"))
+        #expect(!item.matches("unrelated"))
+        item.timeline.apply(.cut, to: 1..<2)
+        #expect(!item.matches("handoff"))
+    }
+
     @Test func aReplacedOrMissingFileCannotBeDragged() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
         defer { try? FileManager.default.removeItem(at: url) }

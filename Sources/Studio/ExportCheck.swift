@@ -101,11 +101,51 @@ func checkExportWorkflow() async {
         checkPresets(studio)
         try checkMarkupSurface(studio)
         try await checkRecovery(project)
+        try await checkProjectCopies(studio)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkProjectCopies(_ studio: Studio) async throws {
+    let original = studio.current!
+    let history = studio.undoStack.count
+    let redo = studio.redoStack.count
+    studio.playback.seek(0.75)
+    studio.playback.selection = 0.4..<1.7
+    studio.selectionOnly = true
+    studio.duplicateProject(original)
+    await studio.work?.value
+    guard let copy = studio.current, copy.id != original.id else {
+        throw MediaError(studio.error ?? "Could not duplicate the project.")
+    }
+    precondition(copy.timeline == original.timeline && copy.settings == original.settings)
+    precondition(copy.lastExport == nil && copy.exportInfo == nil && copy.movie != original.movie)
+    let copiedBytes = try Data(contentsOf: copy.movie)
+    let originalBytes = try Data(contentsOf: original.movie)
+    precondition(copiedBytes == originalBytes)
+    precondition(!studio.selectionOnly && studio.undoStack.isEmpty && studio.redoStack.isEmpty)
+    studio.playback.selection = 0.2..<1.2
+    studio.edit(.trim)
+    let trimmed = studio.current!
+    precondition(trimmed.timeline.duration == 1)
+    studio.togglePin(original)
+    precondition(studio.projects.first?.id == original.id && studio.current == trimmed)
+    studio.select(studio.projects.first)
+    precondition(studio.playback.position == 0.75 && studio.playback.selection == 0.4..<1.7)
+    precondition(studio.selectionOnly && studio.undoStack.count == history && studio.redoStack.count == redo)
+    precondition(studio.current!.timeline == original.timeline)
+    studio.select(trimmed)
+    precondition(studio.current == trimmed && studio.undoStack.count == 1 && !studio.selectionOnly)
+    studio.undo()
+    precondition(studio.current!.timeline == original.timeline && studio.playback.selection == 0.2..<1.2)
+    let reopened = Studio()
+    precondition(reopened.projects.first?.id == original.id && reopened.projects.first?.isPinned == true)
+    precondition(reopened.current?.id == copy.id && reopened.undoStack.isEmpty)
+    print("Independent project copies, pinning, history and last project passed")
 }
 
 @MainActor
