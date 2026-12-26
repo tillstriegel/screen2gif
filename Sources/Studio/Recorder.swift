@@ -41,8 +41,11 @@ struct RecordingSpace {
 }
 
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
+    // SCStreamConfiguration does not retain its background color.
+    private static let shadowBackground = CGColor(gray: 1, alpha: 1)
     private let queue = DispatchQueue(label: "screen2gif.frames", qos: .userInitiated)
     private var stream: SCStream?
+    private var windowLayout: SCStreamConfiguration?
     private let frames: RecordingFrames
     private var space: RecordingSpace
     private var timer: DispatchSourceTimer?
@@ -79,8 +82,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
             config.ignoreShadowsSingleWindow = !options.shadows
             size = window.frame.size
             if options.shadows {
+                // Leave room for the shadow. H.264 cannot keep a transparent
+                // background, so composite the shadow on white during capture.
                 size.width += 96
                 size.height += 96
+                config.captureResolution = options.retina ? .best : .nominal
+                config.scalesToFit = false
+                config.backgroundColor = Self.shadowBackground
+                config.shouldBeOpaque = true
+                windowLayout = config
             }
         }
         let scale = min(options.retina ? CGFloat(filter.pointPixelScale) : 1,
@@ -118,9 +128,37 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard !stopped, type == .screen,
               let info = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
-              let status = info.first?[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+              let frame = info.first, let status = frame[.status] as? Int, status == SCFrameStatus.complete.rawValue,
               let buffer = sampleBuffer.imageBuffer else { return }
+        if let config = windowLayout {
+            guard centerWindow(stream, config: config, frame: frame) else { return }
+            windowLayout = nil
+        }
         frames.receive(buffer)
+    }
+
+    /// The window frame excludes the shadow. The first stream sample tells
+    /// us its actual extent. Let ScreenCaptureKit place subsequent frames
+    /// directly in the encoder surface, without copying each image.
+    private func centerWindow(_ stream: SCStream, config: SCStreamConfiguration,
+                              frame: [SCStreamFrameInfo: Any]) -> Bool {
+        guard let value = frame[.contentRect] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: value), !rect.isEmpty,
+              let scale = frame[.scaleFactor] as? CGFloat, scale > 0 else { return true }
+        if !config.destinationRect.isEmpty {
+            // Frames queued before the update still start in the top left.
+            return rect.origin != .zero
+        }
+        let width = min(CGFloat(config.width), (rect.width * scale).rounded())
+        let height = min(CGFloat(config.height), (rect.height * scale).rounded())
+        let x = floor((CGFloat(config.width) - width) / 2)
+        let y = floor((CGFloat(config.height) - height) / 2)
+        guard x > 0 || y > 0 else { return true }
+        config.destinationRect = CGRect(x: x, y: y, width: width, height: height)
+        stream.updateConfiguration(config) { [weak self] error in
+            if let error { self?.stream(stream, didStopWithError: error) }
+        }
+        return false
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
