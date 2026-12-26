@@ -244,6 +244,40 @@ struct FrameTimingTests {
         #expect(samples == (0..<247).reversed().map { $0 % 3 })
     }
 
+    @Test func samplingAFastSourceDoesNotBorrowTheFollowingPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 120, frames: 480)
+        var timeline = Timeline(duration: 4)
+        timeline.split(at: 343.0 / 120)
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let crop = CGRect(x: 6, y: 4, width: 148, height: 82)
+        var colors: [Int] = []
+        try await movie.videoFrames(crop: crop, size: crop.size, fps: 30, count: 120,
+                                    direction: .reverse) { _, image in
+            colors.append(try channel(image))
+        }
+        #expect(colors == (0..<120).reversed().map { ($0 * 4) % 3 })
+    }
+
+    @Test func aLongCutAndABackwardJumpRestartOnTheRightPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 10, frames: 40)
+        var timeline = Timeline(duration: 4)
+        timeline.apply(.cut, to: 0.25..<3.35)
+        timeline.apply(.duplicate, to: 0..<0.25)
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let crop = CGRect(x: 0, y: 0, width: 160, height: 90)
+        var colors: [Int] = []
+        try await movie.videoFrames(crop: crop, size: crop.size, fps: 20, count: 23) { _, image in
+            colors.append(try channel(image))
+        }
+        let first = [0, 0, 1, 1, 2]
+        let last = (67..<80).map { ($0 / 2) % 3 }
+        #expect(colors == first + first + last)
+    }
+
     @Test func currentFrameUsesTheEditedPlayheadIncludingBothEnds() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }

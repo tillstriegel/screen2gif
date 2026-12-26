@@ -42,11 +42,11 @@ struct FrameReadQueue {
 }
 
 extension MovieComposition {
-    /// Analysis reads individual source frames. Export samples the same
-    /// composition at the requested rate. Both must be interruptible.
-    func readSamples<T>(from output: AVAssetReaderOutput, start: CMTime = .zero,
+    /// Analysis reads the composition. Export reads the original track.
+    /// Both must be interruptible.
+    func readSamples<T>(from output: AVAssetReaderOutput, in source: AVAsset? = nil, start: CMTime = .zero,
                         run: (_ next: () async throws -> CMSampleBuffer?) async throws -> T) async throws -> T {
-        let reader = try AVAssetReader(asset: asset)
+        let reader = try AVAssetReader(asset: source ?? asset)
         guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
         reader.add(output)
         reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
@@ -74,10 +74,9 @@ extension MovieComposition {
                               consume: (Int, Frame) async throws -> Void) async throws {
         // Keep the crop at source resolution. The system compositor can
         // skip thin lines entirely when it reduces a screen to a small GIF.
-        let video = instructions(crop: crop, size: crop.size, fps: fps)
+        let video = instructions(for: originalTrack, through: originalEnd, crop: crop, size: crop.size, fps: fps)
 
-        // When an edit repeats an earlier B-frame, a continuous reader can
-        // omit it and hold the next picture. Restart on a backward cut.
+        // A cut between output times takes effect on the next output frame.
         var cuts = decoderRestarts.map { time in
             min(count, Int(time.convertScale(Int32(fps), method: .roundTowardPositiveInfinity).value))
         }
@@ -111,35 +110,41 @@ extension MovieComposition {
     private func readFrames<Frame>(_ indices: Range<Int>, video: AVVideoComposition,
                                    decode: (CVPixelBuffer) throws -> Frame,
                                    consume: (Int, Frame) async throws -> Void) async throws {
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
+        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [originalTrack], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         output.videoComposition = video
-        // A retimed frame may start a fraction of a nanosecond late after
-        // conversion to the reader clock. Sample one tick inside each frame.
-        let tick = CMTime(value: 1, timescale: Self.editTimeScale)
-        let offset = duration > tick ? tick : .zero
-        let fps = video.frameDuration.timescale
-        func frameTime(_ index: Int) -> CMTime {
-            offset + CMTime(value: Int64(index), timescale: fps)
+        output.alwaysCopiesSampleData = false
+        // Asking the compositor to change the frame rate can show a future
+        // picture. Map output times to source timestamps like the PNG export.
+        let fps = Double(video.frameDuration.timescale)
+        func frameTime(_ index: Int) throws -> CMTime {
+            guard let time = stills.time(at: Double(index) / fps) else {
+                throw MediaError("Cannot locate this frame in the source movie.")
+            }
+            return time
         }
-        try await readSamples(from: output, start: frameTime(indices.lowerBound)) { next in
+        try await readSamples(from: output, in: stills.asset, start: frameTime(indices.lowerBound)) { next in
             var latest: Frame?
             var pending: CMSampleBuffer?
             for index in indices {
                 try Task.checkCancellation()
-                let time = frameTime(index)
-                // The compositor can omit repeats, especially during slow
-                // motion. Keep the current image until the next sample is due.
+                let time = try frameTime(index)
+                // Resize only the last picture due at this time. Keep that
+                // image if several output frames share a single source sample.
+                var selected: CMSampleBuffer?
                 while true {
                     if pending == nil { pending = try await next() }
                     guard let sample = pending else { break }
                     let timestamp = sample.presentationTimeStamp
-                    if timestamp > time && latest != nil { break }
+                    if timestamp > time && (selected != nil || latest != nil) { break }
                     pending = nil
-                    guard let buffer = sample.imageBuffer else { throw MediaError("Cannot read a video frame.") }
-                    latest = try autoreleasepool { try decode(buffer) }
+                    selected = sample
                     if timestamp >= time { break }
+                }
+                if let selected {
+                    guard let buffer = selected.imageBuffer else { throw MediaError("Cannot read a video frame.") }
+                    latest = try autoreleasepool { try decode(buffer) }
                 }
                 guard let latest else { throw MediaError("No video frames in the selected range.") }
                 try await consume(index, latest)

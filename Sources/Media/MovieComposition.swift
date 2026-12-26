@@ -16,8 +16,8 @@ extension Timeline {
     }
 }
 
-/// The player and the built-in exporter use the same cuts and speed changes.
-/// Only the video track is copied, including when importing a movie with audio.
+/// The player and exporters use the same cuts and speed changes. The player
+/// uses a composition. Exporters read the matching original video samples.
 public struct MovieComposition {
     // Keep frame boundaries exact at the editor's speeds, including 0.75×
     // at 30 fps and 16× at 24000/1001 fps. A longer rounded clip can make
@@ -26,6 +26,8 @@ public struct MovieComposition {
     public let asset: AVMutableComposition
     public let stepper: FrameStepper
     public let stills: MovieStills
+    let originalTrack: AVAssetTrack
+    let originalEnd: CMTime
     let track: AVMutableCompositionTrack
     let duration: CMTime
     let decoderRestarts: [CMTime]
@@ -44,6 +46,8 @@ public struct MovieComposition {
         guard range.duration.seconds.isFinite, range.duration.seconds > 0 else {
             throw MediaError("The video is empty.")
         }
+        originalTrack = input
+        originalEnd = range.end
         let descriptions = try await input.load(.formatDescriptions)
         let colors = descriptions.map { format in
             let primaries = kCMFormatDescriptionExtension_ColorPrimaries
@@ -84,7 +88,7 @@ public struct MovieComposition {
         var cursor = CMTime.zero
         var elapsed = 0.0
         var previousEnd = CMTime.zero
-        var backwardCuts: [CMTime] = []
+        var restarts: [CMTime] = []
         for clip in edits.clips {
             try Task.checkCancellation()
             // Round cumulative boundaries so fractional ticks do not add up
@@ -97,7 +101,11 @@ public struct MovieComposition {
             // Rounding past the source by a fraction of a tick can make
             // AVFoundation append an extra black frame (for example at 29 fps).
             let stop = min(range.duration, try boundary(clip.start + clip.length))
-            if start < previousEnd { backwardCuts.append(cursor) }
+            // Read the original track forwards between cuts. Seek back for
+            // repeats and skip decoding long sections the user removed.
+            if cursor > .zero, start < previousEnd || (start - previousEnd).seconds > 1 {
+                restarts.append(cursor)
+            }
             previousEnd = stop
             let length = max(CMTime(value: 1, timescale: scale), stop - start)
             try output.insertTimeRange(CMTimeRange(start: range.start + start, duration: length), of: input, at: cursor)
@@ -107,12 +115,7 @@ public struct MovieComposition {
             cursor = end
         }
         guard cursor > .zero else { throw MediaError("Select a longer section of the movie.") }
-        // Check the source. A composition track can report false even when
-        // the original movie decodes pictures out of presentation order.
-        if !backwardCuts.isEmpty, (try? await input.load(.requiresFrameReordering)) == false {
-            backwardCuts.removeAll()
-        }
-        decoderRestarts = backwardCuts
+        decoderRestarts = restarts
         asset = composition
         track = output
         duration = cursor
@@ -124,18 +127,20 @@ public struct MovieComposition {
         crop.offsetBy(dx: bounds.minX, dy: bounds.minY).applying(orientation.inverted()).integral
     }
 
-    func instructions(crop: CGRect, size: CGSize, fps: Int) -> AVMutableVideoComposition {
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+    func instructions(for input: AVAssetTrack, through end: CMTime, crop: CGRect, size: CGSize,
+                      fps: Int) -> AVMutableVideoComposition {
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: input)
         let transform = orientation
             .concatenating(CGAffineTransform(translationX: -bounds.minX - crop.minX, y: -bounds.minY - crop.minY))
             .concatenating(CGAffineTransform(scaleX: size.width / crop.width, y: size.height / crop.height))
         layer.setTransform(transform, at: .zero)
         let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        instruction.timeRange = CMTimeRange(start: .zero, duration: end)
         instruction.layerInstructions = [layer]
         let video = AVMutableVideoComposition()
         video.renderSize = size
         video.frameDuration = CMTime(value: 1, timescale: Int32(fps))
+        video.sourceTrackIDForFrameTiming = input.trackID
         video.instructions = [instruction]
         return video
     }
@@ -167,8 +172,8 @@ public struct MovieComposition {
     /// Bake rotation into the library copy but preserve variable frame timing.
     func normalizeVideo(to url: URL) async throws {
         let size = CGSize(width: ceil(bounds.width / 2) * 2, height: ceil(bounds.height / 2) * 2)
-        let video = instructions(crop: CGRect(origin: .zero, size: size), size: size, fps: 30)
-        video.sourceTrackIDForFrameTiming = track.trackID
+        let video = instructions(for: track, through: duration, crop: CGRect(origin: .zero, size: size),
+                                 size: size, fps: 30)
         try await encode(video, to: url)
     }
 
