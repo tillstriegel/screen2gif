@@ -21,8 +21,8 @@ final class GIFChanges {
             guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
                                           bitsPerComponent: 8, bytesPerRow: Int(size.width) * 4,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
-                                              CGBitmapInfo.byteOrder32Big.rawValue) else {
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                              CGBitmapInfo.byteOrder32Little.rawValue) else {
                 throw MediaError("Cannot allocate the GIF frame. Try a smaller width.")
             }
             return context
@@ -78,7 +78,7 @@ final class GIFChanges {
     }
 
     private func isNoise(_ a: UInt32, _ b: UInt32) -> Bool {
-        // RGBA bytes on a little-endian Mac. Both input pixels are opaque.
+        // BGRA bytes on a little-endian Mac. Both input pixels are opaque.
         abs(Int(a & 255) - Int(b & 255)) <= 4 &&
         abs(Int((a >> 8) & 255) - Int((b >> 8) & 255)) <= 4 &&
         abs(Int((a >> 16) & 255) - Int((b >> 16) & 255)) <= 4
