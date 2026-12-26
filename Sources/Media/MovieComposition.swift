@@ -131,14 +131,14 @@ public struct MovieComposition {
         try await encode(video, to: url)
     }
 
-    func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int,
+    func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop? = nil,
                     progress: (MediaProgress) -> Void = { _ in }) async throws {
-        if !annotations.isEmpty || crop.size != size {
+        if backdrop != nil || !annotations.isEmpty || crop.size != size {
             let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
                                          fps: fps, realTime: false)
             defer { writer.cancel() }
             let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
-            try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
+            try await videoFrames(crop: crop, size: size, fps: fps, count: count, backdrop: backdrop) { index, image in
                 if index % max(1, fps / 3) == 0 || index == count - 1 {
                     progress(.frame("Encoding MP4", index: index, count: count))
                 }

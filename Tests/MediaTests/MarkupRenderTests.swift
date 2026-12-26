@@ -84,7 +84,8 @@ struct MarkupRenderTests {
         #expect(timeline.annotations[0].frameRanges(fps: 10, count: 20) == [3..<12])
     }
 
-    @Test func everyExportedFrameHonorsTheCoverAcrossACut() async throws {
+    @Test(arguments: [false, true])
+    func everyExportedFrameHonorsTheCoverAcrossACut(framed: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -106,6 +107,11 @@ struct MarkupRenderTests {
         var settings = ExportSettings()
         settings.width = Int(output.width)
         settings.fps = 10
+        if framed {
+            var backdrop = Backdrop()
+            backdrop.fill = .custom(0xE73549)
+            settings.backdrop = backdrop
+        }
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
             for video in [false, true] {
@@ -136,10 +142,62 @@ struct MarkupRenderTests {
                     }
                     let inside = try pixel(frame, 50, 20)
                     let outside = try pixel(frame, 50, 60)
+                    #expect(frame.width == 120 && frame.height == (framed ? 84 : 80))
+                    if framed {
+                        let corner = try pixel(frame, 2, 2)
+                        #expect(corner[0] > 170 && corner[1] < 100 && corner[2] < 130)
+                    }
                     if inside[1] < 60 { hidden.append(index) }
                     #expect(outside[1] > 200)
                 }
                 #expect(hidden == Array(3..<13), "Engine \(engine), video \(video)")
+            }
+        }
+    }
+
+    @Test func aRoundedCornerClipsTheFrameInsideThePadding() throws {
+        var style = Backdrop()
+        style.shadow = false
+        style.fill = .white
+        let padded = style.originalSize(for: size)
+        let layer = try BackdropRenderer(style, source: size, size: padded)
+        let frame = try AnnotationRenderer.image([Annotation(kind: .cover, from: .zero,
+            to: CGPoint(x: size.width, y: size.height), color: .black)], crop: CGRect(origin: .zero, size: size), size: size)
+        #expect(layer.layout.content == CGRect(x: 14, y: 14, width: 320, height: 180))
+        let rounded = try layer.image(around: frame)
+        #expect(try pixel(rounded, 14, 14)[0] > 240)
+        #expect(try pixel(rounded, 14, 80)[0] < 35)
+        style.rounded = false
+        let square = try BackdropRenderer(style, source: size, size: padded).image(around: frame)
+        #expect(try pixel(square, 14, 14)[0] < 35)
+        #expect(try pixel(square, 13, 14)[0] > 240)
+    }
+
+    @Test func olderSettingsOpenWithoutAFrameAndPresetsKeepTheStyle() throws {
+        let old = Data(#"{"width":960,"fps":15,"colors":128,"dither":"bayer","loop":0,"endPause":0,"targetMB":0}"#.utf8)
+        var settings = try JSONDecoder().decode(ExportSettings.self, from: old)
+        #expect(settings == ExportSettings())
+        #expect(settings.outputSize(for: size) == size)
+        var backdrop = Backdrop()
+        for fill in Backdrop.Fill.presets + [.custom(0x456789)] {
+            backdrop.fill = fill
+            for padding in Backdrop.Padding.allCases {
+                backdrop.padding = padding
+                settings.backdrop = backdrop
+                let data = try JSONEncoder().encode(settings)
+                #expect(try JSONDecoder().decode(ExportSettings.self, from: data) == settings)
+                for source in [size, CGSize(width: 720, height: 1280), CGSize(width: 2, height: 2)] {
+                    let original = settings.originalSize(for: source)
+                    #expect(backdrop.layout(for: source, in: original).content.size == source)
+                    for width in [2, 3, 70, 127, 320, 960] {
+                        settings.width = width
+                        let size = settings.outputSize(for: source)
+                        let layout = backdrop.layout(for: source, in: size)
+                        #expect(size.width == min(CGFloat(width), original.width))
+                        #expect(layout.content.width >= 2 && layout.content.height >= 2)
+                        #expect(layout.content == layout.content.integral)
+                    }
+                }
             }
         }
     }

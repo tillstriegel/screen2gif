@@ -23,7 +23,8 @@ extension MovieComposition {
 
         func run(_ title: String, _ arguments: [String], pass: Int = 1) async throws {
             try await FFmpeg.stream(input + arguments) { pipe in
-                try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
+                try await videoFrames(crop: crop, size: size, fps: fps, count: count,
+                                      backdrop: settings.backdrop) { index, image in
                     if index % max(1, fps / 3) == 0 || index == count - 1 {
                         progress(.frame(title, index: index, count: count, pass: pass, passes: video ? 1 : 2))
                     }

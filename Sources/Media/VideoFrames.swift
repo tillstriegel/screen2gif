@@ -79,8 +79,10 @@ extension MovieComposition {
         }
     }
 
-    func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int,
+    func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop? = nil,
                      consume: (Int, CGImage) async throws -> Void) async throws {
+        let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
+        let contentSize = border?.layout.content.size ?? size
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
@@ -110,7 +112,7 @@ extension MovieComposition {
                               let frame else { throw MediaError("Cannot read a video frame.") }
                         // Small untagged videos can inherit an NTSC profile.
                         let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
-                        latest = try scaled(tagged, from: buffer, to: size)
+                        latest = try scaled(tagged, from: buffer, to: contentSize)
                         if timestamp >= time { break }
                     }
                 }
@@ -119,7 +121,9 @@ extension MovieComposition {
                     entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
                 }
                 let frame = try autoreleasepool {
-                    visible.isEmpty ? image : try AnnotationRenderer.image(visible, crop: crop, size: size, over: image)
+                    let marked = visible.isEmpty ? image :
+                        try AnnotationRenderer.image(visible, crop: crop, size: contentSize, over: image)
+                    return try border?.image(around: marked) ?? marked
                 }
                 try await consume(index, frame)
             }

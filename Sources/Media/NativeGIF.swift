@@ -50,7 +50,8 @@ extension MovieComposition {
     private func renderFrames(crop: CGRect, size: CGSize, count: Int, settings: ExportSettings,
                               progress: (MediaProgress) -> Void, append: (CGImage, Int) throws -> Void) async throws {
         let fps = settings.fps
-        try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
+        try await videoFrames(crop: crop, size: size, fps: fps, count: count,
+                              backdrop: settings.backdrop) { index, image in
             if index % max(1, fps / 3) == 0 || index == count - 1 {
                 progress(.frame("Encoding GIF", index: index, count: count))
             }

@@ -20,11 +20,17 @@ public struct ExportSettings: Equatable, Codable, Sendable {
     public var loop = 0
     public var endPause = 0.0
     public var targetMB = 0.0
+    public var backdrop: Backdrop?
     public init() {}
 
+    public func originalSize(for source: CGSize) -> CGSize {
+        backdrop?.originalSize(for: source) ?? source
+    }
+
     public func outputSize(for source: CGSize) -> CGSize {
-        let w = min(source.width, CGFloat(max(2, width)))
-        return CGSize(width: w, height: max(2, (source.height * w / source.width).rounded()))
+        let original = originalSize(for: source)
+        let w = min(original.width, CGFloat(max(2, width)))
+        return CGSize(width: w, height: max(2, (original.height * w / original.width).rounded()))
     }
 
     /// GIF uses hundredths of a second. Round timestamps instead of delays
@@ -132,7 +138,7 @@ public enum Export {
                 } else if video {
                     report(MediaProgress("Encoding MP4"))
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions,
-                                                     fps: current.fps, progress: report)
+                                                     fps: current.fps, backdrop: current.backdrop, progress: report)
                 } else {
                     try await composition.writeGIF(to: output, crop: crop, size: dimensions,
                                                    settings: current, progress: report)
