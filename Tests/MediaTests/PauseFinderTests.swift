@@ -65,6 +65,22 @@ struct PauseFinderTests {
         #expect(project.timeline == timeline)
     }
 
+    @Test func severalCutsCanShareAClipOrSpanRepeatedSections() throws {
+        var timeline = Timeline(duration: 6)
+        timeline.setAnnotation(caption, during: 1..<2)
+        timeline.apply(.duplicate, to: 0..<3)
+        timeline.apply(.duplicate, to: 0..<6)
+        #expect(timeline.annotations.first?.ranges == [1..<2, 4..<5, 7..<8, 10..<11])
+
+        let cuts = [0..<0.5, 1.25..<1.75, 2.5..<3.5, 6.0..<9, 11.5..<12, 13..<14.5]
+        var edited = try #require(timeline.removing(cuts))
+        #expect(edited.duration == 8)
+        #expect(edited.clips.map(\.start) == [0.5, 1.75, 0.5, 0, 3, 5.5])
+        #expect(edited.annotations.first?.ranges == [0.5..<1, 2..<3, 5..<6])
+        edited.apply(.moveToEnd, to: 0..<1.5)
+        #expect(edited.annotations.first?.ranges == [0.5..<1.5, 3.5..<4.5, 7..<7.5])
+    }
+
     @Test func batchedCutsKeepTheOriginalCoordinatesAndMarkTiming() throws {
         var timeline = Timeline(duration: 12)
         timeline.apply(.speed(2), to: 4..<8)

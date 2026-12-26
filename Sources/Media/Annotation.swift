@@ -69,10 +69,18 @@ public struct Annotation: Identifiable, Codable, Equatable, Sendable {
         var result = self
         result.ranges = []
         var cursor = 0.0
+        var remaining = ranges[...]
+        var previousEnd = 0.0
         for piece in pieces {
             let old = piece.range
+            // Timing ranges are sorted. Only a move or a duplicate can take
+            // us back to a range that we already passed.
+            if old.lowerBound < previousEnd { remaining = ranges[...] }
+            previousEnd = old.upperBound
+            while let first = remaining.first, first.upperBound <= old.lowerBound { remaining.removeFirst() }
             let scale = piece.clip.duration / (old.upperBound - old.lowerBound)
-            for range in ranges where range.overlaps(old) {
+            for range in remaining {
+                guard range.lowerBound < old.upperBound else { break }
                 let start = cursor + (max(range.lowerBound, old.lowerBound) - old.lowerBound) * scale
                 let end = cursor + (min(range.upperBound, old.upperBound) - old.lowerBound) * scale
                 // A cut at the end of a mark can leave a fraction of a

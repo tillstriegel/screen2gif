@@ -120,21 +120,32 @@ public struct Timeline: Codable, Equatable, Sendable {
     }
 
     private func pieces(in range: Range<Double>) -> [ClipSlice] {
+        pieces(in: [range])
+    }
+
+    /// Walk the clips once for a sorted list of nonoverlapping ranges.
+    private func pieces(in ranges: [Range<Double>]) -> [ClipSlice] {
+        var index = 0
         var offset = 0.0
         var result: [ClipSlice] = []
-        for clip in clips {
-            let lower = max(offset, range.lowerBound)
-            let end = offset + clip.duration
-            let upper = min(end, range.upperBound)
-            if upper - lower > 0.00001 {
-                var part = clip
-                if lower > offset || upper < end {
-                    part.start = clip.sourceTime(at: lower - offset)
-                    part.length = clip.sourceTime(at: upper - offset) - part.start
+        for range in ranges where !range.isEmpty {
+            while index < clips.count && offset < range.upperBound {
+                let clip = clips[index]
+                let lower = max(offset, range.lowerBound)
+                let end = offset + clip.duration
+                let upper = min(end, range.upperBound)
+                if upper - lower > 0.00001 {
+                    var part = clip
+                    if lower > offset || upper < end {
+                        part.start = clip.sourceTime(at: lower - offset)
+                        part.length = clip.sourceTime(at: upper - offset) - part.start
+                    }
+                    result.append(ClipSlice(range: lower..<upper, clip: part))
                 }
-                result.append(ClipSlice(range: lower..<upper, clip: part))
+                if end > range.upperBound { break }
+                offset = end
+                index += 1
             }
-            offset = end
         }
         return result
     }
@@ -154,14 +165,15 @@ public struct Timeline: Codable, Equatable, Sendable {
     public func removing(_ cuts: [Range<Double>]) -> Timeline? {
         guard !cuts.isEmpty else { return nil }
         let length = duration
-        var kept: [ClipSlice] = []
+        var intervals: [Range<Double>] = []
         var cursor = 0.0
         for cut in cuts {
             guard !cut.isEmpty, cut.lowerBound >= cursor, cut.upperBound <= length else { return nil }
-            if cursor < cut.lowerBound { kept += pieces(in: cursor..<cut.lowerBound) }
+            if cursor < cut.lowerBound { intervals.append(cursor..<cut.lowerBound) }
             cursor = cut.upperBound
         }
-        if cursor < length { kept += pieces(in: cursor..<length) }
+        if cursor < length { intervals.append(cursor..<length) }
+        let kept = pieces(in: intervals)
         guard !kept.isEmpty else { return nil }
         var result = self
         result.clips = kept.map(\.clip)
