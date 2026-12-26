@@ -73,11 +73,11 @@ final class RecordingDraft: Identifiable {
         rmdir(directory.path)
     }
 
-    func makeProject(recovered: Bool) async throws -> Project {
+    func makeProject(recovered: Bool, presets: ExportPresets) async throws -> Project {
         guard let details else { throw MediaError("The recording file is empty or missing.") }
         let date = details.date.formatted(date: .abbreviated, time: .standard).replacingOccurrences(of: ":", with: ".")
         let title = recovered ? "Recovered \(date)" : "Recording \(date)"
-        let project = try await Project.create(from: movie, title: title)
+        let project = try await Project.create(from: movie, title: title, presets: presets)
         rmdir(directory.path)
         return project
     }

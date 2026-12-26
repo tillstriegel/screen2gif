@@ -63,7 +63,7 @@ struct Project: Identifiable, Codable, Equatable {
         try ProjectLibrary().projects
     }
 
-    static func create(from movie: URL, title: String) async throws -> Project {
+    static func create(from movie: URL, title: String, presets: ExportPresets? = nil) async throws -> Project {
         let asset = AVURLAsset(url: movie)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw MediaError("This file has no video track.")
@@ -75,7 +75,11 @@ struct Project: Identifiable, Codable, Equatable {
         }
         var project = Project(id: UUID(), title: title, created: Date(), size: size, seconds: seconds,
                               timeline: Timeline(duration: seconds))
-        project.settings.width = min(960, Int(size.width))
+        if let presets {
+            project.settings = await presets.initialSettings(for: size)
+        } else {
+            project.settings.width = min(project.settings.width, Int(size.width))
+        }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 360, height: 220)
         let poster = try await generator.image(at: .zero).image

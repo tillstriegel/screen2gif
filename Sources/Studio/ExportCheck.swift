@@ -174,11 +174,21 @@ private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async thr
     try files.copyItem(at: movie, to: last)
     let initial = studio.projects.count
     studio.imageFPS = 2
+    var preset = ExportSettings()
+    preset.width = 1200
+    preset.fps = 24
+    preset.backdrop = Backdrop()
+    studio.presets.save(preset, as: "New imports")
+    studio.presets.preferred = .saved("New imports")
     studio.importFiles([first, images[1], unreadable, images[0], last])
     await studio.work?.value
     guard let report = studio.importReport else { throw MediaError("Missing import summary.") }
     precondition(!studio.available && studio.current?.title == "Last")
     precondition(report.projects.map(\.title) == ["First", "Image sequence", "Last"])
+    for imported in report.projects {
+        precondition(imported.settings.width == imported.originalWidth)
+        precondition(imported.settings.backdrop == preset.backdrop && imported.settings.fps == 24)
+    }
     precondition(report.projects[1].seconds == 1 && report.failures.map(\.files) == [[unreadable]])
     precondition(studio.projects.count == initial + 3 && studio.error == nil)
     studio.retryImports()
@@ -188,9 +198,13 @@ private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async thr
     studio.retryImports()
     await studio.work?.value
     precondition(studio.available && studio.projects.count == initial + 4 && studio.current?.title == "Retry")
+    let retried = studio.current!
+    studio.presets.remove("New imports")
+    precondition(studio.presets.preferred == .balanced && retried.settings.fps == 24)
     studio.importFiles([images[0], images[1]], combineImages: false)
     await studio.work?.value
     precondition(studio.projects.count == initial + 6 && studio.current?.seconds == 0.5)
+    precondition(studio.current!.settings.fps == 15 && studio.current!.settings.backdrop == nil)
     let cancelled = Task {
         await ImportReport.run([[first], [last]], fps: 2, engine: .builtIn) { progress in
             if progress.fraction == 0.5 { withUnsafeCurrentTask { $0?.cancel() } }
@@ -199,6 +213,7 @@ private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async thr
     let kept = await cancelled.value
     precondition(cancelled.isCancelled && kept.failures.isEmpty && kept.projects.map(\.title) == ["First"])
     let reloaded = try Project.loadAll()
+    precondition(reloaded.contains(retried))
     precondition(reloaded.count == initial + 7 && reloaded.contains { $0.id == kept.projects.first?.id })
     print("Mixed imports, individual stills, retry without duplicates and partial cancellation passed")
 }
@@ -296,8 +311,11 @@ private func checkRecovery(_ original: Project) async throws {
     precondition(studio.recordings.isEmpty)
     studio.keepForRecovery(draft)
     studio.recoveryOpen = true
+    studio.presets.preferred = .detailed
     precondition(!studio.available && studio.recordings.count == 1)
     try await studio.addRecording(draft, recovered: true)
+    studio.presets.preferred = .balanced
+    precondition(studio.current!.settings.fps == 25 && studio.current!.settings.width == Int(original.size.width))
     precondition(studio.available && studio.recordings.isEmpty && studio.projects.count == 2)
     precondition(studio.current!.seconds == original.seconds && studio.current!.id != original.id)
     precondition(studio.current!.exportForSharing == nil && !files.fileExists(atPath: draft.movie.path))
@@ -357,9 +375,11 @@ private func checkPresets(_ studio: Studio) {
     settings.endPause = 0.5
     presets.save(settings, as: "Demo")
     presets.save(ExportSettings(), as: "demo")
+    presets.preferred = .saved("Demo")
     precondition(!presets.canSave("") && !presets.canSave("DEMO"))
     let reopened = ExportPresets(defaults: defaults)
     precondition(reopened.values == ["Demo": settings])
+    precondition(reopened.preferred == .saved("Demo") && reopened.initialSettings(for: CGSize(width: 1800, height: 900)) == settings)
     studio.crop(CGRect(x: 10, y: 20, width: 240, height: 110))
     studio.selectionOnly = true
     let timeline = studio.current!.timeline
@@ -367,6 +387,7 @@ private func checkPresets(_ studio: Studio) {
     settings.width = 240
     precondition(studio.current!.settings == settings && studio.current!.timeline == timeline && studio.selectionOnly)
     reopened.remove("Demo")
+    precondition(ExportPresets(defaults: defaults).preferred == .balanced)
     precondition(ExportPresets(defaults: defaults).values.isEmpty && studio.current!.settings == settings)
     print("Custom preset reload, duplicate names, crop limits and removal passed")
 }

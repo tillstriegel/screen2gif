@@ -78,6 +78,7 @@ final class Studio: ObservableObject {
     }
 
     let playback = Playback()
+    let presets = ExportPresets()
     let capture = CaptureSession()
     weak var window: NSWindow?
     var work: Task<Void, Never>?
@@ -295,7 +296,7 @@ final class Studio: ObservableObject {
     func addRecording(_ draft: RecordingDraft, recovered: Bool = false) async throws {
         busy = MediaProgress("Preparing preview")
         defer { busy = nil }
-        let project = try await draft.makeProject(recovered: recovered)
+        let project = try await draft.makeProject(recovered: recovered, presets: presets)
         insert(project)
         recordings.removeAll { $0.id == draft.id }
         recoveryOpen = false

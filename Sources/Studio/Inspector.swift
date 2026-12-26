@@ -29,7 +29,7 @@ struct Inspector: View {
             HStack {
                 Text("GIF export").font(.headline)
                 Spacer()
-                PresetMenu(studio: studio, project: project)
+                PresetMenu(studio: studio, project: project, presets: studio.presets)
             }.padding(.horizontal, 16).frame(height: 48)
             Divider()
             GeometryReader { proxy in settingsForm(height: proxy.size.height) }

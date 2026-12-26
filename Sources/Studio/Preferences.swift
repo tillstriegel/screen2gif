@@ -54,8 +54,9 @@ struct Preferences: View {
         }
     }
 
-    private var media: some View {
-        Section("Media") {
+    @ViewBuilder private var media: some View {
+        NewProjectPreferences(presets: studio.presets)
+        Section("Import and export") {
             Picker("Image sequence speed", selection: $studio.imageFPS) {
                 ForEach([1, 2, 5, 10, 15, 20, 25, 30], id: \.self) { Text("\($0) fps").tag($0) }
             }
@@ -69,7 +70,31 @@ struct Preferences: View {
             }
             Text("FFmpeg adds GIF palette controls and support for more import formats.")
                 .font(.caption).foregroundStyle(.secondary)
-            Button("Show library in Finder") { NSWorkspace.shared.open(Project.root) }
+        }
+        Section {
+            Button("Show Library in Finder") { NSWorkspace.shared.open(Project.root) }
+        }
+    }
+}
+
+private struct NewProjectPreferences: View {
+    @ObservedObject var presets: ExportPresets
+
+    var body: some View {
+        Section("New projects") {
+            Picker("Export preset", selection: $presets.preferred) {
+                ForEach(ExportPresets.Choice.builtIn, id: \.self) { choice in
+                    Text(choice.title).tag(choice)
+                }
+                if !presets.names.isEmpty {
+                    Divider()
+                    ForEach(presets.names, id: \.self) { name in
+                        Text(name).tag(ExportPresets.Choice.saved(name))
+                    }
+                }
+            }
+            Text("Applies to new recordings and imports. Existing projects keep their settings.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }

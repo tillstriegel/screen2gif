@@ -15,7 +15,7 @@ struct ImportReport: Identifiable {
 
     /// Finish each project independently. A failed or cancelled import must
     /// leave the completed projects available in the library.
-    static func run(_ groups: [[URL]], fps: Int, engine: MediaEngine,
+    static func run(_ groups: [[URL]], fps: Int, engine: MediaEngine, presets: ExportPresets? = nil,
                     progress: (MediaProgress) -> Void) async -> Self {
         var report = Self()
         for (index, group) in groups.enumerated() {
@@ -34,7 +34,7 @@ struct ImportReport: Identifiable {
             do {
                 try await ImportMedia.convert(group, to: movie, imageFPS: fps, engine: engine, progress: update)
                 try Task.checkCancellation()
-                let project = try await Project.create(from: movie, title: name)
+                let project = try await Project.create(from: movie, title: name, presets: presets)
                 report.projects.append(project)
             } catch {
                 if Task.isCancelled { break }
@@ -81,11 +81,12 @@ extension Studio {
         busy = MediaProgress("Preparing import")
         let fps = imageFPS
         let engine = mediaEngine
+        let presets = self.presets
         work = Task {
             do {
                 let groups = try await plan()
                 let result = await withProgress { progress in
-                    await ImportReport.run(groups, fps: fps, engine: engine, progress: progress)
+                    await ImportReport.run(groups, fps: fps, engine: engine, presets: presets, progress: progress)
                 }
                 // Load the player and filmstrip once, even for a large batch.
                 if let last = result.projects.last {
