@@ -94,6 +94,14 @@ public final class FrameWriter {
     }
 
     func appendWhenReady(_ image: CGImage, whiteMargins: Bool = false) async throws {
+        let frameSize = CGSize(width: image.width, height: image.height)
+        try await drawFrame(size: frameSize, whiteMargins: whiteMargins) { context in
+            context.draw(image, in: CGRect(origin: .zero, size: frameSize))
+        }
+    }
+
+    func drawFrame(size frameSize: CGSize, whiteMargins: Bool,
+                   _ draw: (CGContext) throws -> Void) async throws {
         let buffer = try autoreleasepool {
             var result: CVPixelBuffer?
             // The encoder can recycle its pool on a different queue. Give each
@@ -106,21 +114,23 @@ public final class FrameWriter {
             }
             defer { CVPixelBufferUnlockBaseAddress(result, []) }
             let width = CVPixelBufferGetWidth(result), height = CVPixelBufferGetHeight(result)
-            guard let context = CGContext(data: CVPixelBufferGetBaseAddress(result), width: width, height: height,
-                                          bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(result),
-                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
-                                              CGBitmapInfo.byteOrder32Little.rawValue) else {
+            guard let bytes = CVPixelBufferGetBaseAddress(result),
+                  let context = CGContext(data: bytes, width: width, height: height,
+                                            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(result),
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                                CGBitmapInfo.byteOrder32Little.rawValue) else {
                 throw MediaError("Cannot draw the movie frame.")
             }
             context.setBlendMode(.copy)
-            if width != image.width || height != image.height {
+            if size != frameSize {
                 context.setFillColor(gray: whiteMargins ? 1 : 0, alpha: 1)
                 context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             }
-            let x = (width - image.width) / 2
-            let y = (height - image.height) / 2
-            context.draw(image, in: CGRect(x: x, y: y, width: image.width, height: image.height))
+            let x = (width - Int(frameSize.width)) / 2
+            let y = (height - Int(frameSize.height)) / 2
+            context.translateBy(x: CGFloat(x), y: CGFloat(y))
+            try draw(context)
             return result
         }
         try await appendWhenReady(buffer)

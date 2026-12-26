@@ -41,6 +41,33 @@ struct FrameReadQueue {
     }
 }
 
+/// Share the same layout between image encoders and the movie writer.
+struct VideoFrame {
+    let image: CGImage
+    let crop: CGRect
+    let contentSize: CGSize
+    let marks: [Annotation]
+    let border: BackdropRenderer?
+
+    private func markedImage() throws -> CGImage {
+        marks.isEmpty ? image : try AnnotationRenderer.image(marks, crop: crop, size: contentSize, over: image)
+    }
+
+    func rendered() throws -> CGImage {
+        let marked = try markedImage()
+        return try border?.image(around: marked) ?? marked
+    }
+
+    /// Avoid allocating a separate final image when the writer has a drawing surface.
+    func draw(in context: CGContext) throws {
+        if let border {
+            try border.draw(around: markedImage(), in: context)
+        } else {
+            try AnnotationRenderer.render(marks, crop: crop, size: contentSize, over: image, in: context)
+        }
+    }
+}
+
 extension MovieComposition {
     /// Analysis reads the composition. Export reads the original track.
     /// Both must be interruptible.
@@ -152,6 +179,15 @@ extension MovieComposition {
     func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop? = nil,
                      direction: ExportDirection = .forward,
                      consume: (Int, CGImage) async throws -> Void) async throws {
+        try await composedFrames(crop: crop, size: size, fps: fps, count: count,
+                                 backdrop: backdrop, direction: direction) { index, frame in
+            let image = try autoreleasepool { try frame.rendered() }
+            try await consume(index, image)
+        }
+    }
+
+    func composedFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop?,
+                        direction: ExportDirection, consume: (Int, VideoFrame) async throws -> Void) async throws {
         let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
         let contentSize = border?.layout.content.size ?? size
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -183,11 +219,7 @@ extension MovieComposition {
             let visible = schedule.compactMap { entry in
                 entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
             }
-            let frame = try autoreleasepool {
-                let marked = visible.isEmpty ? image :
-                    try AnnotationRenderer.image(visible, crop: crop, size: contentSize, over: image)
-                return try border?.image(around: marked) ?? marked
-            }
+            let frame = VideoFrame(image: image, crop: crop, contentSize: contentSize, marks: visible, border: border)
             try await consume(outputIndex, frame)
             outputIndex += 1
         }

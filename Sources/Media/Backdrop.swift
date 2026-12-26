@@ -114,15 +114,20 @@ struct BackdropRenderer {
         context = try Backdrop.context(for: size)
     }
 
-    func image(around frame: CGImage) throws -> CGImage {
-        context.draw(background, in: CGRect(origin: .zero, size: layout.size))
+    func draw(around frame: CGImage, in context: CGContext) {
         context.saveGState()
+        context.setBlendMode(.normal)
+        context.draw(background, in: CGRect(origin: .zero, size: layout.size))
         if layout.radius > 0 {
             context.addPath(layout.path)
             context.clip()
         }
         context.draw(frame, in: layout.content)
         context.restoreGState()
+    }
+
+    func image(around frame: CGImage) throws -> CGImage {
+        draw(around: frame, in: context)
         guard let result = context.makeImage() else { throw MediaError("Cannot draw this video frame.") }
         return result
     }

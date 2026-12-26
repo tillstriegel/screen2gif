@@ -31,15 +31,25 @@ public enum AnnotationRenderer {
                                           CGBitmapInfo.byteOrder32Little.rawValue) else {
             throw MediaError("Cannot draw the markup. Try a smaller output size.")
         }
-        let canvas = CGRect(x: 0, y: 0, width: context.width, height: context.height)
+        let pixels = CGSize(width: context.width, height: context.height)
+        try render(marks, crop: crop, size: pixels, over: background, in: context)
+        guard let image = context.makeImage() else { throw MediaError("Cannot render the markup.") }
+        return image
+    }
+
+    static func render(_ marks: [Annotation], crop: CGRect, size: CGSize, over background: CGImage?,
+                       in context: CGContext) throws {
+        let canvas = CGRect(origin: .zero, size: size)
         if let background { context.draw(background, in: canvas) }
         else { context.clear(canvas) }
+        guard !marks.isEmpty else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setBlendMode(.normal)
         context.translateBy(x: 0, y: canvas.height)
         context.scaleBy(x: 1, y: -1)
         guard marks.allSatisfy(\.isValid) else { throw MediaError("Check the markup before exporting.") }
         draw(marks, crop: crop, size: canvas.size, in: context)
-        guard let image = context.makeImage() else { throw MediaError("Cannot render the markup.") }
-        return image
     }
 
     /// Draw in a context that already has its origin at the top left.

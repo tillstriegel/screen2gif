@@ -224,10 +224,10 @@ public struct MovieComposition {
                 try await writer.appendWhenReady(buffer)
             }
         } else {
-            try await videoFrames(crop: crop, size: size, fps: fps, count: count,
-                                  backdrop: backdrop, direction: direction) { index, image in
+            try await composedFrames(crop: crop, size: size, fps: fps, count: count,
+                                     backdrop: backdrop, direction: direction) { index, frame in
                 report(index)
-                try await writer.appendWhenReady(image, whiteMargins: whiteMargins)
+                try await writer.drawFrame(size: size, whiteMargins: whiteMargins, frame.draw)
             }
         }
     }
