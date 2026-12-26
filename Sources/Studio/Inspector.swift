@@ -93,11 +93,11 @@ struct Inspector: View {
                 }.controlSize(.large).buttonStyle(.borderedProminent).tint(.studio)
                     .disabled(!studio.canExport)
                 HStack(spacing: 10) {
-                    Button(studio.mediaEngine == .ffmpeg ? "MP4…" : "Export MP4…") { studio.export(.save(.mp4)) }
+                    Button("MP4…") { studio.export(.save(.mp4)) }
                         .accessibilityLabel("Export MP4")
                         .help("Save a silent video with the selected range, dimensions, frame rate and direction")
                     Divider().frame(height: 13)
-                    Button(studio.mediaEngine == .ffmpeg ? "PNG…" : "Animated PNG…") { studio.export(.save(.png)) }
+                    Button(studio.mediaEngine == .ffmpeg ? "APNG…" : "Animated PNG…") { studio.export(.save(.png)) }
                         .accessibilityLabel("Export animated PNG")
                         .help("Export the animation in full color with lossless compression")
                     if studio.mediaEngine == .ffmpeg {
