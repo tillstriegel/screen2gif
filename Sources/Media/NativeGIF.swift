@@ -55,11 +55,7 @@ extension MovieComposition {
                 progress("Encoding GIF · Frame \(index + 1) of \(count)")
             }
             try autoreleasepool {
-                // Round timestamps instead of individual frames to avoid accumulating drift.
-                let start = (index * 100 + fps / 2) / fps
-                let end = ((index + 1) * 100 + fps / 2) / fps
-                let pause = index == count - 1 ? Int((settings.endPause * 100).rounded()) : 0
-                try append(image, end - start + pause)
+                try append(image, settings.gifDelay(at: index, count: count))
             }
         }
     }

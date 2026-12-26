@@ -1,0 +1,54 @@
+import CoreGraphics
+import Foundation
+
+extension MovieComposition {
+    /// Stream the same edited pixels as the built-in encoder. A GIF needs two
+    /// passes, one for its palette and one for the final file. No clip movies
+    /// or full-size markup images need to be written to disk.
+    func writeWithFFmpeg(to output: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
+                         video: Bool, progress: (String) -> Void) async throws {
+        let fps = settings.fps
+        let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+        let width = Int(size.width), height = Int(size.height)
+        let input = ["-f", "rawvideo", "-video_size", "\(width)x\(height)", "-pixel_format", "bgra",
+                     "-framerate", String(fps), "-i", "pipe:0"]
+        let canvas = CGRect(origin: .zero, size: size)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                          CGBitmapInfo.byteOrder32Little.rawValue),
+              let data = context.data else {
+            throw MediaError("Cannot allocate the frame. Try a smaller width.")
+        }
+
+        func run(_ title: String, _ arguments: [String]) async throws {
+            try await FFmpeg.stream(input + arguments) { pipe in
+                try await videoFrames(crop: crop, size: size, fps: fps, count: count) { index, image in
+                    if index % fps == 0 || index == count - 1 {
+                        progress("\(title) · Frame \(index + 1) of \(count)")
+                    }
+                    try autoreleasepool {
+                        context.setFillColor(gray: 0, alpha: 1)
+                        context.fill(canvas)
+                        context.draw(image, in: canvas)
+                        try pipe.write(data, count: width * height * 4)
+                    }
+                }
+            }
+        }
+
+        if video {
+            try await run("Encoding MP4", ["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
+                                           "-movflags", "+faststart", output.path])
+        } else {
+            let palette = output.deletingLastPathComponent().appendingPathComponent("colors.png")
+            let colors = "palettegen=max_colors=\(settings.colors):reserve_transparent=1"
+            try await run("Choosing \(settings.colors) colors", ["-vf", colors, "-frames:v", "1",
+                                                                 "-update", "1", palette.path])
+            let filter = "paletteuse=dither=\(settings.dither.rawValue):diff_mode=rectangle"
+            let delay = settings.gifDelay(at: count - 1, count: count)
+            try await run("Compressing GIF", ["-i", palette.path, "-lavfi", filter, "-gifflags", "+offsetting+transdiff",
+                                               "-loop", String(settings.loop), "-final_delay", String(delay), output.path])
+        }
+    }
+}

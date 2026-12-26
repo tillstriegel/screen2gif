@@ -11,33 +11,71 @@ public enum FFmpeg {
             .first(where: FileManager.default.isExecutableFile).map { URL(fileURLWithPath: $0) }
     }
 
-    /// Call on a background task. Use a file so a full error pipe cannot block the child.
     public static func run(_ arguments: [String]) throws {
-        guard let executable else {
-            throw MediaError("FFmpeg is unavailable. Use Built into macOS in Settings or reinstall FFmpeg.")
+        try Command(arguments).wait()
+    }
+
+    /// The caller produces frames at the encoder's pace. Always signal EOF,
+    /// including when the source reader fails partway through the movie.
+    static func stream(_ arguments: [String], write: (FramePipe) async throws -> Void) async throws {
+        let input = try FramePipe()
+        let command = try Command(arguments, input: input.pipe)
+        do {
+            try await write(input)
+        } catch {
+            input.close()
+            if error is FramePipe.Closed {
+                // Prefer the encoder's diagnostic if it exited early.
+                try command.wait()
+                throw MediaError("FFmpeg closed the video stream before the last frame.")
+            }
+            command.stop()
+            throw error
         }
-        try Task.checkCancellation()
+        input.close()
+        try command.wait()
+    }
+
+    private final class Command {
         let process = Process()
-        let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try Data().write(to: log, options: .withoutOverwriting)
-        defer { try? FileManager.default.removeItem(at: log) }
-        let handle = try FileHandle(forWritingTo: log)
-        defer { try? handle.close() }
-        process.executableURL = executable
-        process.arguments = ["-nostdin", "-loglevel", "error", "-y"] + arguments
-        process.standardError = handle
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        while process.isRunning {
-            if Task.isCancelled { process.terminate(); break }
-            Thread.sleep(forTimeInterval: 0.06)
+        let log: FileHandle
+
+        init(_ arguments: [String], input: Pipe? = nil) throws {
+            guard let executable else {
+                throw MediaError("FFmpeg is unavailable. Use Built into macOS in Settings or reinstall FFmpeg.")
+            }
+            try Task.checkCancellation()
+            // An unlinked file cannot fill an error pipe or leave logs behind.
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data().write(to: url, options: .withoutOverwriting)
+            defer { try? FileManager.default.removeItem(at: url) }
+            log = try FileHandle(forUpdating: url)
+            process.executableURL = executable
+            process.arguments = ["-nostdin", "-loglevel", "error", "-y"] + arguments
+            process.standardError = log
+            process.standardOutput = FileHandle.nullDevice
+            if let input { process.standardInput = input }
+            try process.run()
         }
-        process.waitUntilExit()
-        try Task.checkCancellation()
-        if process.terminationStatus != 0 {
-            let diagnostics = try Data(contentsOf: log)
-            let details = String(decoding: diagnostics.prefix(600), as: UTF8.self)
-            throw MediaError(details.isEmpty ? "FFmpeg could not process this media." : details)
+
+        func stop() {
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
         }
+
+        func wait() throws {
+            while process.isRunning {
+                if Task.isCancelled { stop(); break }
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            try Task.checkCancellation()
+            guard process.terminationStatus == 0 else {
+                try log.seek(toOffset: 0)
+                let details = String(decoding: try log.read(upToCount: 600) ?? Data(), as: UTF8.self)
+                throw MediaError(details.isEmpty ? "FFmpeg could not process this media." : details)
+            }
+        }
+
+        deinit { try? log.close() }
     }
 }

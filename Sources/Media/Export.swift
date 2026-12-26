@@ -26,6 +26,15 @@ public struct ExportSettings: Equatable, Codable, Sendable {
         let w = min(source.width, CGFloat(max(2, width)))
         return CGSize(width: w, height: max(2, (source.height * w / source.width).rounded()))
     }
+
+    /// GIF uses hundredths of a second. Round timestamps instead of delays
+    /// so the total stays accurate at rates such as 15 and 24 fps.
+    func gifDelay(at index: Int, count: Int) -> Int {
+        let start = (index * 100 + fps / 2) / fps
+        let end = ((index + 1) * 100 + fps / 2) / fps
+        let pause = index == count - 1 ? Int((endPause * 100).rounded()) : 0
+        return end - start + pause
+    }
 }
 
 public struct ExportResult: Sendable {
@@ -40,7 +49,7 @@ public enum MediaEngine: Sendable {
     public static var preferred: MediaEngine { FFmpeg.executable == nil ? .builtIn : .ffmpeg }
 }
 
-/// Own only the finished file. Scratch movies are removed before a preview opens.
+/// Own only the finished file. Scratch data is removed before a preview opens.
 public final class EncodedMedia: Sendable {
     public let url: URL
     public let result: ExportResult
@@ -98,7 +107,7 @@ public enum Export {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
         let output = folder.appendingPathComponent(video ? "result.mp4" : "result.gif")
-        let composition = engine == .builtIn ? try await MovieComposition(source: source, timeline: timeline) : nil
+        let composition = try await MovieComposition(source: source, timeline: timeline)
         var current = settings
         var attempt = 1
         var retriedRead = false
@@ -109,26 +118,24 @@ public enum Export {
                 dimensions.width = floor(dimensions.width / 2) * 2
                 dimensions.height = floor(dimensions.height / 2) * 2
             }
-            if let composition {
-                do {
-                    if video {
-                        progress("Encoding MP4")
-                        try await composition.writeMovie(to: output, crop: crop, size: dimensions,
-                                                         fps: current.fps, progress: progress)
-                    } else {
-                        try await composition.writeGIF(to: output, crop: crop, size: dimensions,
-                                                       settings: current, progress: progress)
-                    }
-                } catch is FrameReadTimeout where !retriedRead {
-                    try Task.checkCancellation()
-                    retriedRead = true
-                    if files.fileExists(atPath: output.path) { try files.removeItem(at: output) }
-                    progress("Retrying after a slow video frame")
-                    continue
+            do {
+                if engine == .ffmpeg {
+                    try await composition.writeWithFFmpeg(to: output, crop: crop, size: dimensions,
+                                                          settings: current, video: video, progress: progress)
+                } else if video {
+                    progress("Encoding MP4")
+                    try await composition.writeMovie(to: output, crop: crop, size: dimensions,
+                                                     fps: current.fps, progress: progress)
+                } else {
+                    try await composition.writeGIF(to: output, crop: crop, size: dimensions,
+                                                   settings: current, progress: progress)
                 }
-            } else {
-                try renderWithFFmpeg(source: source, timeline: timeline, crop: crop, dimensions: dimensions,
-                                     settings: current, video: video, output: output, progress: progress)
+            } catch is FrameReadTimeout where !retriedRead {
+                try Task.checkCancellation()
+                retriedRead = true
+                if files.fileExists(atPath: output.path) { try files.removeItem(at: output) }
+                progress("Retrying after a slow video frame")
+                continue
             }
             // URL resource values may still hold the previous pass's file size.
             let bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
@@ -152,63 +159,6 @@ public enum Export {
             try Task.checkCancellation()
             let result = ExportResult(bytes: bytes, size: dimensions, settings: current)
             return try EncodedMedia(output: output, result: result)
-        }
-    }
-
-    /// Render clips separately so memory use stays bounded for long recordings.
-    private static func renderWithFFmpeg(source: URL, timeline: Timeline, crop: CGRect, dimensions: CGSize,
-                                         settings: ExportSettings, video: Bool, output: URL,
-                                         progress: (String) -> Void) throws {
-        let folder = output.deletingLastPathComponent()
-        let palette = folder.appendingPathComponent("colors.png")
-        let list = folder.appendingPathComponent("clips.txt")
-        let fps = settings.fps
-        let scale = "scale=\(Int(dimensions.width)):\(Int(dimensions.height)):flags=lanczos"
-        let markup = try FFmpegMarkup(timeline: timeline, crop: crop, size: dimensions, fps: fps, folder: folder)
-        var entries = ""
-        var elapsed = 0.0
-        var emitted = 0
-        for (index, clip) in timeline.clips.enumerated() {
-            progress("Rendering clip \(index + 1) of \(timeline.clips.count)")
-            elapsed += clip.duration
-            // Round the timeline once. Forcing a frame per cut stretches fast edits.
-            let end = max(1, Int((elapsed * Double(fps)).rounded()))
-            let count = end - emitted
-            guard count > 0 else { continue }
-            emitted = end
-            let name = "\(index).mkv"
-            // Decode a short lead-in to keep the frame visible at a sub-frame cut.
-            let seek = max(0, clip.start - 0.5)
-            let lead = clip.start - seek
-            let filters = [
-                "trim=end=\(lead + clip.length)",
-                "crop=\(Int(crop.width)):\(Int(crop.height)):\(Int(crop.minX)):\(Int(crop.minY)):exact=1",
-                scale, "setsar=1", "tpad=stop_mode=clone:stop_duration=2",
-                "settb=AVTB", "setpts=(PTS-\(lead)/TB)/\(clip.rate)",
-                "fps=\(fps):start_time=0:round=near"
-            ]
-            let graph = markup.arguments(filters: filters, clip: (end - count)..<end)
-            try FFmpeg.run(["-ss", String(seek), "-i", source.path] + graph + [
-                "-an", "-frames:v", String(count), "-c:v", "ffv1", "-pix_fmt", "bgr0",
-                folder.appendingPathComponent(name).path
-            ])
-            entries += "file '\(name)'\n"
-        }
-        try entries.write(to: list, atomically: true, encoding: .utf8)
-        let input = ["-f", "concat", "-safe", "1", "-i", list.path]
-        if video {
-            progress("Encoding MP4")
-            try FFmpeg.run(input + ["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
-                                    "-movflags", "+faststart", output.path])
-        } else {
-            progress("Choosing \(settings.colors) colors")
-            try FFmpeg.run(input + ["-vf", "palettegen=max_colors=\(settings.colors):reserve_transparent=1",
-                                    "-frames:v", "1", "-update", "1", palette.path])
-            progress("Compressing GIF")
-            let filter = "paletteuse=dither=\(settings.dither.rawValue):diff_mode=rectangle"
-            let delay = Int(((settings.endPause + 1 / Double(fps)) * 100).rounded())
-            try FFmpeg.run(input + ["-i", palette.path, "-lavfi", filter, "-gifflags", "+offsetting+transdiff",
-                                    "-loop", String(settings.loop), "-final_delay", String(delay), output.path])
         }
     }
 }
