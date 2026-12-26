@@ -13,6 +13,7 @@ public struct MovieComposition {
     let duration: CMTime
     let bounds: CGRect
     let hasColorPrimaries: Bool
+    private let isSRGB: Bool
     let annotations: [Annotation]
     private let orientation: CGAffineTransform
 
@@ -26,8 +27,15 @@ public struct MovieComposition {
             throw MediaError("The video is empty.")
         }
         let descriptions = try await input.load(.formatDescriptions)
-        hasColorPrimaries = descriptions.contains {
-            CMFormatDescriptionGetExtension($0, extensionKey: kCMFormatDescriptionExtension_ColorPrimaries) != nil
+        let colors = descriptions.map { format in
+            let primaries = kCMFormatDescriptionExtension_ColorPrimaries
+            let transfer = kCMFormatDescriptionExtension_TransferFunction
+            return (primaries: CMFormatDescriptionGetExtension(format, extensionKey: primaries) as? String,
+                    transfer: CMFormatDescriptionGetExtension(format, extensionKey: transfer) as? String)
+        }
+        hasColorPrimaries = colors.contains { $0.primaries != nil }
+        isSRGB = hasColorPrimaries && colors.allSatisfy {
+            $0.primaries == AVVideoColorPrimaries_ITU_R_709_2 && $0.transfer == AVVideoTransferFunction_IEC_sRGB
         }
         let composition = AVMutableComposition()
         guard let output = composition.addMutableTrack(withMediaType: .video,
@@ -150,7 +158,8 @@ public struct MovieComposition {
                 progress(.frame("Encoding MP4", index: index, count: count))
             }
         }
-        if backdrop == nil, annotations.isEmpty, crop.size == size {
+        // Other color spaces need the same conversion to sRGB as the GIF.
+        if isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size {
             try await sampledFrames(crop: crop, fps: fps, count: count, decode: { $0 }) { index, buffer in
                 report(index)
                 try await writer.appendWhenReady(buffer)

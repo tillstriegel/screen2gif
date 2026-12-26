@@ -10,8 +10,13 @@ extension MovieComposition {
         let fps = settings.fps
         let count = frameCount(fps: fps)
         let width = Int(size.width), height = Int(size.height)
-        let input = ["-f", "rawvideo", "-video_size", "\(width)x\(height)", "-pixel_format", "bgra",
-                     "-framerate", String(fps), "-i", "pipe:0"]
+        var input = ["-f", "rawvideo", "-video_size", "\(width)x\(height)", "-pixel_format", "bgra",
+                     "-framerate", String(fps)]
+        if video {
+            // These describe the sRGB canvas before conversion to YUV.
+            input += ["-color_primaries", "bt709", "-color_trc", "iec61966-2-1"]
+        }
+        input += ["-i", "pipe:0"]
         let canvas = CGRect(origin: .zero, size: size)
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -39,7 +44,8 @@ extension MovieComposition {
         }
 
         if video {
-            try await run("Encoding MP4", ["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
+            try await run("Encoding MP4", ["-vf", "scale=out_color_matrix=bt709:out_range=tv",
+                                           "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
                                            "-movflags", "+faststart", output.path])
         } else {
             let palette = output.deletingLastPathComponent().appendingPathComponent("colors.png")
