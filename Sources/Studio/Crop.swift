@@ -1,38 +1,92 @@
 import SwiftUI
 import Media
 
-struct CropControls: View {
+struct CropInspector: View {
     @ObservedObject var studio: Studio
+    let project: Project
+
+    private var rect: CGRect { studio.cropRect }
+    private var source: CGSize { project.size }
 
     var body: some View {
-        GeometryReader { proxy in
-            HStack(spacing: 6) {
-                Text("X")
-                field(\.origin.x, "Left edge")
-                Text("Y")
-                field(\.origin.y, "Top edge")
-                Divider().frame(height: 15)
-                field(\.size.width, "Crop width")
-                Text("×")
-                field(\.size.height, "Crop height")
-                Text("px").foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button("Reset") { studio.crop(nil) }.help("Remove the crop")
-                Button("Cancel") { studio.cropping = false }
-                Button("Apply") { studio.crop(studio.cropRect) }.buttonStyle(.borderedProminent)
-            }.controlSize(proxy.size.width < 570 ? .small : .regular)
-                .monospacedDigit()
-        }.frame(height: 24)
+        VStack(spacing: 0) {
+            HStack {
+                Text("Crop").font(.headline)
+                Spacer()
+                Button("Cancel") { studio.cropping = false }.help("Discard crop changes (Esc)")
+                Button("Apply") { studio.crop(rect) }
+                    .buttonStyle(.borderedProminent).tint(.studio).help("Apply crop (Return)")
+            }.padding(.horizontal, 16).frame(height: 48)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Aspect ratio").font(.subheadline.weight(.semibold))
+                    AspectMenu(aspect: $studio.cropAspect, rect: $studio.cropRect, bounds: source)
+                    Divider()
+                    Text("Size in pixels").font(.subheadline.weight(.semibold))
+                    dimension("Width", \.width)
+                    dimension("Height", \.height)
+                    Divider()
+                    HStack {
+                        Text("Position").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Button("Center") {
+                            studio.positionCrop(CGRect(x: (source.width - rect.width) / 2,
+                                                       y: (source.height - rect.height) / 2,
+                                                       width: rect.width, height: rect.height))
+                        }.help("Center the crop in the original frame")
+                    }
+                    position("Left", \.origin.x, maximum: source.width - rect.width)
+                    position("Top", \.origin.y, maximum: source.height - rect.height)
+                    Divider()
+                    Text("Drag an edge or corner to resize. Use the arrow keys to move one pixel, or hold Shift to move ten.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Reset Crop") {
+                        studio.cropAspect = .free
+                        studio.cropRect = CGRect(origin: .zero, size: source)
+                    }.help("Select the entire frame")
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            }
+            Divider()
+            let output = project.settings.outputSize(for: rect.size)
+            HStack {
+                Text("GIF size")
+                Spacer()
+                Text("\(Int(output.width)) × \(Int(output.height)) px").monospacedDigit()
+            }.padding(16)
+        }.frame(width: 242)
     }
 
-    private func field(_ key: WritableKeyPath<CGRect, CGFloat>, _ label: String) -> some View {
-        let value = Binding<Int>(get: { Int(studio.cropRect[keyPath: key]) }, set: { number in
-            var rect = studio.cropRect
-            rect[keyPath: key] = CGFloat(number)
-            studio.positionCrop(rect)
+    private func dimension(_ label: String, _ path: WritableKeyPath<CGSize, CGFloat>) -> some View {
+        let maximum = studio.cropAspect.ratio.map { Area.size(fitting: $0, in: source) } ?? source
+        let limit = max(2, Int(maximum[keyPath: path]))
+        let value = Binding<Int>(get: { Int(rect.size[keyPath: path]) }, set: { number in
+            var size = studio.cropAspect.resizing(rect.size, path, to: CGFloat(number))
+            if let ratio = studio.cropAspect.ratio, size.width > source.width || size.height > source.height {
+                size = Area.size(fitting: ratio, in: source)
+            }
+            studio.positionCrop(CGRect(origin: rect.origin, size: size))
         })
-        return TextField(label, value: value, format: .number.grouping(.never))
-            .frame(width: 46).multilineTextAlignment(.trailing).help(label + " in pixels")
+        return field(label, value, range: 2...limit)
+    }
+
+    private func position(_ label: String, _ path: WritableKeyPath<CGRect, CGFloat>, maximum: CGFloat) -> some View {
+        let value = Binding<Int>(get: { Int(rect[keyPath: path]) }, set: { number in
+            var next = rect
+            next[keyPath: path] = CGFloat(number)
+            studio.positionCrop(next)
+        })
+        return field(label, value, range: 0...max(0, Int(maximum)))
+    }
+
+    private func field(_ label: String, _ value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField(label, value: value, format: .number.grouping(.never))
+                .frame(width: 76).multilineTextAlignment(.trailing).monospacedDigit()
+            Stepper(label, value: value, in: range).labelsHidden()
+        }
     }
 }
 
@@ -40,6 +94,7 @@ struct CropOverlay: View {
     @Binding var rect: CGRect
     let size: CGSize
     let viewport: CGRect
+    var ratio: CGFloat?
     @State private var initial: CGRect?
     @State private var cursor = NSCursor.crosshair
 
@@ -65,34 +120,34 @@ struct CropOverlay: View {
                     grid.addLine(to: CGPoint(x: area.maxX, y: y))
                     context.stroke(grid, with: .color(.white.opacity(0.5)), lineWidth: 0.5)
                 }
-                if rect != bounds {
-                    for x in [area.minX, area.maxX] {
-                        for y in [area.minY, area.maxY] {
-                            let dot = Path(ellipseIn: CGRect(x: x - 5, y: y - 5, width: 10, height: 10))
-                            context.fill(dot, with: .color(.selectionMint))
-                            context.stroke(dot, with: .color(.stage), lineWidth: 1)
-                        }
-                    }
+                for grip in Area.grips(in: area) {
+                    let handle = Path(roundedRect: grip, cornerRadius: 4)
+                    context.fill(handle, with: .color(.selectionMint))
+                    context.stroke(handle, with: .color(.stage), lineWidth: 1)
                 }
             }.overlay {
                 DragSurface(cursor: cursor, changed: { drag in
                     guard scale > 0 else { return }
-                    let old = initial ?? (rect == bounds ? .zero : rect)
-                    initial = old
-                    guard abs(drag.translation.width) >= 1 || abs(drag.translation.height) >= 1 else { return }
                     let pixels = toView.inverted()
                     let start = drag.startLocation.applying(pixels)
-                    let resizing = Area.nearCorner(start, of: old, radius: 10 / scale)
+                    let resizing = Area.handle(at: start, of: initial ?? rect, radius: 10 / scale) != nil
+                    let old = initial ?? (rect == bounds && !resizing ? .zero : rect)
+                    initial = old
+                    guard abs(drag.translation.width) >= 1 || abs(drag.translation.height) >= 1 else { return }
                     let shift = NSEvent.modifierFlags.contains(.shift)
+                    let shiftRatio = resizing ? old.width / old.height : 1
                     let box = Area.drag(previous: old, from: start, to: drag.location.applying(pixels),
-                                        in: bounds, locked: shift && resizing, square: shift && !resizing,
-                                        cornerRadius: 10 / scale)
+                                        in: bounds, ratio: ratio ?? (shift ? shiftRatio : nil), radius: 10 / scale)
                     if box.width >= 2 && box.height >= 2 { rect = box }
                 }, ended: { _ in initial = nil }, moved: { point in
-                    let move = rect != bounds && area.contains(point) && !Area.nearCorner(point, of: area, radius: 10)
-                    cursor = move ? .openHand : .crosshair
+                    switch Area.handle(at: point, of: area) {
+                    case .leftOrRight: cursor = .resizeLeftRight
+                    case .topOrBottom: cursor = .resizeUpDown
+                    case .corner: cursor = .crosshair
+                    case nil: cursor = rect != bounds && area.contains(point) ? .openHand : .crosshair
+                    }
                 })
             }
-        }.help("Drag to crop. Move the crop or drag a corner to resize it. Use arrows to move by one pixel, or Shift and arrows for ten.")
+        }.help("Drag to crop. Move the crop or drag an edge to resize it. Use arrows to move by one pixel, or Shift and arrows for ten.")
     }
 }

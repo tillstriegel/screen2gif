@@ -91,7 +91,7 @@ struct PreviewStage: View {
             MarkupOverlay(studio: studio, project: project, viewport: visible, position: position)
                 .id(studio.markup != nil)
             if studio.cropping {
-                CropOverlay(rect: $studio.cropRect, size: project.size, viewport: visible)
+                CropOverlay(rect: $studio.cropRect, size: project.size, viewport: visible, ratio: studio.cropAspect.ratio)
             }
             if panning {
                 let cursor: NSCursor = zoom.scale == nil ? .arrow : dragStart == nil ? .openHand : .closedHand

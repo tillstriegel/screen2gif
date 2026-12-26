@@ -52,6 +52,13 @@ func checkSelection() {
     surface.begin(at: CGPoint(x: 1050, y: 500))
     surface.end(at: CGPoint(x: 850, y: 200), flags: [.shift])
     verify(surface.rect == CGRect(x: 850, y: 300, width: 200, height: 200), "reverse square")
+    surface.begin(at: CGPoint(x: 852, y: 350))
+    surface.end(at: CGPoint(x: 650, y: 440), flags: [])
+    verify(surface.rect == CGRect(x: 650, y: 300, width: 400, height: 200), "left edge")
+    surface.aspect = .locked(to: surface.rect.size)
+    surface.begin(at: CGPoint(x: 920, y: 498))
+    surface.end(at: CGPoint(x: 920, y: 420), flags: [])
+    verify(surface.rect == CGRect(x: 730, y: 300, width: 240, height: 120), "locked bottom edge")
     print("Selection surface passed")
     exit(0)
 }

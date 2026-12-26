@@ -27,6 +27,7 @@ final class Studio: ObservableObject {
     @Published var exportNotice: String?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
+    @Published var cropAspect = FrameAspect.free
     @Published var markup: MarkupSession?
     @Published var captionDraft: CaptionDraft?
     @Published var pauseReview: PauseReview?
@@ -234,6 +235,7 @@ final class Studio: ObservableObject {
         guard let project = current else { return }
         markup = nil
         playback.pause()
+        cropAspect = .free
         cropRect = project.timeline.crop ?? CGRect(origin: .zero, size: project.size)
         cropping = true
     }

@@ -92,7 +92,7 @@ final class SelectionSurface: NSView {
     private var hovered: SCWindow?
     private var mode: CaptureMode
     private var options: CaptureOptions
-    private var locked = false
+    var aspect = FrameAspect.free
     private(set) var rect = CGRect.zero
     private var toolbar: NSHostingView<SelectionToolbar>!
     var requestWindows: ((CaptureOptions) -> Void)?
@@ -154,10 +154,11 @@ final class SelectionSurface: NSView {
         border.stroke()
         guard mode == .area else { return }
         NSColor.white.setFill()
-        for x in [area.minX, area.maxX] {
-            for y in [area.minY, area.maxY] {
-                NSBezierPath(ovalIn: CGRect(x: x-5, y: y-5, width: 10, height: 10)).fill()
-            }
+        NSColor.black.withAlphaComponent(0.5).setStroke()
+        for grip in Area.grips(in: area) {
+            let path = NSBezierPath(roundedRect: grip, xRadius: 4, yRadius: 4)
+            path.fill()
+            path.stroke()
         }
     }
 
@@ -193,8 +194,8 @@ final class SelectionSurface: NSView {
 
     func drag(to point: CGPoint, flags: NSEvent.ModifierFlags) {
         guard let start, mode == .area else { return }
-        rect = Area.drag(previous: initial, from: start, to: point,
-                         in: bounds, locked: locked, square: flags.contains(.shift))
+        let ratio = aspect.ratio ?? (flags.contains(.shift) ? 1 : nil)
+        rect = Area.drag(previous: initial, from: start, to: point, in: bounds, ratio: ratio)
         toolbar.isHidden = true
         needsDisplay = true
     }
@@ -205,7 +206,8 @@ final class SelectionSurface: NSView {
         start = nil
         toolbar.isHidden = false
         switch mode {
-        case .area: break
+        case .area:
+            if rect.isEmpty { aspect = .free }
         case .window:
             hovered = window(at: point)
             if let hovered {
@@ -243,7 +245,7 @@ final class SelectionSurface: NSView {
             }
         })
         return SelectionToolbar(mode: modeBinding, options: binding(\.options), rect: binding(\.rect),
-                         locked: binding(\.locked), bounds: bounds, region: region,
+                         aspect: binding(\.aspect), bounds: bounds, region: region,
                          windowName: hovered?.owningApplication?.applicationName,
                          record: { [weak self] in self?.record() },
                          cancel: { [weak self] in
@@ -271,13 +273,8 @@ final class SelectionSurface: NSView {
         let dy = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
         var next = rect
         if flags.contains(.command) {
-            next.size.width += dx
-            next.size.height += dy
-            if locked {
-                let ratio = rect.width / rect.height
-                if dx == 0 { next.size.width = (next.height * ratio).rounded() }
-                else { next.size.height = (next.width / ratio).rounded() }
-            }
+            let dimension: WritableKeyPath<CGSize, CGFloat> = dx == 0 ? \.height : \.width
+            next.size = aspect.resizing(rect.size, dimension, to: rect.size[keyPath: dimension] + dx + dy)
             if flags.contains(.option) {
                 next.origin.x = (rect.midX - next.size.width / 2).rounded()
                 next.origin.y = (rect.midY - next.size.height / 2).rounded()
@@ -291,7 +288,7 @@ private struct SelectionToolbar: View {
     @Binding var mode: CaptureMode
     @Binding var options: CaptureOptions
     @Binding var rect: CGRect
-    @Binding var locked: Bool
+    @Binding var aspect: FrameAspect
     let bounds: CGRect
     let region: CGRect
     let windowName: String?
@@ -300,7 +297,7 @@ private struct SelectionToolbar: View {
 
     private var hint: String {
         switch mode {
-        case .area: return rect.isEmpty ? "Drag to select an area" : "Move the area or drag a corner to resize"
+        case .area: return rect.isEmpty ? "Drag to select an area" : "Move the area or drag an edge to resize"
         case .display: return "Click to record this display"
         case .window: return "Click to record or Option-click for an area · " + (windowName ?? "Choose a window")
         }
@@ -309,7 +306,7 @@ private struct SelectionToolbar: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(hint).font(.headline)
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 Picker("", selection: $mode) {
                     ForEach(CaptureMode.allCases, id: \.self) { item in
                         Image(systemName: item.icon).tag(item).help(item.rawValue)
@@ -319,9 +316,7 @@ private struct SelectionToolbar: View {
                     dimension(\.width)
                     Text("×")
                     dimension(\.height)
-                    Toggle(isOn: $locked) {
-                        Image(systemName: locked ? "lock" : "lock.open")
-                    }.toggleStyle(.button).help("Lock aspect ratio")
+                    AspectMenu(aspect: $aspect, rect: $rect, bounds: bounds.size).frame(width: 154)
                 }
                 Toggle(isOn: $options.cursor) { Image(systemName: "cursorarrow") }
                     .toggleStyle(.button).help("Show pointer")
@@ -343,13 +338,8 @@ private struct SelectionToolbar: View {
     private func dimension(_ path: WritableKeyPath<CGSize, CGFloat>) -> some View {
         TextField("", value: Binding(get: { Int(rect.size[keyPath: path]) }, set: { value in
             guard value >= 16, !rect.isEmpty else { return }
-            var size = rect.size
-            if locked {
-                let ratio = CGFloat(value) / size[keyPath: path]
-                size = CGSize(width: (size.width * ratio).rounded(), height: (size.height * ratio).rounded())
-            }
-            size[keyPath: path] = CGFloat(value)
-            guard size.width <= bounds.width && size.height <= bounds.height else { return }
+            let size = aspect.resizing(rect.size, path, to: CGFloat(value))
+            guard size.width >= 16, size.height >= 16, size.width <= bounds.width, size.height <= bounds.height else { return }
             rect = CGRect(x: min(rect.minX, bounds.width - size.width), y: min(rect.minY, bounds.height - size.height),
                           width: size.width, height: size.height)
         }), formatter: NumberFormatter()).frame(width: 54).monospacedDigit()

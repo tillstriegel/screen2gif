@@ -43,7 +43,9 @@ struct Workspace: View {
                     }
                     Editor(studio: studio, playback: studio.playback, project: project).frame(minWidth: 500)
                     Divider()
-                    if studio.markup != nil {
+                    if studio.cropping {
+                        CropInspector(studio: studio, project: project)
+                    } else if studio.markup != nil {
                         MarkupInspector(studio: studio, playback: studio.playback, project: project)
                     } else {
                         Inspector(studio: studio, project: project)

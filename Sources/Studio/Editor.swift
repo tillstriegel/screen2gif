@@ -88,11 +88,9 @@ struct Editor: View {
             }.monospacedDigit().buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 48)
             Divider()
             VStack(spacing: 12) {
-                if studio.cropping {
-                    CropControls(studio: studio)
-                } else if studio.markup != nil {
+                if studio.markup != nil {
                     MarkupTools(studio: studio).frame(height: 24)
-                } else {
+                } else if !studio.cropping {
                     GeometryReader { proxy in
                         editBar(compact: proxy.size.width < 635)
                             .controlSize(proxy.size.width < 570 ? .small : .regular)
@@ -106,7 +104,7 @@ struct Editor: View {
                         ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection,
                                   window: playback.timelineWindow)
                             .padding(.horizontal, 6)
-                    } else if !studio.cropping {
+                    } else {
                         TimelineRuler(playback: playback)
                             .padding(.horizontal, 6)
                     }

@@ -40,6 +40,9 @@ func checkCropSurface(_ studio: Studio) throws {
     let binding = Binding(get: { studio.cropRect }, set: { studio.cropRect = $0 })
     let crop = CropOverlay(rect: binding, size: size, viewport: CGRect(origin: .zero, size: size))
     try dragSurface(crop, size: CGSize(width: size.width / 2, height: size.height / 2)) { surface in
+        drag(surface, from: CGPoint(x: 2, y: 60), to: CGPoint(x: 50, y: 20))
+        precondition(studio.cropRect == CGRect(x: 100, y: 0, width: size.width - 100, height: size.height))
+        studio.cropRect = CGRect(origin: .zero, size: size)
         drag(surface, from: CGPoint(x: 130, y: 80), to: CGPoint(x: 30, y: 20))
         precondition(studio.cropRect == CGRect(x: 60, y: 40, width: 200, height: 120))
         drag(surface, from: CGPoint(x: 80, y: 50), to: CGPoint(x: 100, y: 60))
@@ -56,6 +59,11 @@ func checkCropSurface(_ studio: Studio) throws {
     try dragSurface(zoomed, size: CGSize(width: 280, height: 200)) { surface in
         drag(surface, from: CGPoint(x: 20, y: 40), to: CGPoint(x: 220, y: 140))
         precondition(studio.cropRect == CGRect(x: 80, y: 50, width: 100, height: 50))
+    }
+    let locked = CropOverlay(rect: binding, size: size, viewport: viewport, ratio: 2)
+    try dragSurface(locked, size: CGSize(width: 280, height: 200)) { surface in
+        drag(surface, from: CGPoint(x: 218, y: 90), to: CGPoint(x: 180, y: 190))
+        precondition(studio.cropRect == CGRect(x: 80, y: 55, width: 80, height: 40))
     }
     studio.cropping = false
     print("Crop draw, move, resize and pixel bounds passed at half and double scale")
