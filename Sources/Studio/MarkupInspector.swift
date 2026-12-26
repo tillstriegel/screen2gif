@@ -34,6 +34,7 @@ struct MarkupInspector: View {
     @ObservedObject var studio: Studio
     @ObservedObject var playback: Playback
     let project: Project
+    @State private var atPlayhead = false
 
     private var whole: Range<Double> { 0..<project.timeline.duration }
     private var selected: Annotation? { studio.selectedMark }
@@ -48,59 +49,86 @@ struct MarkupInspector: View {
                     .buttonStyle(.borderedProminent).tint(.studio).help("Return to export settings (Esc)")
             }.padding(.horizontal, 16).frame(height: 48)
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let mark = selected {
-                        HStack {
-                            Label(mark.kind.title, systemImage: mark.kind.symbol).font(.headline)
-                            Spacer()
-                            Menu { arrange(mark) } label: { Image(systemName: "square.3.layers.3d") }
-                                .menuStyle(.borderlessButton).fixedSize()
-                                .accessibilityLabel("Arrange mark").help("Arrange mark")
-                                .disabled(project.timeline.annotations.count < 2)
-                            Button { studio.duplicateMark() } label: { Image(systemName: "plus.square.on.square") }
-                                .accessibilityLabel("Duplicate mark").help("Duplicate mark (⌘D)")
-                            Button(role: .destructive) { studio.deleteMark() } label: { Image(systemName: "trash") }
-                                .accessibilityLabel("Delete mark").help("Delete mark")
-                        }.buttonStyle(.borderless)
-                        if mark.kind == .caption {
-                            Button("Edit caption…") { studio.captionDraft = CaptionDraft(mark: mark, range: nil) }
-                        }
-                        if let number = mark.stepNumber {
-                            stepNumber(number, for: mark)
-                        }
-                        colors
-                        timing(mark)
-                    } else if let tool {
-                        Label(tool.title, systemImage: tool.symbol).font(.headline)
-                        Text(instructions(for: tool))
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        colors
-                        newTiming
-                    } else {
-                        Text("Choose a tool below the video or select a mark to edit it.")
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if (selected?.kind ?? tool) == .cover {
-                        Text("Covers hide pixels in exports. The original stays in your library.")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Divider()
-                    Text("Marks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    if project.timeline.annotations.isEmpty {
-                        Text("No marks yet").foregroundStyle(.secondary)
-                    } else {
-                        VStack(spacing: 4) {
-                            ForEach(project.timeline.annotations.reversed()) { mark in row(mark) }
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            }
+            controls
+            Divider().padding(.horizontal, 16)
+            marks
             Divider()
             VStack(spacing: 8) {
                 GIFQuickActions(studio: studio, project: project)
             }.padding(.horizontal, 16).padding(.vertical, 12)
         }.frame(width: 242)
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let mark = selected {
+                HStack {
+                    Label(mark.kind.title, systemImage: mark.kind.symbol).font(.headline)
+                    Spacer()
+                    Menu { arrange(mark) } label: { Image(systemName: "square.3.layers.3d") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .accessibilityLabel("Arrange mark").help("Arrange mark")
+                        .disabled(project.timeline.annotations.count < 2)
+                    Button { studio.duplicateMark() } label: { Image(systemName: "plus.square.on.square") }
+                        .accessibilityLabel("Duplicate mark").help("Duplicate mark (⌘D)")
+                    Button(role: .destructive) { studio.deleteMark() } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("Delete mark").help("Delete mark")
+                }.buttonStyle(.borderless)
+                if mark.kind == .caption {
+                    Button("Edit caption…") { studio.captionDraft = CaptionDraft(mark: mark, range: nil) }
+                }
+                if let number = mark.stepNumber {
+                    stepNumber(number, for: mark)
+                }
+                colors
+                timing(mark)
+            } else if let tool {
+                Label(tool.title, systemImage: tool.symbol).font(.headline)
+                Text(instructions(for: tool))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                colors
+                newTiming
+            } else {
+                Text("Choose a tool below the video or select a mark to edit it.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if (selected?.kind ?? tool) == .cover {
+                Text("Covers hide pixels in exports. The original stays in your library.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+    }
+
+    private var marks: some View {
+        let all = project.timeline.annotations
+        let shown = atPlayhead ? all.filter { $0.isVisible(at: playback.position) } : all
+        let selection = studio.markup?.selected
+        let index = shown.firstIndex { $0.id == selection }
+        return VStack(spacing: 10) {
+            HStack {
+                Text("Marks").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                if !all.isEmpty {
+                    Picker("Show marks", selection: $atPlayhead) {
+                        Text("All").tag(false)
+                        Text("At playhead").tag(true)
+                    }.pickerStyle(.segmented).controlSize(.small).labelsHidden().frame(width: 164)
+                }
+            }.padding(.horizontal, 16)
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        if shown.isEmpty {
+                            Text(all.isEmpty ? "No marks yet" : "No marks at the playhead").foregroundStyle(.secondary)
+                        }
+                        ForEach(shown.reversed()) { mark in row(mark) }
+                    }.padding(.horizontal, 16).padding(.bottom, 12)
+                }
+                .onChange(of: index, initial: true) {
+                    if let selection, index != nil { reader.scrollTo(selection, anchor: .center) }
+                }
+            }
+        }.padding(.top, 12)
     }
 
     private func instructions(for tool: Annotation.Kind) -> String {
@@ -209,7 +237,7 @@ struct MarkupInspector: View {
     }
 
     private func row(_ mark: Annotation) -> some View {
-        let active = selected?.id == mark.id
+        let active = studio.markup?.selected == mark.id
         return Button { studio.selectMark(mark) } label: {
             HStack(spacing: 9) {
                 Circle().fill(Color(cgColor: mark.color.cgColor)).frame(width: 11, height: 11)
