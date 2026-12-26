@@ -134,12 +134,6 @@ struct Project: Identifiable, Codable, Equatable {
     }
 }
 
-func timecode(_ seconds: Double) -> String {
-    guard seconds.isFinite, seconds < Double(Int.max / 100) else { return "--:--.--" }
-    let ticks = Int((max(0, seconds) * 100).rounded())
-    return String(format: "%02lld:%02lld.%02lld", ticks / 6000, ticks / 100 % 60, ticks % 100)
-}
-
 extension Double {
     var mediaTime: CMTime { CMTime(seconds: self, preferredTimescale: 60_000) }
 

@@ -30,6 +30,7 @@ final class Studio: ObservableObject {
     @Published var cropAspect = FrameAspect.free
     @Published var markup: MarkupSession?
     @Published var captionDraft: CaptionDraft?
+    @Published var timeTool: TimeTool?
     @Published var pauseReview: PauseReview?
     @Published var preview: PreviewFile? {
         didSet {
@@ -89,7 +90,7 @@ final class Studio: ObservableObject {
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
             pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
-            !settingsOpen && !confirmTrash && !recoveryOpen
+            timeTool == nil && !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
     init() {

@@ -205,6 +205,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(item("Duplicate Selection", #selector(duplicate), "d"))
         edit.addItem(item("Reset Edits", #selector(resetEdits)))
         let timeline = submenu("Timeline")
+        timeline.addItem(item("Go to Time…", #selector(goToTime), "g"))
+        timeline.addItem(item("Select Range…", #selector(selectRange), "r"))
+        timeline.addItem(.separator())
         timeline.addItem(item("Zoom In", #selector(zoomIn), "+"))
         timeline.addItem(item("Zoom Out", #selector(zoomOut), "-"))
         timeline.addItem(item("Zoom to Selection", #selector(zoomSelection), "F"))
@@ -223,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return studio.canExport
         case #selector(copyFrame), #selector(saveFrame):
             return studio.canExportFrame
+        case #selector(goToTime), #selector(selectRange):
+            return studio.available && studio.current != nil
         case #selector(zoomIn): return editing && studio.playback.timelineWindow.canZoomIn
         case #selector(zoomOut), #selector(fitTimeline): return editing && studio.playback.timelineWindow.zoomed
         case #selector(zoomSelection):
@@ -286,6 +291,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
+    @objc func goToTime() { studio.openTime(.playhead) }
+    @objc func selectRange() { studio.openTime(.selection) }
     @objc func zoomIn() { studio.playback.zoom(by: 2) }
     @objc func zoomOut() { studio.playback.zoom(by: 0.5) }
     @objc func zoomSelection() { studio.playback.zoomToSelection() }

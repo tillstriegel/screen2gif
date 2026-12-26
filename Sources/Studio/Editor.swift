@@ -53,8 +53,12 @@ struct Editor: View {
                 Button { playback.step(1) } label: { Image(systemName: "forward.frame.fill") }
                     .accessibilityLabel("Next frame").help("Next frame (→)")
                 HStack(spacing: 6) {
-                    Text(timecode(playback.position)).fontWeight(.medium)
-                    Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
+                    let current = timecode(playback.position, milliseconds: true)
+                    Button(current) { studio.openTime(.playhead) }
+                        .fontWeight(.medium).buttonStyle(.link)
+                        .accessibilityLabel("Go to time").accessibilityValue(current)
+                        .help("Go to time (⌘G)")
+                    Text("/  " + timecode(project.timeline.duration, milliseconds: true)).foregroundStyle(.secondary)
                 }.fixedSize()
                 Spacer()
                 Button { playback.toggle(selectionOnly: true) } label: {
@@ -122,11 +126,16 @@ struct Editor: View {
                     }
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
                         .buttonStyle(.link).fixedSize().disabled(full)
-                    let duration = timecode(playback.selection.upperBound - playback.selection.lowerBound)
-                    ViewThatFits(in: .horizontal) {
-                        Text(duration + " selected").fixedSize()
-                        Text(duration).help("Selected duration")
+                    let seconds = playback.selection.upperBound - playback.selection.lowerBound
+                    let duration = timecode(seconds, milliseconds: true)
+                    Button { studio.openTime(.selection) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text(duration + " selected").fixedSize()
+                            Text(duration).fixedSize()
+                        }
                     }
+                    .buttonStyle(.link).foregroundStyle(.tint).help("Select range (⌘R)")
+                    .accessibilityLabel("Select range").accessibilityValue("\(duration) selected")
                     Spacer(minLength: 0)
                     endpoint(start: false)
                 }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
@@ -142,8 +151,10 @@ struct Editor: View {
             TextField("Seconds", value: Binding(get: {
                 start ? playback.selection.lowerBound : playback.selection.upperBound
             }, set: { playback.mark($0, start: start) }),
-                      format: .number.precision(.fractionLength(2)).grouping(.never))
-                .frame(width: 56).multilineTextAlignment(.trailing)
+                      format: .number.precision(.fractionLength(3)).grouping(.never))
+                .frame(width: project.timeline.duration >= 1000 ? 76 : 60)
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(start ? "Start in seconds" : "End in seconds")
                 .help(start ? "Start in seconds" : "End in seconds")
             Text("s")
         }.fixedSize()

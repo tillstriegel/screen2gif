@@ -38,8 +38,6 @@ struct LibraryTests {
         #expect(library.projects == [healthy])
         #expect(library.unavailable.count == 8)
         #expect(library.unavailable.allSatisfy { $0.backup == nil })
-        #expect(timecode(.infinity) == "--:--.--")
-        #expect(timecode(3661.01) == "61:01.01")
     }
 
     @Test func restoreRequiresTheCorrectSourceAndPreservesDamagedMetadata() throws {
