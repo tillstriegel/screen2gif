@@ -18,20 +18,47 @@ enum CaptureTarget {
     case window(SCWindow)
 }
 
+/// Leave space for the pending movie fragments, poster and project metadata.
+/// The highest recording bitrate uses about 10 MB per second.
+struct RecordingSpace {
+    private let available: () -> Int?
+    private var nextCheck = 0.0
+
+    static func freeBytes(in folder: URL) -> Int? {
+        let values = try? FileManager.default.attributesOfFileSystem(forPath: folder.path)
+        return (values?[.systemFreeSize] as? NSNumber)?.intValue
+    }
+
+    init(available: @escaping () -> Int?) { self.available = available }
+
+    mutating func check(at seconds: Double) throws {
+        guard seconds >= nextCheck else { return }
+        nextCheck = seconds.rounded(.down) + 1
+        guard let bytes = available(), bytes < 64_000_000 else { return }
+        if seconds == 0 { throw MediaError("The disk is almost full. Free up space before recording.") }
+        throw MediaError("Recording stopped because the disk is almost full. Free up space before recording again.")
+    }
+}
+
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "screen2gif.frames", qos: .userInitiated)
     private var stream: SCStream?
     private let frames: RecordingFrames
+    private var space: RecordingSpace
     private var timer: DispatchSourceTimer?
     private var stopped = false
     private let fps: Int
     var onError: ((Error) -> Void)?
     var onTime: ((Double) -> Void)?
 
-    init(target: CaptureTarget, content: SCShareableContent, options: CaptureOptions, url: URL) throws {
+    init(target: CaptureTarget, content: SCShareableContent, options: CaptureOptions, url: URL,
+         capacity: @escaping (URL) -> Int? = RecordingSpace.freeBytes) throws {
         guard (1...60).contains(options.fps), (0...(Int.max / options.fps)).contains(options.duration) else {
             throw MediaError("Check the recording frame rate and stop time.")
         }
+        var space = RecordingSpace { capacity(url.deletingLastPathComponent()) }
+        try space.check(at: 0)
+        self.space = space
         let config = SCStreamConfiguration()
         let filter: SCContentFilter
         var size: CGSize
@@ -105,6 +132,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             if let seconds = try frames.tick(at: ProcessInfo.processInfo.systemUptime) {
                 if frames.finished { timer?.cancel() }
+                else { try space.check(at: seconds) }
                 DispatchQueue.main.async { self.onTime?(seconds) }
             }
         } catch {

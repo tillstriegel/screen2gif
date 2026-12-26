@@ -73,11 +73,38 @@ func checkRecording() async {
             try checkPixels(frame, red: index == 0)
         }
         print("Built-in recording to GIF passed (\(gif.delays.count) frames)")
+        try await checkLowSpace(target: target, content: content, options: options)
     } catch {
         print("Capture check failed: \(error)")
         exit(1)
     }
     exit(0)
+}
+
+@MainActor
+private func checkLowSpace(target: SCWindow, content: SCShareableContent, options: CaptureOptions) async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+    defer { try? FileManager.default.removeItem(at: url) }
+    // Simulate a full disk without using up real space on the Mac.
+    var started = false
+    let recorder = try Recorder(target: .window(target), content: content, options: options, url: url) { _ in
+        defer { started = true }
+        return started ? 48_000_000 : 100_000_000
+    }
+    var problem: Error?
+    recorder.onError = { problem = $0 }
+    try await recorder.begin()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while problem == nil && .now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+    try await recorder.finish()
+    let asset = AVURLAsset(url: url)
+    let duration = try await asset.load(.duration).seconds
+    guard problem?.localizedDescription.contains("disk is almost full") == true, (1...1.3).contains(duration) else {
+        throw MediaError("The recorder did not stop safely when space ran low.")
+    }
+    let frame = try await AVAssetImageGenerator(asset: asset).image(at: .zero).image
+    try checkPixels(frame, red: false)
+    print("Low disk space stopped recording and kept a playable movie")
 }
 
 private func checkPixels(_ frame: CGImage, red: Bool) throws {

@@ -8,6 +8,19 @@ struct RecordingTests {
     private let files = FileManager.default
     private var folder: URL { files.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
 
+    @Test func checkStorageBeforeCaptureAndOncePerActiveSecond() throws {
+        var sizes: [Int?] = [nil, 800_000_000, 63_000_000]
+        var storage = RecordingSpace { sizes.removeFirst() }
+        try storage.check(at: 0)
+        try storage.check(at: 0.8)
+        try storage.check(at: 1.01)
+        try storage.check(at: 1.99)
+        #expect(sizes.count == 1)
+        #expect(throws: MediaError.self) { try storage.check(at: 2) }
+        var full = RecordingSpace { 0 }
+        #expect(throws: MediaError.self) { try full.check(at: 0) }
+    }
+
     @Test(arguments: [10, 15, 20, 24, 25, 30, 50, 60])
     func automaticStopIncludesExactlyTheRequestedFrames(fps: Int) {
         var clock = RecordingClock(fps: fps, duration: 5)
