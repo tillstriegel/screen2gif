@@ -68,13 +68,18 @@ extension MovieComposition {
 
     /// Keep full-size movie frames in their pixel buffers. The other encoders
     /// turn each new buffer into an image for scaling, markup and backgrounds.
-    func sampledFrames<Frame>(crop: CGRect, fps: Int, count: Int,
-                              direction: ExportDirection = .forward, batchSize: Int = 1,
+    func sampledFrames<Frame>(crop: CGRect, size: CGSize, fps: Int, count: Int,
+                              direction: ExportDirection = .forward,
                               decode: (CVPixelBuffer) throws -> Frame,
                               consume: (Int, Frame) async throws -> Void) async throws {
         // Keep the crop at source resolution. The system compositor can
         // skip thin lines entirely when it reduces a screen to a small GIF.
         let video = instructions(for: originalTrack, through: originalEnd, crop: crop, size: crop.size, fps: fps)
+        // Keep reverse batches near 64 MiB. For large output frames, copying
+        // samples lets the decoder recycle its buffers while we draw markup.
+        let frameBytes = max(1, Int(size.width) * Int(size.height) * 4)
+        let batchSize = max(1, min(120, 64 * 1024 * 1024 / frameBytes))
+        let copySamples = frameBytes >= 16 * 1024 * 1024
 
         // A cut between output times takes effect on the next output frame.
         var cuts = decoderRestarts.map { time in
@@ -83,7 +88,7 @@ extension MovieComposition {
         if direction != .reverse {
             var start = 0
             for end in cuts + [count] where end > start {
-                try await readFrames(start..<end, video: video, decode: decode, consume: consume)
+                try await readFrames(start..<end, video: video, copySamples: copySamples, decode: decode, consume: consume)
                 start = end
             }
         }
@@ -94,9 +99,9 @@ extension MovieComposition {
         var end = backward.upperBound
         while end > backward.lowerBound {
             while let cut = cuts.last, cut >= end { cuts.removeLast() }
-            let start = max(backward.lowerBound, cuts.last ?? 0, end - max(1, batchSize))
+            let start = max(backward.lowerBound, cuts.last ?? 0, end - batchSize)
             var batch: [(Int, Frame)] = []
-            try await readFrames(start..<end, video: video, decode: decode) { index, image in
+            try await readFrames(start..<end, video: video, copySamples: copySamples, decode: decode) { index, image in
                 batch.append((index, image))
             }
             for (index, image) in batch.reversed() {
@@ -107,14 +112,14 @@ extension MovieComposition {
         }
     }
 
-    private func readFrames<Frame>(_ indices: Range<Int>, video: AVVideoComposition,
+    private func readFrames<Frame>(_ indices: Range<Int>, video: AVVideoComposition, copySamples: Bool,
                                    decode: (CVPixelBuffer) throws -> Frame,
                                    consume: (Int, Frame) async throws -> Void) async throws {
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [originalTrack], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         output.videoComposition = video
-        output.alwaysCopiesSampleData = false
+        output.alwaysCopiesSampleData = copySamples
         // Asking the compositor to change the frame rate can show a future
         // picture. Map output times to source timestamps like the PNG export.
         let fps = Double(video.frameDuration.timescale)
@@ -178,11 +183,9 @@ extension MovieComposition {
             return try scaled(buffer, to: contentSize, space: space)
         }
 
-        // Limit the return trip to about 64 MiB of scaled BGRA pixels.
-        let batchSize = min(120, 64 * 1024 * 1024 / 4 / Int(contentSize.width) / Int(contentSize.height))
         var outputIndex = 0
-        try await sampledFrames(crop: crop, fps: fps, count: count, direction: direction,
-                                batchSize: batchSize, decode: image) { index, image in
+        try await sampledFrames(crop: crop, size: contentSize, fps: fps, count: count,
+                                direction: direction, decode: image) { index, image in
             let visible = schedule.compactMap { entry in
                 entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
             }

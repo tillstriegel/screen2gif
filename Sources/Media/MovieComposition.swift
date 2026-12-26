@@ -205,7 +205,7 @@ public struct MovieComposition {
         }
         // Other color spaces need the same conversion to sRGB as the GIF.
         if direction == .forward, isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size, writer.size == size {
-            try await sampledFrames(crop: crop, fps: fps, count: count, decode: { $0 }) { index, buffer in
+            try await sampledFrames(crop: crop, size: size, fps: fps, count: count, decode: { $0 }) { index, buffer in
                 report(index)
                 try await writer.appendWhenReady(buffer)
             }
