@@ -130,6 +130,7 @@ func checkExportWorkflow() async {
         try await checkPauses(studio)
         try await checkBackground(studio, in: folder)
         try await checkImports(Studio(), movie: project.movie, images: images)
+        try await checkPasting(Studio(), gif: bytes, images: images)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
@@ -205,6 +206,61 @@ private func checkBackground(_ studio: Studio, in folder: URL) async throws {
     precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == url)
     precondition(studio.canExport && studio.current?.settings.width == Int(project.size.width))
     print("Background, crop, preset, original width, preview, saved file and reload passed")
+}
+
+@MainActor
+private func checkPasting(_ studio: Studio, gif: Data, images: [URL]) async throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let original = studio.current
+    let count = studio.projects.count
+    board.setString("https://example.invalid/image.png", forType: .string)
+    studio.pasteMedia(from: board)
+    precondition(studio.error != nil && studio.work == nil && studio.current == original)
+    studio.error = nil
+    for link in ["https://example.invalid/video.mov", "file://example.invalid/video.mov", "file:relative.mov"] {
+        board.clearContents()
+        board.setString(link, forType: .fileURL)
+        studio.pasteMedia(from: board)
+        precondition(studio.error != nil && studio.work == nil && studio.current == original)
+        studio.error = nil
+    }
+
+    board.clearContents()
+    let png = try Data(contentsOf: images[0])
+    board.setData(png, forType: .png)
+    studio.pasteMedia(from: board)
+    studio.cancel()
+    await studio.work?.value
+    precondition(studio.projects.count == count && studio.error == nil && studio.current == original)
+    studio.pasteMedia(from: board)
+    await studio.work?.value
+    precondition(studio.projects.count == count + 1 && studio.current?.seconds == 2)
+    precondition(board.data(forType: .png) == png)
+
+    // Some applications offer both an animation and a still preview.
+    let item = NSPasteboardItem()
+    item.setData(png, forType: .png)
+    item.setData(gif, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+    board.clearContents()
+    precondition(board.writeObjects([item]))
+    studio.pasteMedia(from: board)
+    board.clearContents()
+    await studio.work?.value
+    guard let pasted = studio.current, studio.projects.count == count + 2 else {
+        throw MediaError(studio.error ?? "Could not paste the animation.")
+    }
+    let movie = try await MovieComposition(source: pasted.movie)
+    precondition(movie.stepper.step(from: 0, forward: true) == 0.1)
+    precondition(pasted.seconds == 2 && studio.error == nil)
+
+    studio.imageFPS = 5
+    precondition(board.writeObjects([images[1] as NSURL, images[0] as NSURL]))
+    studio.pasteMedia(from: board)
+    await studio.work?.value
+    precondition(studio.projects.count == count + 3 && studio.current?.title == "Image sequence")
+    precondition(studio.current?.seconds == 0.4 && studio.available && studio.error == nil)
+    print("Private clipboard paste, cancellation, GIF timing, Finder files and text handling passed")
 }
 
 @MainActor

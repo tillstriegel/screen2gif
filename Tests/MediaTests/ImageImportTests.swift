@@ -28,32 +28,63 @@ struct ImageImportTests {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             defer { try? FileManager.default.removeItem(at: url) }
             try await ImportMedia.convert(input, to: url, imageFPS: fps, engine: engine)
-            let movie = try await MovieComposition(source: url)
-            let output = AVAssetReaderTrackOutput(track: movie.track, outputSettings: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-            ])
-            var times: [Double] = []
-            var channels: [Int] = []
-            try await movie.readSamples(from: output) { next in
-                while let sample = try await next() {
-                    let buffer = try #require(sample.imageBuffer)
-                    try #require(CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess)
-                    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-                    let data = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
-                    channels.append(data[2] > 170 ? 0 : data[1] > 170 ? 1 : 2)
-                    times.append(sample.presentationTimeStamp.seconds)
-                }
-            }
-            #expect(channels == durations.indices.map { $0 % 3 })
-            #expect(times.count == durations.count)
-            var cursor = 0.0
-            let expected = durations.map { duration in
-                defer { cursor += duration }
-                return cursor
-            }
-            #expect(zip(times, expected).allSatisfy { abs($0 - $1) < 0.000001 })
-            #expect(abs(movie.duration.seconds - cursor) < 0.000001)
+            try await checkMovie(url, durations: durations)
         }
+        if input.count == 1 {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await ImportMedia.convertImage(Data(contentsOf: input[0]), to: url)
+            try await checkMovie(url, durations: durations)
+        }
+    }
+
+    private func checkMovie(_ url: URL, durations: [Double]) async throws {
+        let movie = try await MovieComposition(source: url)
+        let output = AVAssetReaderTrackOutput(track: movie.track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        var times: [Double] = []
+        var channels: [Int] = []
+        try await movie.readSamples(from: output) { next in
+            while let sample = try await next() {
+                let buffer = try #require(sample.imageBuffer)
+                try #require(CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess)
+                defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+                let data = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
+                channels.append(data[2] > 170 ? 0 : data[1] > 170 ? 1 : 2)
+                times.append(sample.presentationTimeStamp.seconds)
+            }
+        }
+        #expect(channels == durations.indices.map { $0 % 3 })
+        #expect(times.count == durations.count)
+        var cursor = 0.0
+        let expected = durations.map { duration in
+            defer { cursor += duration }
+            return cursor
+        }
+        #expect(zip(times, expected).allSatisfy { abs($0 - $1) < 0.000001 })
+        #expect(abs(movie.duration.seconds - cursor) < 0.000001)
+    }
+
+    @Test(arguments: [UTType.png, .tiff, .jpeg])
+    func aPastedStillProducesOneTwoSecondPicture(type: UTType) async throws {
+        let data = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, try image(0), nil)
+        try #require(CGImageDestinationFinalize(writer))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ImportMedia.convertImage(data as Data, to: url)
+        try await checkMovie(url, durations: [2])
+    }
+
+    @Test func invalidImageDataDoesNotCreateAMovie() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        await #expect(throws: MediaError.self) {
+            try await ImportMedia.convertImage(Data("Not a picture".utf8), to: url)
+        }
+        #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
     @Test func animatedPNGsKeepTheirTimingAndStayOutOfStillSequences() async throws {

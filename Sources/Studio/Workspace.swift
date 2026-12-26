@@ -121,7 +121,7 @@ struct Welcome: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
             VStack(spacing: 8) {
                 Text("Make your first GIF").font(.system(size: 28, weight: .bold))
-                Text("Record part of your screen or drop a video, GIF or image sequence here.")
+                Text("Record your screen, paste an image or drop media files here.")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
@@ -130,7 +130,7 @@ struct Welcome: View {
                 Button { studio.browse() } label: { Label("Import media…", systemImage: "folder") }
             }.controlSize(.large)
             Spacer()
-            Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import")
+            Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import      ⌘V  Paste")
                 .foregroundStyle(.secondary).font(.callout).padding(.bottom, 28)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

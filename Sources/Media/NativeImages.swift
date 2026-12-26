@@ -19,10 +19,36 @@ extension ImportMedia {
         return nil
     }
 
-    /// Keep one sample per image. Round cumulative end times to avoid drift
-    /// when a frame duration is a fraction of a millisecond.
+    /// Decode a pasted image in memory. Give a still two seconds on the
+    /// timeline and preserve the original delays of an animation.
+    public static func convertImage(_ data: Data, to destination: URL,
+                                    progress: (MediaProgress) -> Void = { _ in }) async throws {
+        try Task.checkCancellation()
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
+            throw MediaError("Cannot read the image on the clipboard.")
+        }
+        let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let animated = animationDelay(in: info) != nil
+        try await writeImages(count: 1, animated: animated, imageFPS: 1, stillTicks: 2,
+                              to: destination, progress: progress) { _ in
+            (source, "the image on the clipboard")
+        }
+    }
+
     static func importImages(_ files: [URL], animated: Bool, imageFPS: Int, to destination: URL,
                              engine: MediaEngine, progress: (MediaProgress) -> Void) async throws {
+        try await writeImages(count: files.count, animated: animated, imageFPS: imageFPS,
+                              to: destination, progress: progress) { index in
+            let url = files[index]
+            return (try imageSource(url, useFFmpeg: !animated && engine == .ffmpeg), url.lastPathComponent)
+        }
+    }
+
+    /// Keep one sample per image. Round cumulative end times to avoid drift
+    /// when a frame duration is a fraction of a millisecond.
+    private static func writeImages(count fileCount: Int, animated: Bool, imageFPS: Int, stillTicks: Int64 = 1,
+                                    to destination: URL, progress: (MediaProgress) -> Void,
+                                    open: (Int) throws -> (CGImageSource, String)) async throws {
         let context = CIContext(options: [.cacheIntermediates: false])
         let color = CGColorSpace(name: CGColorSpace.sRGB)!
         var writer: FrameWriter?
@@ -33,14 +59,14 @@ extension ImportMedia {
         var written: Int64 = 0
         defer { writer?.cancel() }
 
-        for (fileIndex, url) in files.enumerated() {
+        for fileIndex in 0..<fileCount {
             try Task.checkCancellation()
-            let source = try imageSource(url, useFFmpeg: !animated && engine == .ffmpeg)
+            let (source, name) = try open(fileIndex)
             let count = animated ? CGImageSourceGetCount(source) : 1
             for index in 0..<count {
                 try Task.checkCancellation()
                 let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                var ticks: Int64 = 1
+                var ticks = stillTicks
                 if animated {
                     elapsed += animationDelay(in: info) ?? 0.1
                     ticks = max(1, Int64((elapsed * Double(scale)).rounded()) - written)
@@ -48,7 +74,7 @@ extension ImportMedia {
                 }
                 let buffer = try autoreleasepool {
                     guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else {
-                        throw MediaError("Cannot decode \(url.lastPathComponent).")
+                        throw MediaError("Cannot decode \(name).")
                     }
                     let orientation = info?[kCGImagePropertyOrientation] as? Int32 ?? 1
                     let input = CIImage(cgImage: image).oriented(forExifOrientation: orientation)
@@ -73,7 +99,7 @@ extension ImportMedia {
                 guard let writer else { throw MediaError("Cannot create the image sequence.") }
                 try await writer.appendWhenReady(buffer, holdingFor: ticks)
                 let frame = animated ? index : fileIndex
-                let total = animated ? count : files.count
+                let total = animated ? count : fileCount
                 if frame % max(1, total / 100) == 0 || frame == total - 1 {
                     progress(.frame(animated ? "Importing animation" : "Importing images", index: frame, count: total))
                 }

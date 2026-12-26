@@ -2,6 +2,38 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Media
 
+enum ImportPlan {
+    case files([URL], combineImages: Bool)
+    case retry([[URL]])
+    case image(Data)
+
+    /// Read only on Paste. A copied file can also supply a small preview.
+    /// Prefer the file, then the original animation, then a still image.
+    @MainActor static func paste(from board: NSPasteboard) throws -> Self {
+        let items = board.pasteboardItems ?? []
+        if !items.isEmpty, items.allSatisfy({ $0.types.contains(.fileURL) }) {
+            let files = items.compactMap { $0.string(forType: .fileURL) }.compactMap(URL.init(string:))
+            guard files.count == items.count, files.allSatisfy({ url in
+                url.isFileURL && url.path.hasPrefix("/") && ["", "localhost"].contains(url.host ?? "")
+            }) else {
+                throw MediaError("Copy the files in Finder and try again.")
+            }
+            return .files(files, combineImages: true)
+        }
+        if items.count > 1 { throw MediaError("Paste one image at a time, or copy several files in Finder.") }
+        let formats: [UTType] = [.gif, .webP, .png, .heic, .heif, .tiff, .jpeg, .bmp]
+        if let item = items.first {
+            for format in formats {
+                let type = NSPasteboard.PasteboardType(format.identifier)
+                if item.types.contains(type), let data = item.data(forType: type), !data.isEmpty {
+                    return .image(data)
+                }
+            }
+        }
+        throw MediaError("Copy a screenshot, GIF, image or media file, then paste it here.")
+    }
+}
+
 struct ImportReport: Identifiable {
     struct Failure: Identifiable {
         let id = UUID()
@@ -12,6 +44,15 @@ struct ImportReport: Identifiable {
     let id = UUID()
     private(set) var projects: [Project] = []
     private(set) var failures: [Failure] = []
+
+    static func pastedImage(_ data: Data, presets: ExportPresets, progress: (MediaProgress) -> Void) async throws -> Self {
+        let movie = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: movie) }
+        try await ImportMedia.convertImage(data, to: movie, progress: progress)
+        try Task.checkCancellation()
+        let project = try await Project.create(from: movie, title: "Pasted image", presets: presets)
+        return Self(projects: [project])
+    }
 
     /// Finish each project independently. A failed or cancelled import must
     /// leave the completed projects available in the library.
@@ -67,16 +108,24 @@ extension Studio {
 
     func importFiles(_ files: [URL], combineImages: Bool = true) {
         guard available, !files.isEmpty, files.allSatisfy(\.isFileURL) else { return }
-        beginImport { try await ImportMedia.groups(files, combineImages: combineImages) }
+        beginImport(.files(files, combineImages: combineImages))
+    }
+
+    var canPasteMedia: Bool { available && !cropping && markup?.drawing != true }
+
+    func pasteMedia(from board: NSPasteboard) {
+        guard canPasteMedia else { return }
+        do { beginImport(try .paste(from: board)) }
+        catch { report(error) }
     }
 
     func retryImports() {
         guard let report = importReport else { return }
         importReport = nil
-        beginImport { report.failures.map(\.files) }
+        beginImport(.retry(report.failures.map(\.files)))
     }
 
-    private func beginImport(_ plan: @escaping () async throws -> [[URL]]) {
+    private func beginImport(_ plan: ImportPlan) {
         if window != nil { show() }
         playback.pause()
         busy = MediaProgress("Preparing import")
@@ -85,9 +134,17 @@ extension Studio {
         let presets = self.presets
         work = Task {
             do {
-                let groups = try await plan()
-                let result = await withProgress { progress in
-                    await ImportReport.run(groups, fps: fps, engine: engine, presets: presets, progress: progress)
+                let result = try await withProgress { progress in
+                    let groups: [[URL]]
+                    switch plan {
+                    case .files(let files, let combine):
+                        groups = try await ImportMedia.groups(files, combineImages: combine)
+                    case .retry(let failed):
+                        groups = failed
+                    case .image(let data):
+                        return try await ImportReport.pastedImage(data, presets: presets, progress: progress)
+                    }
+                    return await ImportReport.run(groups, fps: fps, engine: engine, presets: presets, progress: progress)
                 }
                 // Load the player and filmstrip once, even for a large batch.
                 if let last = result.projects.last {

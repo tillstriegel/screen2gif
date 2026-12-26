@@ -224,6 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
+        case #selector(NSText.paste(_:)):
+            return studio.canPasteMedia && window?.isKeyWindow == true
         case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4):
             return studio.canExport
         case #selector(copyFrame), #selector(saveFrame):
@@ -295,6 +297,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
+    // Text fields handle Paste first through the AppKit responder chain.
+    @objc func paste(_ sender: Any?) { studio.pasteMedia(from: .general) }
     @objc func goToTime() { studio.openTime(.playhead) }
     @objc func selectRange() { studio.openTime(.selection) }
     @objc func selectFrame() { studio.playback.selectFrame() }
