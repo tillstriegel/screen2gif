@@ -1,9 +1,28 @@
+import AppKit
 import Carbon.HIToolbox
 import Foundation
 import Testing
 @testable import Studio
 
 struct ShortcutTests {
+    @Test @MainActor func guideListsVisibleAppCommandsAndFindsKeys() throws {
+        let target = NSObject()
+        let menu = NSMenu(title: "File")
+        for (title, key) in [("Copy GIF", "C"), ("Export GIF", "e"), ("Hidden", "b"), ("Other", "t"), ("No key", "")] {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: key)
+            if title != "Other" { item.target = target }
+            item.isHidden = title == "Hidden"
+            menu.addItem(item)
+        }
+        menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let group = try #require(ShortcutGroup.commands(in: menu, target: target))
+        #expect(group.rows.map(\.keys) == ["⇧⌘C", "⌘E", "⌘V"])
+        #expect(group.matching("file")?.rows.count == 3)
+        #expect(group.matching("gif")?.rows.map(\.action) == ["Copy GIF", "Export GIF"])
+        #expect(group.matching("⌘v")?.rows.first?.action == "Paste media")
+        #expect(group.matching("unrelated") == nil)
+    }
+
     @Test func defaultsAndCustomShortcutsRoundTrip() throws {
         var bindings = ShortcutBindings()
         #expect(bindings[.area].code == kVK_ANSI_1)

@@ -6,6 +6,7 @@ import Media
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSMenuItemValidation {
     private lazy var studio = Studio()
     private var window: NSWindow!
+    private var guide: GuidePanel?
     private var status: NSStatusItem!
     private var phaseObserver: AnyCancellable?
     private let tray = NSMenu()
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         status.menu = tray
         if let button = status.button { _ = MenuDrop(button: button, studio: studio) }
         phaseObserver = session.$phase.sink { [weak self] phase in
+            if phase != .idle { self?.guide?.orderOut(nil) }
             let symbol = phase == .idle ? "rectangle.dashed.badge.record" :
                 (phase == .paused ? "pause.circle.fill" : "record.circle.fill")
             let description = phase == .paused ? "screen2gif paused" : "screen2gif"
@@ -123,7 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !pendingFiles.isEmpty { studio.importFiles(pendingFiles); pendingFiles = [] }
     }
 
-    func windowWillClose(_ notification: Notification) { studio.playback.pause() }
+    func windowWillClose(_ notification: Notification) {
+        studio.playback.pause()
+        guide?.close()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if session.phase == .idle { studio.show() }
@@ -223,6 +228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         NSApp.windowsMenu = windows
         let help = submenu("Help")
+        help.addItem(item("screen2gif Help", #selector(openGuide), "?"))
+        help.addItem(item("Keyboard Shortcuts", #selector(shortcutGuide), "k"))
+        help.addItem(.separator())
         help.addItem(item("New Sample Project", #selector(newSample)))
         NSApp.helpMenu = help
         return bar
@@ -233,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let editing = studio.available && studio.current != nil && !studio.cropping
         switch item.action {
+        case #selector(openGuide), #selector(shortcutGuide): return session.phase == .idle
         case #selector(newSample): return studio.canCreateSample
         case #selector(NSText.paste(_:)):
             return studio.canPasteMedia && window?.isKeyWindow == true
@@ -323,6 +332,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         studio.show()
     }
     @objc func show() { if session.phase == .idle { studio.showLibrary = true; studio.show() } }
+    @objc func openGuide() { showGuide(.guide) }
+    @objc func shortcutGuide() { showGuide(.shortcuts) }
+
+    private func showGuide(_ page: QuickGuide.Page) {
+        guard session.phase == .idle else { return }
+        let panel = guide ?? GuidePanel()
+        guide = panel
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        let commands = menus.compactMap { ShortcutGroup.commands(in: $0, target: self) }
+        panel.show(page, studio: studio, menus: commands)
+    }
+
     @objc func newSample() {
         guard studio.canCreateSample else { return }
         studio.show()

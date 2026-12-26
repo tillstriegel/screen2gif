@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ShortcutPreferences: View {
     @ObservedObject var studio: Studio
-    @State private var keys = Key.choices()
+    @State private var keys = CaptureKey.choices()
 
     var body: some View {
         Section {
@@ -37,7 +37,7 @@ struct ShortcutPreferences: View {
             Text("In screen2gif, use ⌘1, ⌘2 or ⌘3 for area, window or display capture.")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextInputContext.keyboardSelectionDidChangeNotification)) { _ in
-            keys = Key.choices()
+            keys = CaptureKey.choices()
         }
     }
 
@@ -51,25 +51,25 @@ struct ShortcutPreferences: View {
             studio.setShortcuts(proposed, enabled: studio.globalKeys && !allOff)
         }
     }
+}
 
-    private struct Key: Identifiable {
-        let id: Int
-        let name: String
+struct CaptureKey: Identifiable {
+    let id: Int
+    let name: String
 
-        static func choices() -> [Key] {
-            // Translate the physical key with the current layout. These events
-            // are never posted, and the app does not listen for keystrokes.
-            func key(_ code: Int, fallback: String) -> Key {
-                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
-                                            isARepeat: false, keyCode: UInt16(code))
-                let name = event?.characters(byApplyingModifiers: [])?.uppercased() ?? ""
-                return Key(id: code, name: name.isEmpty ? fallback : name)
-            }
-            let numbers = CaptureShortcut.numbers.enumerated().map { key($0.element, fallback: String($0.offset)) }
-            let letters = zip(CaptureShortcut.letters, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").map { key($0, fallback: String($1)) }
-            let functions = CaptureShortcut.functions.enumerated().map { Key(id: $0.element, name: "F\($0.offset + 1)") }
-            return numbers + letters.sorted { $0.name < $1.name } + functions
+    static func choices() -> [CaptureKey] {
+        // Translate the physical key with the current layout. These events
+        // are never posted, and the app does not listen for keystrokes.
+        func key(_ code: Int, fallback: String) -> CaptureKey {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                        windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                        isARepeat: false, keyCode: UInt16(code))
+            let name = event?.characters(byApplyingModifiers: [])?.uppercased() ?? ""
+            return CaptureKey(id: code, name: name.isEmpty ? fallback : name)
         }
+        let numbers = CaptureShortcut.numbers.enumerated().map { key($0.element, fallback: String($0.offset)) }
+        let letters = zip(CaptureShortcut.letters, "ABCDEFGHIJKLMNOPQRSTUVWXYZ").map { key($0, fallback: String($1)) }
+        let functions = CaptureShortcut.functions.enumerated().map { CaptureKey(id: $0.element, name: "F\($0.offset + 1)") }
+        return numbers + letters.sorted { $0.name < $1.name } + functions
     }
 }
