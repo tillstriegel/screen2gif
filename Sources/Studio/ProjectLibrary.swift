@@ -25,7 +25,7 @@ struct ProjectLibrary {
     }
 }
 
-private func fileType(_ url: URL) -> FileAttributeType? {
+func fileType(_ url: URL) -> FileAttributeType? {
     let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
     return attributes?[.type] as? FileAttributeType
 }
@@ -84,7 +84,7 @@ extension Project {
 
     // Validate before building ranges, converting to integer pixels or asking
     // AVFoundation for a time at the composition's edit time scale.
-    private var validEdits: Bool {
+    var validEdits: Bool {
         let duration = timeline.duration
         let limit = Double(Int64.max / Int64(MovieComposition.editTimeScale))
         let bounds = CGRect(origin: .zero, size: size)

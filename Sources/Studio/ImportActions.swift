@@ -73,9 +73,14 @@ struct ImportReport: Identifiable {
             let movie = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
             defer { try? FileManager.default.removeItem(at: movie) }
             do {
-                try await ImportMedia.convert(group, to: movie, imageFPS: fps, engine: engine, progress: update)
-                try Task.checkCancellation()
-                let project = try await Project.create(from: movie, title: name, presets: presets)
+                let project: Project
+                if group.count == 1, ProjectDocument.recognizes(first) {
+                    project = try await ProjectDocument.open(first, copyingTo: movie, progress: update)
+                } else {
+                    try await ImportMedia.convert(group, to: movie, imageFPS: fps, engine: engine, progress: update)
+                    try Task.checkCancellation()
+                    project = try await Project.create(from: movie, title: name, presets: presets)
+                }
                 report.projects.append(project)
             } catch {
                 if Task.isCancelled { break }
@@ -91,13 +96,13 @@ extension Studio {
         guard available else { return }
         show()
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie]
+        panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie, ProjectDocument.type]
         if let apng = UTType(filenameExtension: "apng") { panel.allowedContentTypes.append(apng) }
         if mediaEngine == .ffmpeg {
             panel.allowedContentTypes += ["mkv", "webm", "avi"].compactMap { UTType(filenameExtension: $0) }
         }
         panel.allowsMultipleSelection = true
-        panel.message = "Choose videos, animated images or still images."
+        panel.message = "Choose videos, images or screen2gif projects."
         let combine = NSButton(checkboxWithTitle: "Combine still images into one sequence", target: nil, action: nil)
         combine.state = .on
         combine.sizeToFit()

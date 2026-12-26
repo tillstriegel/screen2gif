@@ -29,7 +29,7 @@ public enum ImportMedia {
         var sequence: Int?
         for file in files {
             try Task.checkCancellation()
-            if combineImages && kind(of: file) == .still {
+            if combineImages && !file.hasDirectoryPath && kind(of: file) == .still {
                 if let sequence {
                     groups[sequence].append(file)
                     continue

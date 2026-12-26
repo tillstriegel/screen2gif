@@ -14,9 +14,24 @@
 <key>NSScreenCaptureUsageDescription</key><string>Record the area or window you select for your GIF.</string>
 <key>CFBundleDocumentTypes</key>
 <array><dict>
+<key>CFBundleTypeName</key><string>screen2gif Project</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSTypeIsPackage</key><true/>
+<key>LSItemContentTypes</key><array><string>com.tillstriegel.screen2gif.project</string></array>
+</dict><dict>
 <key>CFBundleTypeName</key><string>Media</string>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.movie</string><string>public.image</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key>
+<array><dict>
+<key>UTTypeIdentifier</key><string>com.tillstriegel.screen2gif.project</string>
+<key>UTTypeDescription</key><string>screen2gif Project</string>
+<key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>screen2gif</string></array>
+</dict>
 </dict></array>
 </dict></plist>

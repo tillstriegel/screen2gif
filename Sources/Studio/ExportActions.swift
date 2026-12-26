@@ -143,6 +143,35 @@ extension Studio {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    func saveProjectCopy(_ project: Project) {
+        guard available, !cropping, markup?.drawing != true else { return }
+        playback.pause()
+        let panel = NSSavePanel()
+        panel.title = "Save Project Copy"
+        panel.message = "This copy includes the full recording. Anyone can undo cuts, crops and covers. " +
+            "To share only the visible result, export a GIF or MP4."
+        panel.allowedContentTypes = [ProjectDocument.type]
+        panel.nameFieldStringValue = BatchExport.filename(project.title) + "." + ProjectDocument.fileExtension
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        saveProjectCopy(project, to: url)
+    }
+
+    func saveProjectCopy(_ project: Project, to url: URL) {
+        guard available, !cropping, markup?.drawing != true else { return }
+        exportNotice = nil
+        busy = MediaProgress("Saving project copy")
+        work = Task {
+            do {
+                try await withProgress { progress in
+                    try await ProjectDocument.save(project, to: url, progress: progress)
+                }
+                exportNotice = "Project copy saved"
+                complete()
+            } catch { complete(error) }
+        }
+    }
+
     func saveFrame() {
         guard canExportFrame, let project = current else { return }
         playback.pause()

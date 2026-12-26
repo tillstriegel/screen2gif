@@ -107,6 +107,8 @@ struct LibraryView: View {
                 Button(item.isPinned ? "Unpin" : "Pin to Top") { studio.togglePin(item) }
                 Button("Rename…") { name = item.title; renaming = item.id }
                 Button("Duplicate Project") { studio.duplicateProject(item) }.disabled(studio.cropping)
+                Button("Save Project Copy…") { studio.saveProjectCopy(item) }
+                    .disabled(studio.cropping || studio.markup?.drawing == true)
                 if item.id != studio.selected {
                     Button("Combine with Current Project…") { studio.chooseProjectsToCombine(with: item) }
                         .disabled(studio.cropping)

@@ -87,15 +87,19 @@ struct Project: Identifiable, Codable, Equatable {
             project.settings.width = min(project.settings.width, Int(size.width))
             for start in clipStarts { project.timeline.split(at: start) }
         }
+        try await project.install(movie: movie, asset: asset)
+        return project
+    }
+
+    func install(movie source: URL, asset: AVAsset) async throws {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 360, height: 220)
         let poster = try await generator.image(at: .zero).image
         let jpeg = NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
         try Task.checkCancellation()
-        try project.install(poster: jpeg) {
-            try FileManager.default.moveItem(at: movie, to: project.movie)
+        try install(poster: jpeg) {
+            try FileManager.default.moveItem(at: source, to: movie)
         }
-        return project
     }
 
     func duplicate(title: String) throws -> Project {

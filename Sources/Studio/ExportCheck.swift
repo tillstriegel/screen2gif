@@ -134,6 +134,7 @@ func checkExportWorkflow() async {
         try await checkBackground(studio, in: folder)
         try await checkImports(Studio(), movie: project.movie, images: images)
         try await checkPasting(Studio(), gif: bytes, images: images)
+        try await checkProjectDocuments(Studio(), source: project, in: folder, images: images)
         exit(0)
     } catch {
         print("Export check failed: \(error)")

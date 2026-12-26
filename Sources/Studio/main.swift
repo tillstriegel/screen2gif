@@ -176,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         captureItems(file)
         file.addItem(.separator())
         file.addItem(item("Import…", #selector(browse), "o"))
+        file.addItem(item("Save Project Copy…", #selector(saveProjectCopy), "s"))
         file.addItem(item("Duplicate Project", #selector(duplicateProject), "D"))
         file.addItem(item("Combine Projects…", #selector(combineProjects)))
         file.addItem(.separator())
@@ -232,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return studio.canExport
         case #selector(copyFrame), #selector(saveFrame):
             return studio.canExportFrame
+        case #selector(saveProjectCopy):
+            return editing && studio.markup?.drawing != true
         case #selector(goToTime), #selector(selectRange):
             return studio.available && studio.current != nil
         case #selector(selectFrame), #selector(holdFrame):
@@ -321,6 +324,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func zoomOut() { studio.playback.zoom(by: 0.5) }
     @objc func zoomSelection() { studio.playback.zoomToSelection() }
     @objc func fitTimeline() { studio.playback.fitTimeline() }
+    @objc func saveProjectCopy() {
+        if let project = studio.current { studio.saveProjectCopy(project) }
+    }
+
     @objc func duplicateProject() {
         if let project = studio.current { studio.duplicateProject(project) }
     }
