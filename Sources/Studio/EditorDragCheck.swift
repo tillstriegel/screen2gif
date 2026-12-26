@@ -131,9 +131,29 @@ func checkMarkupSurface(_ studio: Studio) throws {
     precondition(studio.selectedMark?.id != mark.id && studio.selectedMark?.ranges == [0.4..<1.7])
     studio.deleteMark()
     precondition(studio.selectedMark == nil && studio.current!.timeline.annotations.count == 3)
+    studio.selectMark(studio.current!.timeline.annotations.last)
+    let active = studio.selectedMark!
+    let track = MarkupTrack(studio: studio, mark: active, duration: 3)
+    let historyBeforeDrag = studio.undoStack.count
+    try dragSurface(track, size: CGSize(width: 600, height: 22)) { surface in
+        drag(surface, from: CGPoint(x: 200, y: 10), to: CGPoint(x: 300, y: 10))
+    }
+    precondition(studio.selectedMark?.ranges == [0.9..<2.2])
+    precondition(studio.playback.selection == 0.4..<1.7)
+    precondition(studio.undoStack.count == historyBeforeDrag + 1)
+    studio.undo()
+    precondition(studio.selectedMark == active)
     studio.toggleMarkup()
+    let ruler = TimelineRuler(playback: studio.playback, duration: 3)
+    try dragSurface(ruler, size: CGSize(width: 600, height: 22)) { surface in
+        let selection = studio.playback.selection
+        drag(surface, from: CGPoint(x: 100, y: 10), to: CGPoint(x: 450, y: 10))
+        precondition(studio.playback.position == 2.25 && studio.playback.selection == selection)
+        drag(surface, from: CGPoint(x: 200, y: 10), to: CGPoint(x: -10, y: 10))
+        precondition(studio.playback.position == 0 && studio.playback.selection == selection)
+    }
     let saved = try Project.loadAll()
     precondition(saved.first?.timeline == studio.current?.timeline)
-    print("Markup draw, move, resize, nudge, undo, timing, captions and reload passed")
+    print("Markup draw, move, resize, nudge, undo, timing, captions, ruler and reload passed")
 }
 #endif

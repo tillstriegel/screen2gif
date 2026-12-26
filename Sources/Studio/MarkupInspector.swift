@@ -144,24 +144,33 @@ struct MarkupInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Show during").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
             Text(timingLabel(mark)).font(.callout.monospacedDigit())
-            HStack(spacing: 8) {
-                Button("Use selection") { studio.saveMark(mark, during: playback.selection) }
-                    .disabled(mark.ranges == [playback.selection])
-                Button("Entire timeline") { studio.saveMark(mark, during: whole) }
-                    .disabled(mark.ranges == [whole])
-            }.controlSize(.small)
-            if mark.ranges != [whole] {
+            if mark.ranges == [whole] && playback.selection == whole {
+                Text("Drag the ends of the bar above the filmstrip to change the timing.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 8) {
+                    Button("Use selection") { studio.saveMark(mark, during: playback.selection) }
+                        .disabled(mark.ranges == [playback.selection])
+                    Button("Entire timeline") { studio.saveMark(mark, during: whole) }
+                        .disabled(mark.ranges == [whole])
+                }.controlSize(.small)
+            }
+            if mark.ranges.count > 1 {
                 Menu("Select range") {
                     ForEach(mark.ranges, id: \.self) { range in
-                        Button(rangeLabel(range)) {
-                            playback.pause()
-                            playback.selection = range
-                            playback.seek(range.lowerBound)
-                        }
+                        Button(rangeLabel(range)) { selectRange(range) }
                     }
                 }
+            } else if let range = mark.ranges.first, range != playback.selection {
+                Button("Select on timeline") { selectRange(range) }.buttonStyle(.link)
             }
         }
+    }
+
+    private func selectRange(_ range: Range<Double>) {
+        playback.pause()
+        playback.selection = range
+        playback.seek(range.lowerBound)
     }
 
     private func row(_ mark: Annotation) -> some View {
@@ -218,6 +227,7 @@ struct CaptionEditor: View {
                 }.keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
             }
         }.padding(20).frame(width: 360)
+            .background(Color(nsColor: .windowBackgroundColor))
             .onAppear { text = adding ? "" : draft.mark.text; focused = true }
     }
 }

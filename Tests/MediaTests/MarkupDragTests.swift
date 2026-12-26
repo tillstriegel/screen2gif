@@ -46,4 +46,40 @@ struct MarkupDragTests {
             #expect(updated.handles.contains(box.handles[(corner + 2) % 4]))
         }
     }
+
+    @Test func timingHandlesCannotCrossANeighborOrCollapseTheMark() throws {
+        let ranges = [0.5..<1.0, 2.0..<4.0, 5.0..<5.5]
+        func drag(_ time: Double) throws -> MarkTimingDrag {
+            try #require(MarkTimingDrag(ranges: ranges, time: time, duration: 7, margin: 0.1))
+        }
+        #expect(try drag(2.05).range(after: -20) == 1..<4)
+        #expect(try drag(2.05).range(after: 20) == 3.99..<4)
+        #expect(try drag(3.96).range(after: 20) == 2..<5)
+        #expect(try drag(3.96).range(after: -20) == 2..<2.01)
+        #expect(try drag(3).range(after: 3) == 3..<5)
+        #expect(try drag(3).range(after: -3) == 1..<3)
+        #expect(MarkTimingDrag(ranges: ranges, time: 6, duration: 7, margin: 0.1) == nil)
+    }
+
+    @Test func movingOneOccurrenceLeavesTheOtherOneInPlace() throws {
+        let mark = Annotation(kind: .cover, from: .zero, to: CGPoint(x: 140, y: 30), color: .white)
+        var timeline = Timeline(duration: 5)
+        timeline.setAnnotation(mark, during: 1..<2)
+        timeline.apply(.duplicate, to: 0..<3)
+        timeline.setTiming(3.5..<4.5, for: mark.id, at: 1)
+        #expect(timeline.annotations.first?.ranges == [1..<2, 3.5..<4.5])
+        let moved = timeline
+        timeline.setTiming(1..<4, for: mark.id, at: 0)
+        timeline.setTiming(2..<2, for: mark.id, at: 1)
+        timeline.setTiming(1..<3, for: mark.id, at: 3)
+        #expect(timeline == moved)
+    }
+
+    @Test @MainActor func rulerTicksStayReadableFromSubsecondsToHours() {
+        #expect(TimelineRuler.interval(duration: 0.1, width: 600) == 0.01)
+        #expect(TimelineRuler.interval(duration: 8, width: 600) == 1)
+        #expect(TimelineRuler.interval(duration: 15, width: 600) == 2)
+        #expect(TimelineRuler.interval(duration: 3600, width: 600) == 600)
+        #expect(TimelineRuler.interval(duration: 3600, width: 1200) == 300)
+    }
 }

@@ -82,8 +82,14 @@ struct Editor: View {
                     }.frame(height: 24)
                 }
                 VStack(spacing: 7) {
-                    if project.timeline.clips.count > 1 && !studio.cropping {
+                    if let mark = studio.selectedMark {
+                        MarkupTrack(studio: studio, mark: mark, duration: project.timeline.duration)
+                            .id(mark.id).padding(.horizontal, 6)
+                    } else if project.timeline.clips.count > 1 && !studio.cropping && studio.markup == nil {
                         ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection)
+                            .padding(.horizontal, 6)
+                    } else if !studio.cropping {
+                        TimelineRuler(playback: playback, duration: project.timeline.duration)
                             .padding(.horizontal, 6)
                     }
                     Filmstrip(playback: playback, timeline: project.timeline, sourceSize: project.size)

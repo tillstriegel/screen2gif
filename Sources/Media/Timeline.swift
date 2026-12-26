@@ -71,6 +71,16 @@ public struct Timeline: Codable, Equatable, Sendable {
         annotations.append(result)
     }
 
+    public mutating func setTiming(_ range: Range<Double>, for id: UUID, at index: Int) {
+        guard let mark = annotations.firstIndex(where: { $0.id == id }) else { return }
+        let ranges = annotations[mark].ranges
+        guard ranges.indices.contains(index), !range.isEmpty else { return }
+        let lower = index == 0 ? 0 : ranges[index - 1].upperBound
+        let upper = index == ranges.count - 1 ? duration : ranges[index + 1].lowerBound
+        guard range.lowerBound >= lower, range.upperBound <= upper else { return }
+        annotations[mark].ranges[index] = range
+    }
+
     public func slice(_ range: Range<Double>) -> [Clip] {
         pieces(in: range).map(\.clip)
     }
