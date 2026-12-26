@@ -90,7 +90,7 @@ final class Shortcuts {
         case .pause: session.pause()
         case .split: session.splitClip()
         case .stopAndCopy: session.stopAndCopy()
-        case _ where session.active || session.phase == .countdown: session.stop()
+        case _ where session.active || session.canCancelStart: session.stop()
         case .area: session.select(.area)
         case .window: session.select(.window)
         case .display: session.select(.display)

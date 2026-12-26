@@ -8,7 +8,7 @@ Try **Help → New Sample Project** to edit the [Alpine Lake example](alpine-lak
 
 1. Choose **Area** (⌘1), **Window** (⌘2), or **Display** (⌘3). Allow screen recording in **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen the app if macOS asks.
 2. For an area, drag on one display. Hold Shift to draw a square. For a window or display, click the target. Option-click a window to turn its bounds into an adjustable area.
-3. In area mode, click **Record** or press Return. Escape cancels the selection.
+3. In area mode, click **Record** or press Return. Escape closes the picker. While waiting for screen access, choose **Cancel Selection** from the menu bar or press a global capture shortcut again.
 4. Use the floating controls or the menu bar to pause, resume, or stop. Stop opens the editor. Closing the editor leaves screen2gif in the menu bar. Press **⌘Q** to quit.
 
 ### Reuse an area
@@ -23,7 +23,7 @@ Move the box with the arrow keys. Add ⌘ to resize and ⌥⌘ to resize from th
 - Choose **Save and Record Again** for a separate take on the same target. To start over without saving this take, use the discard option and confirm.
 - Choose **Stop and Preview GIF** or **Stop and Copy GIF** to use the default export preset. The recording stays in the library even if you cancel the export.
 
-Set pointer visibility, click highlights, frame rate, countdown, timed stop, and window shadows in **Settings → Recording**. A click highlight becomes part of the recording. If the screen goes to sleep, check the controls and resume manually.
+Set pointer visibility, click highlights, frame rate, countdown, timed stop, and window shadows in **Settings → Recording**. A click highlight becomes part of the recording. If the screen goes to sleep, the app cancels a pending selection or countdown. It pauses an active recording until you resume it.
 
 Use **Settings → Shortcuts** to enable or change the global shortcuts. The defaults are ⌃⌥⌘1, ⌃⌥⌘2, and ⌃⌥⌘3 for capture and ⌃⌥⌘P for pause or resume. Press a capture shortcut again to stop. You can also assign keys for splitting and copying a GIF.
 

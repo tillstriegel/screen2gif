@@ -26,9 +26,10 @@ final class CaptureSession: ObservableObject {
     private var recorder: Recorder?
     private var control: NSPanel?
     private var draft: RecordingDraft?
-    private var countdownTask: Task<Void, Never>?
+    private var startupTask: Task<Void, Never>?
     private var sleepObserver: AnyCancellable?
     var active: Bool { phase == .recording || phase == .paused }
+    var canCancelStart: Bool { phase == .selecting || phase == .countdown }
 
     init(notifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         if let data = UserDefaults.standard.data(forKey: "capture"),
@@ -51,7 +52,7 @@ final class CaptureSession: ObservableObject {
             pausedForSleep = true
             return
         }
-        if phase == .countdown { stop(); return }
+        if canCancelStart { stop(); return }
         guard phase == .starting || phase == .recording else { return }
         pausedForSleep = true
         recorder?.setPaused(true)
@@ -70,7 +71,7 @@ final class CaptureSession: ObservableObject {
     private func showSelection(_ mode: CaptureMode, content: SCShareableContent?) {
         NSApp.activate(ignoringOtherApps: true)
         panels.show(content, mode: mode, options: options, requestWindows: { [weak self] settings in
-            guard let self else { return }
+            guard let self, self.phase == .selecting else { return }
             self.panels.close()
             self.options = settings
             self.loadContent()
@@ -87,13 +88,16 @@ final class CaptureSession: ObservableObject {
     // Area selection uses only display geometry. Request screen access when recording
     // starts, or when window snapping needs a list of other applications' windows.
     private func loadContent(for target: CaptureTarget? = nil) {
-        Task {
+        startupTask = Task {
+            guard !Task.isCancelled else { return }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard phase == .selecting else { return }
+                // An older request may finish after a new selection has opened.
+                guard !Task.isCancelled, phase == .selecting else { return }
                 if let target { start(target, content: content) }
                 else { showSelection(.window, content: content) }
             } catch {
+                guard !Task.isCancelled, phase == .selecting else { return }
                 restore()
                 if !CGPreflightScreenCaptureAccess() {
                     let alert = NSAlert()
@@ -117,7 +121,7 @@ final class CaptureSession: ObservableObject {
         countdown = options.countdown
         phase = .countdown
         showControls()
-        countdownTask = Task {
+        startupTask = Task {
             do {
                 while countdown > 0 {
                     try await Task.sleep(for: .seconds(1))
@@ -224,8 +228,8 @@ final class CaptureSession: ObservableObject {
     }
 
     func stop(problem: Error? = nil) {
-        if phase == .countdown {
-            countdownTask?.cancel()
+        if canCancelStart {
+            startupTask?.cancel()
             restore()
             return
         }
@@ -272,7 +276,7 @@ final class CaptureSession: ObservableObject {
         recorder = nil
         lastTarget = nil
         draft = nil
-        countdownTask = nil
+        startupTask = nil
         pausedForSleep = false
         phase = .idle
         studio?.show()

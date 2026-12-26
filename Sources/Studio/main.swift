@@ -299,10 +299,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        if session.active || session.phase == .countdown {
+        if session.canCancelStart {
+            let title = session.phase == .selecting ? "Cancel Selection" : "Cancel Countdown"
+            menu.addItem(item(title, #selector(stop)))
+        } else if session.active {
             if let request = session.discardRequest {
                 menu.addItem(item(request.wasRecording ? "Resume" : "Keep Take", #selector(keepTake)))
-            } else if session.active {
+            } else {
                 menu.addItem(item(session.phase == .paused ? "Resume" : "Pause", #selector(pause)))
                 menu.addItem(item("Split Clip Here", #selector(splitRecording)))
                 if session.splitCount > 0 { menu.addItem(item("Undo Last Split", #selector(undoRecordingSplit))) }
@@ -311,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 menu.addItem(item("Stop and Preview GIF", #selector(stopAndPreview)))
                 menu.addItem(item("Stop and Copy GIF", #selector(stopAndCopy)))
             }
-            menu.addItem(item(session.active ? "Stop and Edit" : "Cancel Countdown", #selector(stop)))
+            menu.addItem(item("Stop and Edit", #selector(stop)))
         } else if session.phase == .idle {
             menu.addItem(item("Open screen2gif", #selector(show)))
             menu.addItem(.separator())
@@ -326,7 +329,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(.separator())
             menu.addItem(item("Settings…", #selector(settings)))
             menu.addItem(withTitle: "Quit screen2gif", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        } else { menu.addItem(withTitle: "screen2gif", action: nil, keyEquivalent: "") }
+        } else {
+            let status = session.phase == .starting ? "Starting recording…" : "Saving recording…"
+            menu.addItem(withTitle: status, action: nil, keyEquivalent: "")
+        }
     }
 
     @objc func recent(_ sender: NSMenuItem) {

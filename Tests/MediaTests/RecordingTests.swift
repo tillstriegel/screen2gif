@@ -61,6 +61,20 @@ struct RecordingTests {
         #expect(AreaPins(display: "left", defaults: defaults).areas == [first])
     }
 
+    @Test @MainActor func cancelSelectionWhileWaitingForScreenAccess() async {
+        let notices = NotificationCenter()
+        let session = CaptureSession(notifications: notices)
+        session.phase = .selecting
+        session.stop()
+        #expect(session.phase == .idle)
+
+        session.phase = .selecting
+        notices.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        #expect(session.phase == .idle)
+        #expect(!session.pausedForSleep)
+    }
+
     @Test @MainActor func sleepPausesRecordingUntilAnExplicitResume() async {
         let notices = NotificationCenter()
         let session = CaptureSession(notifications: notices)
