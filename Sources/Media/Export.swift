@@ -59,6 +59,10 @@ public enum ExportDirection: String, CaseIterable, Codable, Sendable {
     }
 }
 
+struct OversizedAnimation: Error {
+    let bytes: Int
+}
+
 public struct ExportSettings: Equatable, Codable, Sendable {
     public var width = 960
     public var fps = 15
@@ -76,6 +80,13 @@ public struct ExportSettings: Equatable, Codable, Sendable {
     }
 
     public init() {}
+
+    /// Abort a pass only when it already exceeds six times the budget.
+    /// On closer misses, finishing gives a better size for the next attempt.
+    func checkAnimationSize(_ bytes: Int) throws {
+        guard targetMB > 0, Double(bytes) > 6 * targetMB * 1_000_000 else { return }
+        throw OversizedAnimation(bytes: bytes)
+    }
 
     public func originalSize(for source: CGSize) -> CGSize {
         backdrop?.originalSize(for: source) ?? source
@@ -198,6 +209,7 @@ public enum Export {
         let composition = try await MovieComposition(source: source, timeline: timeline)
         var current = settings
         var attempt = 1
+        var completedPasses = 0
         var retriedRead = false
 
         while true {
@@ -213,6 +225,7 @@ public enum Export {
                 status.detail = [retry, size, stage.detail].compactMap { $0 }.joined(separator: " · ")
                 progress(status)
             }
+            let bytes: Int
             do {
                 if format == .png {
                     try await composition.writeAPNG(to: output, crop: crop, size: dimensions,
@@ -229,6 +242,12 @@ public enum Export {
                     try await composition.writeGIF(to: output, crop: crop, size: dimensions,
                                                    settings: current, progress: report)
                 }
+                if format == .gif { try GIFOutput.finish(output, size: dimensions) }
+                // URL resource values may still hold the previous pass's file size.
+                bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
+                completedPasses += 1
+            } catch let overrun as OversizedAnimation {
+                bytes = overrun.bytes
             } catch is FrameReadTimeout where !retriedRead {
                 try Task.checkCancellation()
                 retriedRead = true
@@ -236,30 +255,27 @@ public enum Export {
                 report(MediaProgress("Retrying after a slow video frame"))
                 continue
             }
-            if format == .gif { try GIFOutput.finish(output, size: dimensions) }
-            // URL resource values may still hold the previous pass's file size.
-            let bytes = try files.attributesOfItem(atPath: output.path)[.size] as? Int ?? 0
+            try Task.checkCancellation()
             guard bytes > 0 else { throw MediaError("The selected range has no video frames.") }
             let budget = current.targetMB * 1_000_000
             if format != .mp4 && budget > 0 && Double(bytes) > budget {
                 let minimum = 64
-                guard dimensions.width > CGFloat(minimum), attempt < 6 else {
+                guard dimensions.width > CGFloat(minimum), completedPasses < 6 else {
                     throw MediaError("Cannot fit this clip in the target size. Increase the limit or trim the clip.")
                 }
-                // Animation size grows more slowly than pixel count on screen recordings.
-                // Keep a small margin on a near miss. Shrink more aggressively
-                // after repeated misses and reserve the last pass for the minimum.
-                let exponent = 0.6 + Double(attempt - 1) * 0.1
+                // Animation size usually grows more slowly than pixel count.
+                // A partial pass gives a lower bound. Let the first full
+                // pass set the scale before shrinking more aggressively.
+                let exponent = 0.6 + Double(max(0, completedPasses - 1)) * 0.1
                 let factor = pow(budget / Double(bytes), exponent) * 0.98
-                let nextWidth = attempt == 5 ? minimum : max(minimum, Int(dimensions.width * factor))
+                let nextWidth = completedPasses == 5 ? minimum : max(minimum, Int(dimensions.width * factor))
                 current.width = nextWidth
                 attempt += 1
                 let type = format == .png ? "PNG" : format.title
                 progress(MediaProgress("Trying a smaller \(type)", detail: "Width \(nextWidth) px", fraction: 0))
-                try files.removeItem(at: output)
+                if files.fileExists(atPath: output.path) { try files.removeItem(at: output) }
                 continue
             }
-            try Task.checkCancellation()
             let checksum = format == .gif ? try Data(SHA256.hash(data: Data(contentsOf: output, options: .mappedIfSafe))) : nil
             try Task.checkCancellation()
             let result = ExportResult(bytes: bytes, size: dimensions, settings: current, gifSHA256: checksum)

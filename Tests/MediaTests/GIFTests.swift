@@ -46,9 +46,11 @@ struct GIFTests {
                 #expect(frame.image.height == 1)
             }
             try writer.append(frame, delay: index == 5 ? 312 : 2)
+            #expect(try Data(contentsOf: url).count == writer.bytesWritten)
         }
         try writer.finish()
         let gif = try await GIFFrames(url: url)
+        #expect(gif.bytes == writer.bytesWritten)
         #expect(gif.size == size)
         #expect(gif.playCount == (loop == 0 ? 0 : loop < 0 ? 1 : loop + 1))
         #expect(gif.delays == [0.02, 0.02, 0.02, 0.02, 0.02, 3.12])
@@ -275,14 +277,21 @@ struct GIFTests {
         #expect(decoded.size.width >= 270)
         #expect(decoded.delays.count == 10)
 
-        let destination = directory.appendingPathComponent("existing.gif")
         let original = Data("Keep this file".utf8)
-        try original.write(to: destination)
         settings.targetMB = 0.000001
-        await #expect(throws: MediaError.self) {
-            try await Export.render(source: movie, size: size, timeline: timeline, settings: settings,
-                                    destination: destination, engine: .builtIn)
+        for suffix in ["gif", "png"] {
+            let destination = directory.appendingPathComponent("existing." + suffix)
+            try original.write(to: destination)
+            var progress: [MediaProgress] = []
+            await #expect(throws: MediaError.self) {
+                try await Export.render(source: movie, size: size, timeline: timeline, settings: settings,
+                                        destination: destination, engine: .builtIn) { progress.append($0) }
+            }
+            #expect(try Data(contentsOf: destination) == original)
+            // Even the first frame exceeds one byte. Retry at a smaller
+            // width without writing the rest of each failed attempt.
+            #expect(progress.contains { $0.title.hasPrefix("Trying a smaller") })
+            #expect(!progress.contains { $0.fraction == 1 })
         }
-        #expect(try Data(contentsOf: destination) == original)
     }
 }

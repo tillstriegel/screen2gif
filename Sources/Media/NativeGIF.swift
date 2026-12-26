@@ -18,6 +18,7 @@ extension MovieComposition {
             let changes = try AnimationChanges(size: size, mode: .gif, refreshFrames: refresh)
             try await renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
                 try gif.append(changes.next(image), delay: delay)
+                try settings.checkAnimationSize(gif.bytesWritten)
             }
             try gif.finish()
         } catch is GIFStream.UnsupportedLayout {

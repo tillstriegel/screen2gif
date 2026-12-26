@@ -11,6 +11,7 @@ final class GIFStream {
     private let file: FileHandle
     private let loop: Int
     private var first = true
+    private(set) var bytesWritten = 0
 
     init(url: URL, loop: Int) throws {
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
@@ -88,10 +89,12 @@ final class GIFStream {
             }
         }
         try file.write(contentsOf: packet)
+        bytesWritten += packet.count
     }
 
     func finish() throws {
         try file.write(contentsOf: Data([0x3b]))
+        bytesWritten += 1
         try file.close()
     }
 }

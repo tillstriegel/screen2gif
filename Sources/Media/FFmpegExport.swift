@@ -31,7 +31,7 @@ extension MovieComposition {
 
         let changes = format == .webp ? try AnimationChanges(size: size, mode: .lossless) : nil
         let passes = format == .gif ? 2 : 1
-        func run(_ title: String, _ arguments: [String], pass: Int = 1) async throws {
+        func run(_ title: String, _ arguments: [String], pass: Int = 1, webPFrames: URL? = nil) async throws {
             // Choose the GIF palette once from each source frame. A return
             // trip does not introduce new colors.
             let direction: ExportDirection = pass < passes ? .forward : settings.direction
@@ -55,6 +55,13 @@ extension MovieComposition {
                             context.draw(image, in: canvas)
                         }
                         try pipe.write(data, count: width * height * 4)
+                        // WebP is a single pass. Restarting a two-pass GIF
+                        // here would require building another full palette.
+                        if let webPFrames, settings.targetMB > 0, index % 4 == 0,
+                           let info = try? FileManager.default.attributesOfItem(atPath: webPFrames.path),
+                           let bytes = info[.size] as? Int {
+                            try settings.checkAnimationSize(bytes)
+                        }
                     }
                 }
             }
@@ -66,10 +73,12 @@ extension MovieComposition {
                                            "-movflags", "+faststart", output.path])
         } else if format == .webp {
             let frames = output.deletingLastPathComponent().appendingPathComponent("frames.webp")
+            defer { try? FileManager.default.removeItem(at: frames) }
             // In lossless mode, quality controls compression effort. Keep
             // the fast setting for long recordings and large screens.
             try await run("Encoding WebP", ["-c:v", "libwebp", "-lossless", "1", "-compression_level", "1",
-                                            "-quality", "0", "-threads", "1", "-f", "image2pipe", frames.path])
+                                            "-quality", "0", "-threads", "1", "-f", "image2pipe", frames.path],
+                          webPFrames: frames)
             try WebPOutput.write(frames: frames, to: output, size: size,
                                  count: settings.direction.frameCount(for: count), settings: settings)
         } else {

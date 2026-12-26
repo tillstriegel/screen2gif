@@ -44,8 +44,10 @@ struct AnimatedPNGTests {
             let frame = try changes.next(image)
             if index == 1 { #expect(frame.rect == CGRect(x: 7, y: 109, width: 1, height: 1)) }
             try writer.append(frame, fps: 24, pause: index == frames.count - 1 ? 0.25 : 0)
+            #expect(try Data(contentsOf: file).count == writer.bytesWritten)
         }
         try writer.finish()
+        #expect(try Data(contentsOf: file).count == writer.bytesWritten)
 
         let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
         #expect(CGImageSourceGetCount(source) == frames.count)

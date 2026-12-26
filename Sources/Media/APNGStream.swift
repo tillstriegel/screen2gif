@@ -18,6 +18,7 @@ extension MovieComposition {
             try autoreleasepool {
                 let pause = index == total - 1 ? settings.endPause : 0
                 try writer.append(changes.next(image), fps: settings.fps, pause: pause)
+                try settings.checkAnimationSize(writer.bytesWritten)
             }
         }
         try writer.finish()
@@ -29,6 +30,7 @@ extension MovieComposition {
 final class APNGStream {
     private let file: FileHandle
     private var sequence: UInt32 = 0
+    private(set) var bytesWritten = 0
 
     init(url: URL, size: CGSize, count: Int, plays: Int) throws {
         guard count > 0, count <= Int(UInt32.max) / 2 else { throw MediaError("Check the PNG frame count.") }
@@ -36,7 +38,9 @@ final class APNGStream {
             throw MediaError("Cannot create the PNG. Check the available disk space.")
         }
         file = try FileHandle(forWritingTo: url)
-        try file.write(contentsOf: Data([137, 80, 78, 71, 13, 10, 26, 10]))
+        let signature = Data([137, 80, 78, 71, 13, 10, 26, 10])
+        try file.write(contentsOf: signature)
+        bytesWritten = signature.count
         var header = Data()
         header.appendBigEndian(UInt32(size.width))
         header.appendBigEndian(UInt32(size.height))
@@ -124,6 +128,7 @@ final class APNGStream {
         }
         chunk.appendBigEndian(UInt32(checksum))
         try file.write(contentsOf: chunk)
+        bytesWritten += chunk.count
     }
 }
 
