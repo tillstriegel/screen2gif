@@ -37,7 +37,7 @@ public enum PauseFinder {
         var comparison = ScreenComparison()
         var lastUpdate = -1.0
         try await movie.readSamples(from: output) { next in
-            while let sample = try next() {
+            while let sample = try await next() {
                 let timestamp = sample.presentationTimeStamp.seconds
                 guard timestamp.isFinite else { throw MediaError("The movie has an invalid timestamp.") }
                 let time = min(duration, max(0, timestamp))

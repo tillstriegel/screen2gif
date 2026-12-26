@@ -35,7 +35,7 @@ struct ImageImportTests {
             var times: [Double] = []
             var channels: [Int] = []
             try await movie.readSamples(from: output) { next in
-                while let sample = try next() {
+                while let sample = try await next() {
                     let buffer = try #require(sample.imageBuffer)
                     try #require(CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess)
                     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }

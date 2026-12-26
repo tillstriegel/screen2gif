@@ -6,76 +6,62 @@ struct FrameReadTimeout: LocalizedError {
     var errorDescription: String? { "The video stopped responding. Try another export or a shorter selection." }
 }
 
-/// A task cancellation check between frames cannot interrupt a blocked
-/// copyNextSampleBuffer(). Use the reader's cancellation API on another queue.
-final class FrameReadWatchdog: @unchecked Sendable {
-    private let timer = DispatchSource.makeTimerSource()
-    private let limit: DispatchTimeInterval
-    private let lock = NSLock()
-    private var stopReader: (() -> Void)?
+/// Keep blocking AVFoundation calls off Swift's cooperative thread pool.
+/// Cancelling a reader during copyNextSampleBuffer() can crash in CoreMedia.
+/// Let the caller stop waiting, then close the reader on the same serial queue.
+struct FrameReadQueue {
+    private let queue = DispatchQueue(label: "screen2gif.frame-reader", autoreleaseFrequency: .workItem)
+    var limit: DispatchTimeInterval = .seconds(30)
 
-    init(limit: DispatchTimeInterval = .seconds(30), interrupt: @escaping () -> Void) {
-        self.limit = limit
-        stopReader = interrupt
-        timer.setEventHandler { [weak self] in self?.finish() }
-        timer.resume()
-    }
-
-    func read<Value>(_ operation: () -> Value) throws -> Value {
+    func read<Value>(_ operation: @escaping () throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let (values, result) = AsyncThrowingStream<Value, Error>.makeStream()
+        let timer = DispatchSource.makeTimerSource()
+        timer.setEventHandler { result.finish(throwing: FrameReadTimeout()) }
         timer.schedule(deadline: .now() + limit)
-        defer { timer.schedule(deadline: .distantFuture) }
-        // Check after scheduling so a concurrent cancellation cannot be overwritten.
-        try Task.checkCancellation()
-        let value = operation()
-        try Task.checkCancellation()
-        return value
-    }
-
-    func interrupt() { timer.schedule(deadline: .now()) }
-
-    /// Timeout, task cancellation and normal cleanup can overlap. Calling
-    /// cancelReading() from two threads at once can crash AVFoundation.
-    func finish() {
-        timer.cancel()
-        lock.withLock {
-            stopReader?()
-            stopReader = nil
+        timer.resume()
+        defer { timer.cancel() }
+        queue.async {
+            do {
+                result.yield(try operation())
+                result.finish()
+            } catch {
+                result.finish(throwing: error)
+            }
         }
+        for try await value in values {
+            try Task.checkCancellation()
+            return value
+        }
+        throw CancellationError()
     }
 
-    deinit { timer.cancel() }
+    func finish(_ cleanup: @escaping () -> Void) {
+        queue.async { cleanup() }
+    }
 }
 
 extension MovieComposition {
     /// Analysis reads individual source frames. Export samples the same
     /// composition at the requested rate. Both must be interruptible.
     func readSamples<T>(from output: AVAssetReaderOutput,
-                        run: (_ next: () throws -> CMSampleBuffer?) async throws -> T) async throws -> T {
+                        run: (_ next: () async throws -> CMSampleBuffer?) async throws -> T) async throws -> T {
         let reader = try AVAssetReader(asset: asset)
         guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
         reader.add(output)
-        let watchdog = FrameReadWatchdog { reader.cancelReading() }
-        defer { watchdog.finish() }
-        return try await withTaskCancellationHandler {
-            guard try watchdog.read({ reader.startReading() }) else {
-                if reader.status == .cancelled { throw FrameReadTimeout() }
-                throw reader.error ?? MediaError("Cannot start reading the movie.")
-            }
-            let result = try await run {
-                if reader.status == .reading, let sample = try watchdog.read({ output.copyNextSampleBuffer() }) {
-                    return sample
-                }
-                try Task.checkCancellation()
-                if reader.status == .cancelled { throw FrameReadTimeout() }
+        let reads = FrameReadQueue()
+        defer { reads.finish { reader.cancelReading() } }
+        guard try await reads.read({ reader.startReading() }) else {
+            throw reader.error ?? MediaError("Cannot start reading the movie.")
+        }
+        return try await run {
+            try await reads.read {
+                if reader.status == .reading, let sample = output.copyNextSampleBuffer() { return sample }
                 guard reader.status == .completed else {
                     throw reader.error ?? MediaError("The movie ended before the selected range.")
                 }
                 return nil
             }
-            try Task.checkCancellation()
-            return result
-        } onCancel: {
-            watchdog.interrupt()
         }
     }
 
@@ -97,24 +83,24 @@ extension MovieComposition {
             for index in 0..<count {
                 try Task.checkCancellation()
                 let time = CMTime(value: Int64(index), timescale: Int32(fps))
-                try autoreleasepool {
-                    // The compositor can omit repeats, especially during slow
-                    // motion. Keep the current image until the next sample is due.
-                    while true {
-                        if pending == nil { pending = try next() }
-                        guard let sample = pending else { break }
-                        let timestamp = sample.presentationTimeStamp
-                        if timestamp > time && latest != nil { break }
-                        pending = nil
+                // The compositor can omit repeats, especially during slow
+                // motion. Keep the current image until the next sample is due.
+                while true {
+                    if pending == nil { pending = try await next() }
+                    guard let sample = pending else { break }
+                    let timestamp = sample.presentationTimeStamp
+                    if timestamp > time && latest != nil { break }
+                    pending = nil
+                    latest = try autoreleasepool {
                         var frame: CGImage?
                         guard let buffer = sample.imageBuffer,
                               VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
                               let frame else { throw MediaError("Cannot read a video frame.") }
                         // Small untagged videos can inherit an NTSC profile.
                         let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
-                        latest = try scaled(tagged, from: buffer, to: contentSize)
-                        if timestamp >= time { break }
+                        return try scaled(tagged, from: buffer, to: contentSize)
                     }
+                    if timestamp >= time { break }
                 }
                 guard let image = latest else { throw MediaError("No video frames in the selected range.") }
                 let visible = schedule.compactMap { entry in

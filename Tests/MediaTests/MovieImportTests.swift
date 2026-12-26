@@ -51,7 +51,7 @@ struct MovieImportTests {
         ])
         var timestamps: [Double] = []
         try await movie.readSamples(from: output) { next in
-            while let sample = try next() { timestamps.append(sample.presentationTimeStamp.seconds) }
+            while let sample = try await next() { timestamps.append(sample.presentationTimeStamp.seconds) }
         }
         #expect(timestamps == (0..<25).map { Double($0) / 25 })
         let metadata = try await AVURLAsset(url: copy).load(.commonMetadata)
