@@ -1,17 +1,24 @@
 import SwiftUI
 
-struct RecordingRecovery: View {
+struct LibraryRecovery: View {
     @ObservedObject var studio: Studio
     @State private var trash: RecordingDraft?
+    @State private var restore: UnavailableProject?
     @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Interrupted recordings").font(.title2.bold())
-            Text("Recover the saved part of a recording as a new project. The last few seconds may be missing.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Library recovery").font(.title2.bold())
+            if !studio.recordings.isEmpty {
+                Text("Recover the saved part of an interrupted recording as a new project. The last few seconds may be missing.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !studio.unavailableProjects.isEmpty {
+                Text("Some projects couldn’t open. You can restore a local backup when the source movie is still available.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(studio.recordings) { draft in
                         Divider()
                         HStack(spacing: 12) {
@@ -40,8 +47,12 @@ struct RecordingRecovery: View {
                             }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Recording actions")
                         }.padding(.vertical, 12)
                     }
+                    ForEach(studio.unavailableProjects) { item in
+                        Divider()
+                        projectRow(item)
+                    }
                 }
-            }.frame(height: min(250, CGFloat(studio.recordings.count) * 70))
+            }.frame(height: min(250, CGFloat(studio.recoveryCount) * 70))
             if let error {
                 Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
             }
@@ -69,5 +80,37 @@ struct RecordingRecovery: View {
         } message: { _ in
             Text("This removes the interrupted recording from the recovery list.")
         }
+        .alert("Restore this backup?", isPresented: Binding(
+            get: { restore != nil }, set: { if !$0 { restore = nil } }
+        ), presenting: restore) { item in
+            Button("Restore") {
+                do { try studio.restoreProject(item) }
+                catch { self.error = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Recent changes may be missing. Check the crop and any covers before sharing. Any unreadable project file stays in its folder.")
+        }
+    }
+
+    private func projectRow(_ item: UnavailableProject) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "folder").font(.title2).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.backup?.title ?? item.folderLabel).font(.headline).lineLimit(1)
+                if let backup = item.backup {
+                    Text(backup.created.formatted(date: .abbreviated, time: .standard)).foregroundStyle(.secondary)
+                } else {
+                    Text(item.hasMovie ? "No readable backup" : "Source movie missing").foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if item.backup != nil {
+                Button("Restore Backup…") { restore = item }
+            }
+            Button { reveal(item.directory) } label: { Image(systemName: "magnifyingglass") }
+                .buttonStyle(.borderless).help("Show project folder in Finder")
+                .accessibilityLabel("Show project folder in Finder")
+        }.padding(.vertical, 12)
     }
 }

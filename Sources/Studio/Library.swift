@@ -45,16 +45,7 @@ struct Project: Identifiable, Codable, Equatable {
     }
 
     static func loadAll() throws -> [Project] {
-        let manager = FileManager.default
-        try manager.createDirectory(at: root, withIntermediateDirectories: true)
-        let dirs = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        return dirs.compactMap { dir -> Project? in
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("Project.json")),
-                  let project = try? JSONDecoder().decode(Project.self, from: data),
-                  project.id.uuidString == dir.lastPathComponent, manager.fileExists(atPath: project.movie.path)
-            else { return nil }
-            return project
-        }.sorted { $0.created > $1.created }
+        try ProjectLibrary().projects
     }
 
     static func create(from movie: URL, title: String) async throws -> Project {
@@ -89,14 +80,20 @@ struct Project: Identifiable, Codable, Equatable {
         return project
     }
 
-    func save() throws {
-        try JSONEncoder().encode(self).write(to: metadata, options: .atomic)
+    func save(backupEdits: Bool = true) throws {
+        let data = try JSONEncoder().encode(self)
+        try data.write(to: metadata, options: .atomic)
+        if backupEdits {
+            // A backup failure must not undo the successful save above.
+            try? data.write(to: directory.appendingPathComponent("Backup.json"), options: .atomic)
+        }
     }
 }
 
 func timecode(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds < Double(Int.max / 100) else { return "--:--.--" }
     let ticks = Int((max(0, seconds) * 100).rounded())
-    return String(format: "%02d:%02d.%02d", ticks / 6000, ticks / 100 % 60, ticks % 100)
+    return String(format: "%02lld:%02lld.%02lld", ticks / 6000, ticks / 100 % 60, ticks % 100)
 }
 
 extension Double {

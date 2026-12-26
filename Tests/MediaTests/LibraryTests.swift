@@ -10,6 +10,74 @@ struct LibraryTests {
                 seconds: 4, timeline: Timeline(duration: 4))
     }
 
+    @Test func invalidEditsDoNotReachThePlayerOrHideHealthyProjects() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        func add(_ modify: (inout [String: Any]) -> Void) throws -> Project {
+            let item = project()
+            let directory = root.appendingPathComponent(item.id.uuidString)
+            try files.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data([1]).write(to: directory.appendingPathComponent("Source.mov"))
+            let data = try JSONEncoder().encode(item)
+            var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            modify(&json)
+            try JSONSerialization.data(withJSONObject: json).write(to: directory.appendingPathComponent("Project.json"))
+            return item
+        }
+        let healthy = try add { _ in }
+        _ = try add { $0["timeline"] = ["clips": []] }
+        _ = try add { $0["timeline"] = ["clips": [["start": 0, "length": 1, "rate": 0]]] }
+        _ = try add { $0["timeline"] = ["clips": [["start": 0, "length": -1, "rate": 1]]] }
+        _ = try add { $0["timeline"] = ["clips": [["start": 3, "length": 2, "rate": 1]]] }
+        _ = try add { $0["timeline"] = ["clips": [["start": 0, "length": 2, "rate": 1]], "crop": [[0, 0], [0, 9]]] }
+        _ = try add { $0["size"] = [1e100, 1e100] }
+        _ = try add { $0["id"] = UUID().uuidString }
+        _ = try add { $0 = [:] }
+        let library = try ProjectLibrary(root: root)
+        #expect(library.projects == [healthy])
+        #expect(library.unavailable.count == 8)
+        #expect(library.unavailable.allSatisfy { $0.backup == nil })
+        #expect(timecode(.infinity) == "--:--.--")
+        #expect(timecode(3661.01) == "61:01.01")
+    }
+
+    @Test func restoreRequiresTheCorrectSourceAndPreservesDamagedMetadata() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        var item = project()
+        item.timeline.crop = CGRect(x: 44, y: 30, width: 400, height: 254)
+        item.timeline.setAnnotation(Annotation(kind: .cover, from: .zero, to: CGPoint(x: 150, y: 92), color: .white))
+        let folder = root.appendingPathComponent(item.id.uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let output = root.appendingPathComponent("demo.gif")
+        try Data([1]).write(to: output)
+        item.recordExport(output, bytes: 1, size: item.size, selectionOnly: false)
+        let damaged = Data("damaged project".utf8)
+        let metadata = folder.appendingPathComponent("Project.json")
+        let backup = folder.appendingPathComponent("Backup.json")
+        try damaged.write(to: metadata)
+        try JSONEncoder().encode(item).write(to: backup)
+        let missing = try #require(ProjectLibrary(root: root).unavailable.first)
+        #expect(!missing.hasMovie && missing.backup == nil)
+        try Data([1]).write(to: folder.appendingPathComponent("Source.mov"))
+        let entry = try #require(ProjectLibrary(root: root).unavailable.first)
+        #expect(entry.backup == item)
+        try JSONEncoder().encode(project()).write(to: backup)
+        #expect(throws: MediaError.self) { try entry.restore() }
+        #expect(try Data(contentsOf: metadata) == damaged)
+        try JSONEncoder().encode(item).write(to: backup)
+        let recovered = try entry.restore()
+        #expect(recovered.timeline == item.timeline)
+        #expect(recovered.lastExport == nil && recovered.exportForSharing == nil)
+        #expect(try ProjectLibrary(root: root).projects == [recovered])
+        #expect(throws: MediaError.self) { try entry.restore() }
+        let names = try files.contentsOfDirectory(atPath: folder.path)
+        let copy = try #require(names.first { $0.hasPrefix("Unreadable-") })
+        #expect(try Data(contentsOf: folder.appendingPathComponent(copy)) == damaged)
+    }
+
     @Test func sharingNeverFallsBackToTheSourceMovie() {
         var item = project()
         item.timeline.apply(.trim, to: 1..<2)

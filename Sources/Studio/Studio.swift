@@ -38,6 +38,8 @@ final class Studio: ObservableObject {
     @Published var confirmTrash = false
     @Published var recoveryOpen = false
     @Published private(set) var recordings: [RecordingDraft] = []
+    @Published private(set) var unavailableProjects: [UnavailableProject] = []
+    var recoveryCount: Int { recordings.count + unavailableProjects.count }
     @Published var imageFPS = UserDefaults.standard.integer(forKey: "imageFPS") {
         didSet { UserDefaults.standard.set(imageFPS, forKey: "imageFPS") }
     }
@@ -70,7 +72,9 @@ final class Studio: ObservableObject {
         capture.studio = self
         if UserDefaults.standard.bool(forKey: "globalKeys") { setGlobalKeys(true) }
         do {
-            projects = try Project.loadAll()
+            let library = try ProjectLibrary()
+            projects = library.projects
+            unavailableProjects = library.unavailable
             select(projects.first)
             recordings = try RecordingDraft.unfinished()
         } catch { report(error) }
@@ -103,7 +107,7 @@ final class Studio: ObservableObject {
         guard project != projects[index] else { return false }
         if project.timeline != projects[index].timeline { project.exportInfo = nil }
         do {
-            try project.save()
+            try project.save(backupEdits: project.timeline != projects[index].timeline || project.title != projects[index].title)
             projects[index] = project
             return true
         } catch {
@@ -289,7 +293,16 @@ final class Studio: ObservableObject {
     func trashRecording(_ draft: RecordingDraft) throws {
         try draft.moveToTrash()
         recordings.removeAll { $0.id == draft.id }
-        if recordings.isEmpty { recoveryOpen = false }
+        if recoveryCount == 0 { recoveryOpen = false }
+    }
+
+    func restoreProject(_ item: UnavailableProject) throws {
+        let project = try item.restore()
+        unavailableProjects.removeAll { $0.id == item.id }
+        projects.append(project)
+        projects.sort { $0.created > $1.created }
+        select(project)
+        recoveryOpen = false
     }
 
     func cancel() { work?.cancel() }
