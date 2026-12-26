@@ -287,10 +287,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         if session.active || session.phase == .countdown {
-            if session.active {
+            if let request = session.discardRequest {
+                menu.addItem(item(request.wasRecording ? "Resume" : "Keep Take", #selector(keepTake)))
+            } else if session.active {
                 menu.addItem(item(session.phase == .paused ? "Resume" : "Pause", #selector(pause)))
                 menu.addItem(item("Split Clip Here", #selector(splitRecording)))
                 if session.splitCount > 0 { menu.addItem(item("Undo Last Split", #selector(undoRecordingSplit))) }
+                menu.addItem(item("Save and Record Again", #selector(nextTake)))
             }
             menu.addItem(item(session.active ? "Stop and Edit" : "Cancel Countdown", #selector(stop)))
         } else if session.phase == .idle {
@@ -322,6 +325,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func recordWindow() { session.select(.window) }
     @objc func display() { session.select(.display) }
     @objc func pause() { session.pause() }
+    @objc func keepTake() { session.keepTake() }
+    @objc func nextTake() { session.saveAndRecordAgain() }
     @objc func splitRecording() { session.splitClip() }
     @objc func undoRecordingSplit() { session.undoSplit() }
     @objc func stop() { session.stop() }

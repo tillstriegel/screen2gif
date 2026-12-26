@@ -6,10 +6,16 @@ import Media
 @MainActor
 final class CaptureSession: ObservableObject {
     enum Phase { case idle, selecting, countdown, starting, recording, paused, finishing }
+    struct DiscardRequest {
+        let restart: Bool
+        let wasRecording: Bool
+    }
+
     @Published var phase = Phase.idle
     @Published var seconds = 0.0
     @Published private(set) var splitCount = 0
     @Published private(set) var pausedForSleep = false
+    @Published private(set) var discardRequest: DiscardRequest?
     @Published var countdown = 0
     @Published var options = CaptureOptions() {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "capture") }
@@ -38,6 +44,13 @@ final class CaptureSession: ObservableObject {
     /// A sleeping display can keep sending idle events. Do not record a
     /// frozen image or restart automatically when someone wakes the Mac.
     private func pauseForSleep() {
+        // Do not start another take if the screen sleeps while saving.
+        if phase == .finishing { lastTarget = nil; return }
+        if discardRequest != nil {
+            discardRequest = nil
+            pausedForSleep = true
+            return
+        }
         if phase == .countdown { stop(); return }
         guard phase == .starting || phase == .recording else { return }
         pausedForSleep = true
@@ -157,7 +170,7 @@ final class CaptureSession: ObservableObject {
     }
 
     func splitClip() {
-        guard active, let draft, let recorder else { return }
+        guard active, discardRequest == nil, let draft, let recorder else { return }
         draft.split(at: recorder.recordedDuration)
         splitCount = draft.splits.count
     }
@@ -169,25 +182,53 @@ final class CaptureSession: ObservableObject {
     }
 
     func pause() {
-        guard active else { return }
+        guard active, discardRequest == nil else { return }
         let pause = phase == .recording
         pausedForSleep = false
         recorder?.setPaused(pause)
         phase = pause ? .paused : .recording
     }
 
-    func stop(problem: Error? = nil, discard: Bool = false, restart: Bool = false) {
+    func askToDiscard(restart: Bool) {
+        guard active, discardRequest == nil else { return }
+        let request = DiscardRequest(restart: restart, wasRecording: phase == .recording)
+        if request.wasRecording { pause() }
+        discardRequest = request
+    }
+
+    func keepTake() {
+        guard let request = discardRequest else { return }
+        discardRequest = nil
+        if request.wasRecording && phase == .paused && !pausedForSleep { pause() }
+    }
+
+    func discardTake() {
+        guard let request = discardRequest else { return }
+        finish(discard: true, restart: request.restart)
+    }
+
+    func saveAndRecordAgain() {
+        guard discardRequest == nil else { return }
+        finish(discard: false, restart: true)
+    }
+
+    func stop(problem: Error? = nil) {
         if phase == .countdown {
             countdownTask?.cancel()
             restore()
             return
         }
+        finish(discard: false, restart: false, problem: problem)
+    }
+
+    private func finish(discard: Bool, restart: Bool, problem: Error? = nil) {
         guard active, let recorder, let draft else { return }
+        discardRequest = nil
         phase = .finishing
         pausedForSleep = false
         Task {
             do {
-                if discard || restart {
+                if discard {
                     try? await recorder.finish()
                     try draft.discard()
                 } else {
@@ -222,50 +263,5 @@ final class CaptureSession: ObservableObject {
         pausedForSleep = false
         phase = .idle
         studio?.show()
-    }
-}
-
-struct RecordingControls: View {
-    static let size = CGSize(width: 276, height: 48)
-    @ObservedObject var session: CaptureSession
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "circle.fill").foregroundStyle(session.phase == .paused ? .orange : .red)
-                .accessibilityHidden(true)
-            if session.phase == .countdown {
-                Text("Starting in \(session.countdown)").fontWeight(.medium)
-                Button("Cancel") { session.stop() }
-            } else if session.active {
-                VStack(spacing: 1) {
-                    if session.phase == .paused {
-                        Text(session.pausedForSleep ? "Paused for sleep" : "Paused · Clip \(session.splitCount + 1)")
-                            .font(.caption2.weight(.medium)).foregroundStyle(.orange)
-                    } else {
-                        Text("Clip \(session.splitCount + 1)").font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
-                }.lineLimit(1).minimumScaleFactor(0.85).frame(width: 90)
-                Button { session.splitClip() } label: { icon("scissors") }
-                    .accessibilityLabel("Split clip here").help("Start a new clip in the same recording")
-                Button { session.pause() } label: {
-                    icon(session.phase == .paused ? "play.fill" : "pause.fill")
-                }.accessibilityLabel(session.phase == .paused ? "Resume" : "Pause").help("Pause or resume")
-                Button { session.stop() } label: { icon("stop.fill") }
-                    .accessibilityLabel("Stop and edit").help("Stop and edit")
-                Menu {
-                    Button("Undo Last Split") { session.undoSplit() }.disabled(session.splitCount == 0)
-                    Divider()
-                    Button("Discard and restart", role: .destructive) { session.stop(restart: true) }
-                    Button("Discard recording", role: .destructive) { session.stop(discard: true) }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
-                    .accessibilityLabel("Recording options")
-            } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
-        }.buttonStyle(.plain).padding(.horizontal, 12).frame(width: Self.size.width, height: Self.size.height)
-            .background(.ultraThickMaterial, in: Capsule()).environment(\.colorScheme, .dark)
-    }
-
-    private func icon(_ name: String) -> some View {
-        Image(systemName: name).frame(width: 25, height: 32).contentShape(Rectangle())
     }
 }

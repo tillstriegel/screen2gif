@@ -51,6 +51,33 @@ struct RecordingTests {
         #expect(session.phase == .finishing)
     }
 
+    @Test @MainActor func discardingRequiresAChoiceAndKeepsThePreviousPauseState() async {
+        let notices = NotificationCenter()
+        let session = CaptureSession(notifications: notices)
+        session.askToDiscard(restart: true)
+        #expect(session.discardRequest == nil)
+        session.phase = .recording
+        session.askToDiscard(restart: true)
+        #expect(session.phase == .paused && session.discardRequest?.restart == true)
+        session.askToDiscard(restart: false)
+        session.pause()
+        #expect(session.phase == .paused && session.discardRequest?.restart == true)
+        session.keepTake()
+        #expect(session.phase == .recording && session.discardRequest == nil)
+        session.pause()
+        session.askToDiscard(restart: false)
+        #expect(session.discardRequest?.restart == false)
+        session.keepTake()
+        #expect(session.phase == .paused && session.discardRequest == nil)
+        session.pause()
+        session.askToDiscard(restart: true)
+        notices.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        session.keepTake()
+        #expect(session.discardRequest == nil && session.pausedForSleep)
+        #expect(session.phase == .paused)
+    }
+
     @Test func checkStorageBeforeCaptureAndOncePerActiveSecond() throws {
         var sizes: [Int?] = [nil, 800_000_000, 63_000_000]
         var storage = RecordingSpace { sizes.removeFirst() }
