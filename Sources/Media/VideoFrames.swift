@@ -9,14 +9,15 @@ struct FrameReadTimeout: LocalizedError {
 /// A task cancellation check between frames cannot interrupt a blocked
 /// copyNextSampleBuffer(). Use the reader's cancellation API on another queue.
 final class FrameReadWatchdog: @unchecked Sendable {
-    // All scheduling, including interruption from a different thread, uses the
-    // thread-safe dispatch source. There is no shared mutable Swift state.
     private let timer = DispatchSource.makeTimerSource()
     private let limit: DispatchTimeInterval
+    private let lock = NSLock()
+    private var stopReader: (() -> Void)?
 
     init(limit: DispatchTimeInterval = .seconds(30), interrupt: @escaping () -> Void) {
         self.limit = limit
-        timer.setEventHandler(handler: interrupt)
+        stopReader = interrupt
+        timer.setEventHandler { [weak self] in self?.finish() }
         timer.resume()
     }
 
@@ -31,6 +32,16 @@ final class FrameReadWatchdog: @unchecked Sendable {
     }
 
     func interrupt() { timer.schedule(deadline: .now()) }
+
+    /// Timeout, task cancellation and normal cleanup can overlap. Calling
+    /// cancelReading() from two threads at once can crash AVFoundation.
+    func finish() {
+        timer.cancel()
+        lock.withLock {
+            stopReader?()
+            stopReader = nil
+        }
+    }
 
     deinit { timer.cancel() }
 }
@@ -49,7 +60,7 @@ extension MovieComposition {
         guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
         reader.add(output)
         let watchdog = FrameReadWatchdog { reader.cancelReading() }
-        defer { reader.cancelReading() }
+        defer { watchdog.finish() }
         try await withTaskCancellationHandler {
             guard try watchdog.read({ reader.startReading() }) else {
                 if reader.status == .cancelled { throw FrameReadTimeout() }

@@ -3,6 +3,15 @@ import Testing
 @testable import Media
 
 struct VideoReadTests {
+    @Test func interruptionAndCleanupStopTheReaderOnlyOnce() {
+        let stopped = DispatchSemaphore(value: 0)
+        let watchdog = FrameReadWatchdog { stopped.signal() }
+        watchdog.interrupt()
+        #expect(stopped.wait(timeout: .now() + 2) == .success)
+        DispatchQueue.concurrentPerform(iterations: 16) { _ in watchdog.finish() }
+        #expect(stopped.wait(timeout: .now()) == .timedOut)
+    }
+
     @Test func aBlockedReadIsInterrupted() async throws {
         let gate = DispatchSemaphore(value: 0)
         let watchdog = FrameReadWatchdog(limit: .milliseconds(50)) { gate.signal() }
