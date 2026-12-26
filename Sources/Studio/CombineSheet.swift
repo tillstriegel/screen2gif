@@ -36,7 +36,7 @@ struct CombineSheet: View {
                     if plan.projects.count < 2 {
                         Text("Choose at least two projects.").foregroundStyle(.secondary)
                     } else {
-                        Text("\(Int(plan.size.width)) × \(Int(plan.size.height)) px   ·   \(timecode(plan.duration))")
+                        Text("\(plan.size.pixelDimensions) px   ·   \(timecode(plan.duration))")
                             .monospacedDigit().foregroundStyle(.secondary)
                     }
                     Spacer()

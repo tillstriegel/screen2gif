@@ -24,7 +24,7 @@ extension Studio {
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.canCreateDirectories = true
-            let dimensions = "\(Int(sequence.size.width)) × \(Int(sequence.size.height)) px"
+            let dimensions = "\(sequence.size.pixelDimensions) px"
             let noun = sequence.count == 1 ? "PNG" : "PNGs"
             panel.message = "\(scope) · \(dimensions) · \(project.settings.fps) fps\n" +
                 "Save \(sequence.count.formatted()) numbered \(noun) in a new folder."

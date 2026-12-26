@@ -1,6 +1,11 @@
 import SwiftUI
 import Media
 
+extension CGSize {
+    /// Keep pixel counts ungrouped, as in the width and height fields.
+    var pixelDimensions: String { "\(Int(width)) × \(Int(height))" }
+}
+
 /// An optional bound on either side. Keep the existing width-based export
 /// settings so all formats and saved presets use the same dimensions.
 struct ExportBounds {
@@ -48,7 +53,8 @@ struct ExportSize: View {
                 Menu("Quick sizes") {
                     ForEach([640, 960, 1280, 1920, 3840], id: \.self) { width in
                         let height = width * 9 / 16
-                        Button("\(width) × \(height) px") {
+                        let pixels = CGSize(width: width, height: height)
+                        Button("\(pixels.pixelDimensions) px") {
                             limits = ExportBounds(width: String(width), height: String(height))
                         }
                     }
@@ -76,7 +82,7 @@ struct ExportSize: View {
                 }
             }.monospacedDigit()
             if let result {
-                Label("\(Int(result.width)) × \(Int(result.height)) px", systemImage: "rectangle.dashed")
+                Label("\(result.pixelDimensions) px", systemImage: "rectangle.dashed")
                     .font(.body.monospacedDigit())
             } else {
                 Text("Use at least 2 whole pixels per side.").foregroundStyle(.red)

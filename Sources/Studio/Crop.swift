@@ -105,7 +105,7 @@ struct CropInspector: View {
             HStack {
                 Text("GIF size")
                 Spacer()
-                Text("\(Int(output.width)) × \(Int(output.height)) px").monospacedDigit()
+                Text("\(output.pixelDimensions) px").monospacedDigit()
             }.padding(16)
         }.frame(width: 242)
     }

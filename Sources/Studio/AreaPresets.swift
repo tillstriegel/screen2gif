@@ -6,7 +6,7 @@ import Media
 struct CaptureSize: Identifiable {
     let pixels: CGSize
     let points: CGSize
-    var id: String { "\(Int(pixels.width)) × \(Int(pixels.height)) px" }
+    var id: String { "\(pixels.pixelDimensions) px" }
 
     static func choices(in screen: CGSize, options: CaptureOptions, displayScale: CGFloat) -> [Self] {
         let scale = options.retina ? displayScale : 1

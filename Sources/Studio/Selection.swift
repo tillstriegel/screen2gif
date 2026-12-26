@@ -147,7 +147,7 @@ final class SelectionSurface: NSView {
 
     private var resolution: String {
         let size = options.pixelSize(for: region.size, displayScale: displayScale)
-        return "\(Int(size.width)) × \(Int(size.height)) px"
+        return "\(size.pixelDimensions) px"
     }
 
     override func resetCursorRects() {

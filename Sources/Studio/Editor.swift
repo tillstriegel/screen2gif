@@ -27,7 +27,7 @@ struct Editor: View {
             HStack {
                 Text(project.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text("\(Int(viewport.width)) × \(Int(viewport.height))")
+                Text(viewport.size.pixelDimensions)
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .fixedSize()
                 PreviewScaleMenu(zoom: $zoom, focus: focus, editing: studio.cropping || studio.markup != nil)

@@ -68,7 +68,7 @@ struct Inspector: View {
                 if let file = project.fileForSharing {
                     let url = file.url
                     let result = file.info
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(result.size.pixelDimensions)")
                         .font(.headline).foregroundStyle(.primary)
                     HStack {
                         Button { reveal(url) } label: { Label(result.selectionOnly ? "Selection" : "Last export", systemImage: "folder") }
@@ -135,13 +135,13 @@ struct Inspector: View {
                 HStack {
                     TextField("Width", value: binding(\.width), format: .number.grouping(.never))
                         .monospacedDigit().frame(width: 66)
-                    Text("× \(Int(output.height)) px").monospacedDigit()
+                    Text("× \(String(Int(output.height))) px").monospacedDigit()
                     Spacer()
                     Button("Original") { studio.update { $0.settings.width = project.originalWidth } }
                         .help("Keep the picture at its original resolution, including any padding around it")
                 }
                 if settings.width < 2 || settings.width > project.originalWidth {
-                    Text("Choose a width from 2 to \(project.originalWidth) px.")
+                    Text("Choose a width from 2 to \(String(project.originalWidth)) px.")
                         .font(.caption).foregroundStyle(.red)
                 }
                 Slider(value: Binding(get: { output.width }, set: { value in

@@ -65,7 +65,7 @@ struct GIFPreview: View {
                 HStack(spacing: 12) {
                     let bytes = ByteCountFormatter.string(fromByteCount: Int64(frames.bytes), countStyle: .file)
                     Text(bytes).font(.headline)
-                    Text("\(Int(frames.size.width)) × \(Int(frames.size.height)) px")
+                    Text("\(frames.size.pixelDimensions) px")
                         .foregroundStyle(.secondary)
                     if let displayed {
                         let delay = Int((frames.delays[displayed] * 1000).rounded())
