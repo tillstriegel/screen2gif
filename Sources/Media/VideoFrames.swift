@@ -44,11 +44,12 @@ struct FrameReadQueue {
 extension MovieComposition {
     /// Analysis reads individual source frames. Export samples the same
     /// composition at the requested rate. Both must be interruptible.
-    func readSamples<T>(from output: AVAssetReaderOutput,
+    func readSamples<T>(from output: AVAssetReaderOutput, start: CMTime = .zero,
                         run: (_ next: () async throws -> CMSampleBuffer?) async throws -> T) async throws -> T {
         let reader = try AVAssetReader(asset: asset)
         guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
         reader.add(output)
+        reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
         let reads = FrameReadQueue()
         defer { reads.finish { reader.cancelReading() } }
         guard try await reads.read({ reader.startReading() }) else {
@@ -65,24 +66,27 @@ extension MovieComposition {
         }
     }
 
-    func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop? = nil,
-                     consume: (Int, CGImage) async throws -> Void) async throws {
-        let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
-        let contentSize = border?.layout.content.size ?? size
+    /// Keep full-size movie frames in their pixel buffers. The other encoders
+    /// turn each new buffer into an image for scaling, markup and backgrounds.
+    func sampledFrames<Frame>(crop: CGRect, fps: Int, count: Int,
+                              decode: (CVPixelBuffer) throws -> Frame,
+                              consume: (Int, Frame) async throws -> Void) async throws {
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         // Keep the crop at source resolution. The system compositor can
         // skip thin lines entirely when it reduces a screen to a small GIF.
         output.videoComposition = instructions(crop: crop, size: crop.size, fps: fps)
-        try await readSamples(from: output) { next in
-            let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-            let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
-            var latest: CGImage?
+        // A retimed frame may start a fraction of a nanosecond late after
+        // conversion to the reader clock. Sample one tick inside each frame.
+        let tick = CMTime(value: 1, timescale: Self.editTimeScale)
+        let start = duration > tick ? tick : .zero
+        try await readSamples(from: output, start: start) { next in
+            var latest: Frame?
             var pending: CMSampleBuffer?
             for index in 0..<count {
                 try Task.checkCancellation()
-                let time = CMTime(value: Int64(index), timescale: Int32(fps))
+                let time = start + CMTime(value: Int64(index), timescale: Int32(fps))
                 // The compositor can omit repeats, especially during slow
                 // motion. Keep the current image until the next sample is due.
                 while true {
@@ -91,28 +95,42 @@ extension MovieComposition {
                     let timestamp = sample.presentationTimeStamp
                     if timestamp > time && latest != nil { break }
                     pending = nil
-                    latest = try autoreleasepool {
-                        var frame: CGImage?
-                        guard let buffer = sample.imageBuffer,
-                              VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
-                              let frame else { throw MediaError("Cannot read a video frame.") }
-                        // Small untagged videos can inherit an NTSC profile.
-                        let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
-                        return try scaled(tagged, from: buffer, to: contentSize)
-                    }
+                    guard let buffer = sample.imageBuffer else { throw MediaError("Cannot read a video frame.") }
+                    latest = try autoreleasepool { try decode(buffer) }
                     if timestamp >= time { break }
                 }
-                guard let image = latest else { throw MediaError("No video frames in the selected range.") }
-                let visible = schedule.compactMap { entry in
-                    entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
-                }
-                let frame = try autoreleasepool {
-                    let marked = visible.isEmpty ? image :
-                        try AnnotationRenderer.image(visible, crop: crop, size: contentSize, over: image)
-                    return try border?.image(around: marked) ?? marked
-                }
-                try await consume(index, frame)
+                guard let latest else { throw MediaError("No video frames in the selected range.") }
+                try await consume(index, latest)
             }
+        }
+    }
+
+    func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int, backdrop: Backdrop? = nil,
+                     consume: (Int, CGImage) async throws -> Void) async throws {
+        let border = try backdrop.map { try BackdropRenderer($0, source: crop.size, size: size) }
+        let contentSize = border?.layout.content.size ?? size
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
+
+        func image(_ buffer: CVPixelBuffer) throws -> CGImage {
+            var frame: CGImage?
+            guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
+                  let frame else { throw MediaError("Cannot read a video frame.") }
+            // Small untagged videos can inherit an NTSC profile.
+            let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
+            return try scaled(tagged, from: buffer, to: contentSize)
+        }
+
+        try await sampledFrames(crop: crop, fps: fps, count: count, decode: image) { index, image in
+            let visible = schedule.compactMap { entry in
+                entry.ranges.contains { $0.contains(index) } ? entry.mark : nil
+            }
+            let frame = try autoreleasepool {
+                let marked = visible.isEmpty ? image :
+                    try AnnotationRenderer.image(visible, crop: crop, size: contentSize, over: image)
+                return try border?.image(around: marked) ?? marked
+            }
+            try await consume(index, frame)
         }
     }
 

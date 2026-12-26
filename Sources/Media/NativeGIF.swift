@@ -6,7 +6,7 @@ extension MovieComposition {
     func writeGIF(to url: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
                   progress: (MediaProgress) -> Void) async throws {
         let fps = settings.fps
-        let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+        let count = frameCount(fps: fps)
         do {
             let gif = try GIFStream(url: url, loop: settings.loop)
             // Never reuse a previous color when a cover appears or disappears,

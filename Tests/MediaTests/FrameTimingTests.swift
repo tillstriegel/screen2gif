@@ -124,13 +124,17 @@ struct FrameTimingTests {
         checkSteps(stepper, times: first + second)
     }
 
+    private func writeColors(to url: URL, fps: Int, frames: Int) async throws {
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: fps, realTime: false)
+        let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
+        for i in 0..<frames { try await writer.appendWhenReady(colors[i % colors.count]) }
+        try await writer.finish()
+    }
+
     @Test func steppingShowsTheIntendedPixelsAtFractionalSpeeds() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
-        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30, realTime: false)
-        let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
-        for i in 0..<30 { try await writer.appendWhenReady(colors[i % 3]) }
-        try await writer.finish()
+        try await writeColors(to: url, fps: 30, frames: 30)
         var timeline = Timeline(duration: 1)
         timeline.apply(.speed(0.75), to: 0..<1)
         let movie = try await MovieComposition(source: url, timeline: timeline)
@@ -151,13 +155,68 @@ struct FrameTimingTests {
         #expect(abs(actual - timeline.duration) < 1 / 60_000.0)
     }
 
+    @Test func aFractionalClipDurationKeepsTheLastFrameOnTime() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 30, frames: 12)
+        var timeline = Timeline(duration: 0.4)
+        timeline.apply(.speed(0.75), to: 0..<(4.0 / 30))
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let size = CGSize(width: 160, height: 90)
+        var samples: [Int] = []
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 15, count: 3) { _, image in
+            samples.append(try channel(image))
+        }
+        // At 2/15 seconds the fourth source frame starts. It must be red.
+        #expect(samples == [0, 1, 0])
+    }
+
+    @Test func fastMotionIncludesTheFrameAtARoundedSampleBoundary() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 12, frames: 48)
+        var timeline = Timeline(duration: 4)
+        timeline.apply(.speed(12), to: 1.5..<(67.0 / 30))
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let size = CGSize(width: 160, height: 90)
+        var samples: [Int] = []
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 24, count: 38) { _, image in
+            samples.append(try channel(image))
+        }
+        // At 37/24 seconds the source is exactly at 2 seconds, frame 24.
+        #expect(samples.last == 0)
+    }
+
+    @Test func fullSizeMovieUsesTheSameFrameCountAsItsGIF() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 8, frames: 5)
+        let size = CGSize(width: 160, height: 90)
+        // 0.58 seconds at 25 fps is exactly 14.5 frames, even though
+        // multiplying the two as floating-point numbers rounds it down.
+        for (duration, fps, expected) in [(0.625, 5, 3), (0.58, 25, 15)] {
+            let timeline = Timeline(duration: duration)
+            var settings = ExportSettings()
+            settings.fps = fps
+            let movie = try await Export.prepare(source: url, size: size, timeline: timeline,
+                                                 settings: settings, video: true, engine: .builtIn)
+            let gif = try await Export.prepare(source: url, size: size, timeline: timeline,
+                                               settings: settings, engine: .builtIn)
+            defer {
+                movie.discard()
+                gif.discard()
+            }
+            let frames = try await GIFFrames(url: gif.url)
+            let seconds = try await AVURLAsset(url: movie.url).load(.duration).seconds
+            #expect(frames.delays.count == expected)
+            #expect(abs(seconds - frames.delays.reduce(0, +)) < 0.0001)
+        }
+    }
+
     @Test func aCutBesideASpeedChangeDoesNotDelayTheNextFrame() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
-        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30, realTime: false)
-        let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
-        for i in 0..<30 { try await writer.appendWhenReady(colors[i % 3]) }
-        try await writer.finish()
+        try await writeColors(to: url, fps: 30, frames: 30)
         var timeline = Timeline(duration: 1)
         timeline.apply(.speed(1.5), to: 0.185..<0.95)
         timeline.apply(.moveToStart, to: 0.051..<0.163)

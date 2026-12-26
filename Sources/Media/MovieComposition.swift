@@ -3,7 +3,10 @@ import AVFoundation
 /// The player and the built-in exporter use the same cuts and speed changes.
 /// Only the video track is copied, including when importing a movie with audio.
 public struct MovieComposition {
-    public static let editTimeScale: CMTimeScale = 6_000_000
+    // Keep frame boundaries exact at the editor's speeds, including 0.75×
+    // at 30 fps and 16× at 24000/1001 fps. A longer rounded clip can make
+    // the compositor repeat the previous frame at a sample boundary.
+    public static let editTimeScale: CMTimeScale = 144_000_000
     public let asset: AVMutableComposition
     public let stepper: FrameStepper
     let track: AVMutableCompositionTrack
@@ -131,23 +134,34 @@ public struct MovieComposition {
         try await encode(video, to: url)
     }
 
+    func frameCount(fps: Int) -> Int {
+        let frames = duration.convertScale(Int32(fps), method: .roundHalfAwayFromZero)
+        return max(1, Int(frames.value))
+    }
+
     func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop? = nil,
                     progress: (MediaProgress) -> Void = { _ in }) async throws {
-        if backdrop != nil || !annotations.isEmpty || crop.size != size {
-            let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
-                                         fps: fps, realTime: false)
-            defer { writer.cancel() }
-            let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+        let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
+                                     fps: fps, realTime: false)
+        defer { writer.cancel() }
+        let count = frameCount(fps: fps)
+        func report(_ index: Int) {
+            if index % max(1, fps / 3) == 0 || index == count - 1 {
+                progress(.frame("Encoding MP4", index: index, count: count))
+            }
+        }
+        if backdrop == nil, annotations.isEmpty, crop.size == size {
+            try await sampledFrames(crop: crop, fps: fps, count: count, decode: { $0 }) { index, buffer in
+                report(index)
+                try await writer.appendWhenReady(buffer)
+            }
+        } else {
             try await videoFrames(crop: crop, size: size, fps: fps, count: count, backdrop: backdrop) { index, image in
-                if index % max(1, fps / 3) == 0 || index == count - 1 {
-                    progress(.frame("Encoding MP4", index: index, count: count))
-                }
+                report(index)
                 try await writer.appendWhenReady(image)
             }
-            try await writer.finish()
-            return
         }
-        try await encode(instructions(crop: crop, size: size, fps: fps), to: url)
+        try await writer.finish()
     }
 
     private func encode(_ video: AVVideoComposition, to url: URL) async throws {

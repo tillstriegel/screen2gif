@@ -8,7 +8,7 @@ extension MovieComposition {
     func writeWithFFmpeg(to output: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
                          video: Bool, progress: (MediaProgress) -> Void) async throws {
         let fps = settings.fps
-        let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+        let count = frameCount(fps: fps)
         let width = Int(size.width), height = Int(size.height)
         let input = ["-f", "rawvideo", "-video_size", "\(width)x\(height)", "-pixel_format", "bgra",
                      "-framerate", String(fps), "-i", "pipe:0"]
