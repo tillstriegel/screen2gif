@@ -3,6 +3,45 @@ import Testing
 @testable import Media
 
 struct ColorTests {
+    @Test func aCropKeepsTheSamePixelsAsTheFullPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bounds = CGRect(x: 0, y: 0, width: 320, height: 180)
+        func canvas(_ rect: CGRect) throws -> CGContext {
+            try #require(CGContext(data: nil, width: Int(rect.width), height: Int(rect.height), bitsPerComponent: 8,
+                                   bytesPerRow: Int(rect.width) * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        }
+        let context = try canvas(bounds)
+        for i in 0..<32 {
+            context.setFillColor(red: CGFloat(i % 5) / 5, green: CGFloat(i) / 32, blue: 0.3, alpha: 1)
+            context.fill(CGRect(x: i * 10, y: 0, width: 10, height: 180))
+        }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 6, y: 112, width: 284, height: 2))
+        let writer = try FrameWriter(url: url, width: 320, height: 180, fps: 15, realTime: false)
+        let picture = try #require(context.makeImage())
+        try await writer.appendWhenReady(picture)
+        try await writer.finish()
+        let movie = try await MovieComposition(source: url)
+        func first(_ crop: CGRect) async throws -> CGImage {
+            var result: CGImage?
+            try await movie.videoFrames(crop: crop, size: crop.size, fps: 15, count: 1) { _, image in result = image }
+            return try #require(result)
+        }
+        let full = try await first(bounds)
+        for rect in [CGRect(x: 8, y: 4, width: 160, height: 90), CGRect(x: 17, y: 31, width: 163, height: 87)] {
+            func pixels(_ image: CGImage) throws -> Data {
+                let context = try canvas(rect)
+                context.draw(image, in: CGRect(origin: .zero, size: rect.size))
+                return Data(bytes: try #require(context.data), count: context.bytesPerRow * context.height)
+            }
+            let crop = try await first(rect)
+            let expected = try #require(full.cropping(to: rect))
+            #expect(try pixels(crop) == pixels(expected))
+        }
+    }
+
     /// Midtones expose a missing transfer function. Saturated reds and blues
     /// alone can look correct after the decoder clamps their channels.
     private func sample(_ url: URL) async throws -> [Int] {
@@ -20,17 +59,19 @@ struct ColorTests {
         return (0..<3).map { Int(rgb[$0]) }
     }
 
-    @Test func screenColorsSurviveMP4Export() async throws {
+    @Test(arguments: [320, 1920])
+    func screenColorsSurviveMP4Export(width: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
-        let size = CGSize(width: 320, height: 180)
-        let context = try #require(CGContext(data: nil, width: 320, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+        let height = width * 9 / 16
+        let size = CGSize(width: width, height: height)
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
         context.setFillColor(red: 0.08, green: 0.21, blue: 0.36, alpha: 1)
         context.fill(CGRect(origin: .zero, size: size))
         let frame = try #require(context.makeImage())
-        let writer = try FrameWriter(url: url, width: 320, height: 180, fps: 15, realTime: false)
+        let writer = try FrameWriter(url: url, width: width, height: height, fps: 15, realTime: false)
         for _ in 0..<4 { try await writer.appendWhenReady(frame) }
         try await writer.finish()
 

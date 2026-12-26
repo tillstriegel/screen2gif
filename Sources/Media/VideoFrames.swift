@@ -72,14 +72,11 @@ extension MovieComposition {
                               direction: ExportDirection = .forward,
                               decode: (CVPixelBuffer) throws -> Frame,
                               consume: (Int, Frame) async throws -> Void) async throws {
-        // Keep the crop at source resolution. The system compositor can
-        // skip thin lines entirely when it reduces a screen to a small GIF.
-        let video = instructions(for: originalTrack, through: originalEnd, crop: crop, size: crop.size, fps: fps)
         // Keep reverse batches near 64 MiB. For large output frames, copying
         // samples lets the decoder recycle its buffers while we draw markup.
         let frameBytes = max(1, Int(size.width) * Int(size.height) * 4)
         let batchSize = max(1, min(120, 64 * 1024 * 1024 / frameBytes))
-        let copySamples = frameBytes >= 16 * 1024 * 1024
+        let reader = try FrameSource(movie: self, crop: crop, fps: fps, frameBytes: frameBytes)
 
         // A cut between output times takes effect on the next output frame.
         var cuts = decoderRestarts.map { time in
@@ -88,7 +85,7 @@ extension MovieComposition {
         if direction != .reverse {
             var start = 0
             for end in cuts + [count] where end > start {
-                try await readFrames(start..<end, video: video, copySamples: copySamples, decode: decode, consume: consume)
+                try await readFrames(start..<end, source: reader, decode: decode, consume: consume)
                 start = end
             }
         }
@@ -101,7 +98,7 @@ extension MovieComposition {
             while let cut = cuts.last, cut >= end { cuts.removeLast() }
             let start = max(backward.lowerBound, cuts.last ?? 0, end - batchSize)
             var batch: [(Int, Frame)] = []
-            try await readFrames(start..<end, video: video, copySamples: copySamples, decode: decode) { index, image in
+            try await readFrames(start..<end, source: reader, decode: decode) { index, image in
                 batch.append((index, image))
             }
             for (index, image) in batch.reversed() {
@@ -112,19 +109,14 @@ extension MovieComposition {
         }
     }
 
-    private func readFrames<Frame>(_ indices: Range<Int>, video: AVVideoComposition, copySamples: Bool,
+    private func readFrames<Frame>(_ indices: Range<Int>, source: FrameSource,
                                    decode: (CVPixelBuffer) throws -> Frame,
                                    consume: (Int, Frame) async throws -> Void) async throws {
-        let output = AVAssetReaderVideoCompositionOutput(videoTracks: [originalTrack], videoSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ])
-        output.videoComposition = video
-        output.alwaysCopiesSampleData = copySamples
+        let output = source.output(for: originalTrack)
         // Asking the compositor to change the frame rate can show a future
         // picture. Map output times to source timestamps like the PNG export.
-        let fps = Double(video.frameDuration.timescale)
         func frameTime(_ index: Int) throws -> CMTime {
-            guard let time = stills.time(at: Double(index) / fps) else {
+            guard let time = stills.time(at: Double(index) / Double(source.fps)) else {
                 throw MediaError("Cannot locate this frame in the source movie.")
             }
             return time
@@ -149,7 +141,7 @@ extension MovieComposition {
                 }
                 if let selected {
                     guard let buffer = selected.imageBuffer else { throw MediaError("Cannot read a video frame.") }
-                    latest = try autoreleasepool { try decode(buffer) }
+                    latest = try autoreleasepool { try decode(source.converter?.convert(buffer) ?? buffer) }
                 }
                 guard let latest else { throw MediaError("No video frames in the selected range.") }
                 try await consume(index, latest)
@@ -164,6 +156,7 @@ extension MovieComposition {
         let contentSize = border?.layout.content.size ?? size
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
         let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
+        let pixels = uprightPixels ? crop : CGRect(origin: .zero, size: crop.size)
 
         func image(_ buffer: CVPixelBuffer) throws -> CGImage {
             // Screen recordings already use sRGB. Drawing the decoder's
@@ -175,12 +168,13 @@ extension MovieComposition {
                 guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
                       let frame else { throw MediaError("Cannot read a video frame.") }
                 // Do not keep decoder buffers alive in a reversed batch.
-                if direction == .forward, frame.width == Int(contentSize.width), frame.height == Int(contentSize.height) {
+                if direction == .forward, pixels.size == contentSize,
+                   frame.width == Int(contentSize.width), frame.height == Int(contentSize.height) {
                     return frame
                 }
                 space = frame.colorSpace ?? sRGB
             }
-            return try scaled(buffer, to: contentSize, space: space)
+            return try scaled(buffer, region: pixels, to: contentSize, space: space)
         }
 
         var outputIndex = 0
@@ -200,7 +194,7 @@ extension MovieComposition {
     }
 
     /// Copy or scale the four interleaved BGRA channels before drawing text and shapes.
-    private func scaled(_ buffer: CVPixelBuffer, to size: CGSize, space: CGColorSpace) throws -> CGImage {
+    private func scaled(_ buffer: CVPixelBuffer, region: CGRect, to size: CGSize, space: CGColorSpace) throws -> CGImage {
         let width = Int(size.width), height = Int(size.height)
         let error = MediaError("Cannot resize the video frame. Try a smaller width.")
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -210,9 +204,12 @@ extension MovieComposition {
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw error }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let source = CVPixelBufferGetBaseAddress(buffer), let destination = context.data else { throw error }
-        var input = vImage_Buffer(data: source, height: vImagePixelCount(CVPixelBufferGetHeight(buffer)),
-                                  width: vImagePixelCount(CVPixelBufferGetWidth(buffer)),
-                                  rowBytes: CVPixelBufferGetBytesPerRow(buffer))
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let bounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+        guard bounds.contains(region), region.width >= 1, region.height >= 1 else { throw error }
+        let offset = Int(region.minY) * stride + Int(region.minX) * 4
+        var input = vImage_Buffer(data: source.advanced(by: offset), height: vImagePixelCount(region.height),
+                                  width: vImagePixelCount(region.width), rowBytes: stride)
         var output = vImage_Buffer(data: destination, height: vImagePixelCount(height), width: vImagePixelCount(width),
                                    rowBytes: context.bytesPerRow)
         let flags = vImage_Flags(kvImageNoFlags)

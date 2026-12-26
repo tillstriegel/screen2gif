@@ -34,6 +34,8 @@ public struct MovieComposition {
     let bounds: CGRect
     let hasColorPrimaries: Bool
     let isSRGB: Bool
+    let uprightPixels: Bool
+    let videoRangeH264: Bool
     let annotations: [Annotation]
     private let orientation: CGAffineTransform
 
@@ -49,6 +51,17 @@ public struct MovieComposition {
         originalTrack = input
         originalEnd = range.end
         let descriptions = try await input.load(.formatDescriptions)
+        // Pixel offsets match the editor only for an untransformed track
+        // with no padding or difference between storage and display size.
+        uprightPixels = transform.isIdentity && !descriptions.isEmpty && descriptions.allSatisfy {
+            let pixels = CMVideoFormatDescriptionGetDimensions($0)
+            return CGSize(width: Int(pixels.width), height: Int(pixels.height)) == size &&
+                CMVideoFormatDescriptionGetCleanAperture($0, originIsAtTopLeft: true) == CGRect(origin: .zero, size: size)
+        }
+        videoRangeH264 = descriptions.allSatisfy {
+            CMFormatDescriptionGetMediaSubType($0) == kCMVideoCodecType_H264 &&
+                CMFormatDescriptionGetExtension($0, extensionKey: kCMFormatDescriptionExtension_FullRangeVideo) as? Bool != true
+        }
         let colors = descriptions.map { format in
             let primaries = kCMFormatDescriptionExtension_ColorPrimaries
             let transfer = kCMFormatDescriptionExtension_TransferFunction
@@ -204,7 +217,8 @@ public struct MovieComposition {
             }
         }
         // Other color spaces need the same conversion to sRGB as the GIF.
-        if direction == .forward, isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size, writer.size == size {
+        if direction == .forward, isSRGB, backdrop == nil, annotations.isEmpty,
+           crop == bounds, crop.size == size, writer.size == size {
             try await sampledFrames(crop: crop, size: size, fps: fps, count: count, decode: { $0 }) { index, buffer in
                 report(index)
                 try await writer.appendWhenReady(buffer)
