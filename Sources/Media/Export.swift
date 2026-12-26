@@ -101,6 +101,7 @@ public enum Export {
         let composition = engine == .builtIn ? try await MovieComposition(source: source, timeline: timeline) : nil
         var current = settings
         var attempt = 1
+        var retriedRead = false
 
         while true {
             var dimensions = current.outputSize(for: crop.size)
@@ -113,7 +114,16 @@ public enum Export {
                     progress("Encoding MP4")
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions, fps: current.fps)
                 } else {
-                    try composition.writeGIF(to: output, crop: crop, size: dimensions, settings: current, progress: progress)
+                    do {
+                        try await composition.writeGIF(to: output, crop: crop, size: dimensions,
+                                                       settings: current, progress: progress)
+                    } catch is FrameReadTimeout where !retriedRead {
+                        try Task.checkCancellation()
+                        retriedRead = true
+                        try files.removeItem(at: output)
+                        progress("Retrying after a slow video frame")
+                        continue
+                    }
                 }
             } else {
                 try renderWithFFmpeg(source: source, timeline: timeline, crop: crop, dimensions: dimensions,
