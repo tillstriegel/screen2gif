@@ -69,18 +69,12 @@ struct BatchExport {
             let name = number == 1 ? base : "\(base) \(number)"
             var url = folder.appendingPathComponent(name, isDirectory: suffix == nil)
             if let suffix { url.appendPathExtension(suffix) }
-            if renamex_np(copy.path, url.path, UInt32(RENAME_EXCL)) == 0 { return url }
-            let code = errno
-            if code == ENOTSUP {
-                // Some external volumes do not implement exclusive rename.
-                do {
-                    try files.moveItem(at: copy, to: url)
-                    return url
-                } catch CocoaError.fileWriteFileExists {}
-            } else if code != EEXIST {
-                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            do {
+                try moveNewItem(copy, to: url)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                number += 1
             }
-            number += 1
         }
     }
 

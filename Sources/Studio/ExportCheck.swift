@@ -82,10 +82,11 @@ func checkExportWorkflow() async {
         precondition(copied)
         do {
             try await studio.savePreview(to: folder.appendingPathComponent("missing/export.gif"))
-            throw MediaError("Saving to a missing folder succeeded.")
-        } catch is CocoaError {
+            preconditionFailure("Saving to a missing folder succeeded.")
+        } catch {
             precondition(studio.preview?.url == url && studio.current == expected)
         }
+        try await checkSaveRetry(studio, in: folder, expected: bytes)
         try await studio.savePreview(to: export)
         let saved = try Data(contentsOf: export)
         precondition(bytes == saved && studio.current?.exportInfo?.bytes == bytes.count)
@@ -292,6 +293,21 @@ private func checkSampleProject(_ studio: Studio) async throws {
 }
 
 @MainActor
+private func checkSaveRetry(_ studio: Studio, in folder: URL, expected: Data) async throws {
+    guard let draft = studio.preview?.draft else { throw MediaError("Missing GIF draft.") }
+    let first = folder.appendingPathComponent("Changing.gif")
+    let next = folder.appendingPathComponent("Recovered.gif")
+    let destination = ExportDestination(first)
+    let newer = Data("Newer file".utf8)
+    try newer.write(to: first)
+    let saved = await destination.save(.media(draft)) { url, _ in url == first ? next : nil }
+    let preserved = try Data(contentsOf: first)
+    let recovered = try Data(contentsOf: next)
+    precondition(saved == next && preserved == newer && recovered == expected)
+    precondition(studio.preview?.url == draft.url)
+}
+
+@MainActor
 private func checkFrameExport(_ studio: Studio, folder: URL) async throws {
     guard let before = studio.current else { throw MediaError("The test project is missing.") }
     let pasteboard = NSPasteboard.withUniqueName()
@@ -301,7 +317,7 @@ private func checkFrameExport(_ studio: Studio, folder: URL) async throws {
     let url = folder.appendingPathComponent("current.png")
     let sentinel = Data("Existing file".utf8)
     try sentinel.write(to: url)
-    studio.exportFrame(to: .file(url))
+    studio.exportFrame(to: .file(ExportDestination(url)))
     studio.cancel()
     await studio.work?.value
     let unchanged = try Data(contentsOf: url)
@@ -328,7 +344,7 @@ private func checkFrameExport(_ studio: Studio, folder: URL) async throws {
     }
     precondition(image.pixelsWide == Int(before.contentSize.width) && image.pixelsHigh == Int(before.contentSize.height))
     precondition(NSImage(pasteboard: pasteboard) != nil)
-    studio.exportFrame(to: .file(url))
+    studio.exportFrame(to: .file(ExportDestination(url)))
     await studio.work?.value
     let saved = try Data(contentsOf: url)
     precondition(saved == png && studio.current == before && studio.current?.exportForSharing != nil)

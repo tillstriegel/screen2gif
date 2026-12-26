@@ -36,26 +36,46 @@ struct ProjectDocument: Codable {
             options.targetMB >= 0 && options.targetMB * 1_000_000 < Double(Int.max)
     }
 
-    static func save(_ project: Project, to url: URL, progress: (MediaProgress) -> Void) async throws {
-        try Task.checkCancellation()
-        guard recognizes(url) else { throw MediaError("Choose a .screen2gif file name.") }
-        let files = FileManager.default
-        let replacing = fileType(url) != nil
-        let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                    appropriateFor: url, create: true)
-        defer { try? files.removeItem(at: staging) }
-        let package = staging.appendingPathComponent("Copy.screen2gif", isDirectory: true)
-        try writeNew(project, to: package, progress: progress)
-        try Task.checkCancellation()
-        if !replacing {
-            try files.moveItem(at: package, to: url)
-        } else {
+    /// A valid package may still contain someone else's newer edit.
+    /// Capture all three identities before starting a potentially long copy.
+    struct Destination: Equatable {
+        let url: URL
+        private let folder: FileDetails?
+        private let edits: FileDetails?
+        private let movie: FileDetails?
+
+        init(_ url: URL) {
+            self.url = url
+            folder = fileDetails(url)
+            let directory = folder?.type == .typeDirectory
+            edits = directory ? fileDetails(url.appendingPathComponent(metadata)) : nil
+            movie = directory ? fileDetails(url.appendingPathComponent(source)) : nil
+        }
+
+        func save(_ project: Project, progress: (MediaProgress) -> Void) async throws {
+            try Task.checkCancellation()
+            guard recognizes(url) else { throw MediaError("Choose a .screen2gif file name.") }
+            let files = FileManager.default
+            let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                        appropriateFor: url, create: true)
+            defer { try? files.removeItem(at: staging) }
+            let package = staging.appendingPathComponent("Copy.screen2gif", isDirectory: true)
+            try writeNew(project, to: package, progress: progress)
+            try Task.checkCancellation()
+            guard folder != nil else {
+                try moveNewItem(package, to: url)
+                return
+            }
             // Never replace an unrelated directory or discard extra files.
-            guard fileType(url) == .typeDirectory,
+            guard folder?.type == .typeDirectory, fileType(url) == .typeDirectory,
                   Set(try files.contentsOfDirectory(atPath: url.path)).subtracting([".DS_Store"]) == [metadata, source],
                   (try? read(url)) != nil else {
                 throw MediaError("Choose another name. This location contains other files.")
             }
+            guard self == Destination(url) else {
+                throw MediaError("This project changed while saving. Check the latest copy or choose another name.")
+            }
+            try Task.checkCancellation()
             _ = try files.replaceItemAt(url, withItemAt: package)
         }
     }

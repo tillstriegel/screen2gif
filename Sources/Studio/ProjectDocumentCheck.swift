@@ -39,10 +39,25 @@ func checkProjectDocuments(_ studio: Studio, source: Project, in folder: URL, im
     await studio.work?.value
     let unchanged = try Data(contentsOf: metadata)
     precondition(initial == unchanged && studio.error == nil)
+    guard var changed = try JSONSerialization.jsonObject(with: initial) as? [String: Any] else {
+        throw MediaError("The saved project is not a JSON object.")
+    }
+    changed["title"] = "Updated elsewhere"
+    let newer = try JSONSerialization.data(withJSONObject: changed)
+    var wroteNewer = false
+    do {
+        try await ProjectDocument.Destination(package).save(sample) { _ in
+            if !wroteNewer { wroteNewer = (try? newer.write(to: metadata, options: .atomic)) != nil }
+        }
+    } catch is MediaError {}
+    guard wroteNewer, try Data(contentsOf: metadata) == newer else {
+        throw MediaError("The save replaced a project that changed during the copy.")
+    }
+    try initial.write(to: metadata, options: .atomic)
     let extra = package.appendingPathComponent("Keep.txt")
     try Data("Keep this file".utf8).write(to: extra)
     do {
-        try await ProjectDocument.save(sample, to: package, progress: { _ in })
+        try await ProjectDocument.Destination(package).save(sample, progress: { _ in })
         preconditionFailure("Replaced a folder that contained an unrelated file.")
     } catch is MediaError {}
     let retained = try Data(contentsOf: metadata)

@@ -37,6 +37,7 @@ struct FileDetails: Equatable {
     let device: dev_t
     let inode: ino_t
     let modified: TimeInterval
+    let changed: TimeInterval
 }
 
 /// Read the file identity and size in one call. Do not follow links.
@@ -50,9 +51,13 @@ func fileDetails(_ url: URL) -> FileDetails? {
         case S_IFLNK: .typeSymbolicLink
         default: .typeUnknown
         }
-        let time = attributes.st_mtimespec
+        func seconds(_ time: timespec) -> TimeInterval {
+            Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
+        }
+        // Sync tools can preserve the modification date after a same-size edit.
         return FileDetails(type: type, size: attributes.st_size, device: attributes.st_dev,
-                           inode: attributes.st_ino, modified: Double(time.tv_sec) + Double(time.tv_nsec) / 1e9)
+                           inode: attributes.st_ino, modified: seconds(attributes.st_mtimespec),
+                           changed: seconds(attributes.st_ctimespec))
     }
 }
 

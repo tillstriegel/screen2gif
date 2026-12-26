@@ -157,10 +157,10 @@ extension Studio {
         let suffix = selectionOnly ? " – Selection" : ""
         let format: ExportFormat = if case .save(let choice) = action { choice } else { .gif }
         let name = BatchExport.filename(project.title) + suffix + "." + format.rawValue
-        let destination: URL?
+        let destination: ExportDestination?
         if case .save = action {
             guard let url = chooseDestination(name: name, type: format.contentType) else { return }
-            destination = url
+            destination = ExportDestination(url)
         } else {
             destination = nil
         }
@@ -181,8 +181,11 @@ extension Studio {
                     // cancellation once this final step has started.
                     work = nil
                     busy = MediaProgress("Saving \(format.title)")
-                    try await Task.detached { try file.save(to: destination) }.value
-                    didExport(file.result, url: destination, source: source)
+                    let saved = await destination.save(.media(file)) { url, error in
+                        retrySave(url, type: format.contentType, after: error)
+                    }
+                    if let saved { didExport(file.result, url: saved, source: source) }
+                    else { complete() }
                 } else {
                     var gif = PreviewFile(draft: file, name: name, source: source)
                     if case .copyGIF(let request) = action,
@@ -207,6 +210,16 @@ extension Studio {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    private func retrySave(_ url: URL, type: UTType, after error: Error) -> URL? {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t save “\(url.lastPathComponent)”"
+        alert.informativeText = "\(error.localizedDescription)\n\nYour export is ready. Choose another location to save it without exporting again."
+        alert.addButton(withTitle: "Save As…")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return chooseDestination(name: url.lastPathComponent, type: type)
+    }
+
     func saveProjectCopy(_ project: Project) {
         guard available, !cropping, markup?.drawing != true else { return }
         playback.pause()
@@ -222,12 +235,13 @@ extension Studio {
 
     func saveProjectCopy(_ project: Project, to url: URL) {
         guard available, !cropping, markup?.drawing != true else { return }
+        let destination = ProjectDocument.Destination(url)
         exportNotice = nil
         busy = MediaProgress("Saving project copy")
         work = Task {
             do {
                 try await withProgress { progress in
-                    try await ProjectDocument.save(project, to: url, progress: progress)
+                    try await destination.save(project, progress: progress)
                 }
                 exportNotice = ExportNotice(message: "Project copy saved")
                 complete()
@@ -241,12 +255,12 @@ extension Studio {
         let stamp = timecode(playback.position).replacingOccurrences(of: ":", with: "-")
         let name = "\(BatchExport.filename(project.title)) – Frame \(stamp).png"
         guard let url = chooseDestination(name: name, type: .png) else { return }
-        exportFrame(to: .file(url))
+        exportFrame(to: .file(ExportDestination(url)))
     }
 
     enum FrameDestination {
         case clipboard(ClipboardRequest)
-        case file(URL)
+        case file(ExportDestination)
     }
 
     func exportFrame(to destination: FrameDestination) {
@@ -265,10 +279,12 @@ extension Studio {
                 case .clipboard(let request):
                     let copied = try request.write(png, type: .png)
                     exportNotice = copied ? ExportNotice(message: "Frame copied as PNG") : .clipboardChanged
-                case .file(let url):
+                case .file(let destination):
                     busy = MediaProgress("Saving PNG")
-                    try await Task.detached { try png.write(to: url, options: .atomic) }.value
-                    exportNotice = ExportNotice(message: "Frame saved as PNG")
+                    let saved = await destination.save(.frame(png)) { url, error in
+                        retrySave(url, type: .png, after: error)
+                    }
+                    if saved != nil { exportNotice = ExportNotice(message: "Frame saved as PNG") }
                 }
                 complete()
             } catch { complete(error) }
@@ -284,7 +300,7 @@ extension Studio {
         guard let preview, let draft = preview.draft else { return }
         busy = MediaProgress("Saving GIF")
         do {
-            try await Task.detached { try draft.save(to: url) }.value
+            try await ExportDestination(url).write(.media(draft))
         } catch {
             busy = nil
             throw error
