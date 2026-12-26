@@ -40,6 +40,34 @@ struct MovieSequenceTests {
         return "\(channels[0]) \(channels[1]) \(channels[2])"
     }
 
+    @Test func drawnFramesKeepTheirOwnPixelsWhileTheEncoderRuns() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 208, height: 112, fps: 50, realTime: false)
+        defer { writer.cancel() }
+        let context = try #require(CGContext(data: nil, width: 144, height: 96, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for index in 0..<100 {
+            let red = index.isMultiple(of: 2)
+            context.setFillColor(red: red ? 1 : 0, green: 0, blue: red ? 0 : 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 144, height: 96))
+            let frame = try #require(context.makeImage())
+            try await writer.appendWhenReady(frame, whiteMargins: index.isMultiple(of: 3))
+        }
+        try await writer.finish()
+        let asset = AVURLAsset(url: url)
+        #expect(try await asset.load(.duration).seconds == 2)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for index in 0..<100 {
+            let frame = try await generator.image(at: CMTime(value: Int64(index), timescale: 50)).image
+            #expect(try pixel(frame, at: 104, 56) == (index.isMultiple(of: 2) ? "red" : "blue"))
+            #expect(try pixel(frame, at: 12, 56) == (index.isMultiple(of: 3) ? "white" : "black"))
+        }
+    }
+
     @Test(arguments: [false, true])
     func aJoinKeepsEditsAndCentersUnlikeShapes(white: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

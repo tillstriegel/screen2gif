@@ -96,8 +96,11 @@ public final class FrameWriter {
     func appendWhenReady(_ image: CGImage, whiteMargins: Bool = false) async throws {
         let buffer = try autoreleasepool {
             var result: CVPixelBuffer?
-            guard let pool = adaptor.pixelBufferPool,
-                  CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess,
+            // The encoder can recycle its pool on a different queue. Give each
+            // drawn frame its own storage until AVAssetWriter releases it.
+            let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+            guard CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA,
+                                      attributes, &result) == kCVReturnSuccess,
                   let result, CVPixelBufferLockBaseAddress(result, []) == kCVReturnSuccess else {
                 throw MediaError("Cannot allocate the movie frame.")
             }
