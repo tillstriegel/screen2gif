@@ -266,7 +266,12 @@ struct MarkupInspector: View {
                 .background(active ? Color.studio.opacity(0.14) : Color.secondary.opacity(0.065),
                             in: RoundedRectangle(cornerRadius: 7))
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
-            .contextMenu { arrange(mark) }
+            .contextMenu {
+                Button("Cut Mark") { studio.copyMark(mark, to: .general, cut: true) }
+                Button("Copy Mark") { studio.copyMark(mark, to: .general) }
+                Divider()
+                arrange(mark)
+            }
     }
 
     private func timingLabel(_ mark: Annotation) -> String {

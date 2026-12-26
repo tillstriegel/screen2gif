@@ -246,6 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         switch item.action {
         case #selector(openGuide), #selector(shortcutGuide): return session.phase == .idle
         case #selector(newSample): return studio.canCreateSample
+        case #selector(NSText.cut(_:)), #selector(NSText.copy(_:)):
+            return studio.canCopyMark && window?.isKeyWindow == true
         case #selector(NSText.paste(_:)):
             return studio.canPasteMedia && window?.isKeyWindow == true
         case #selector(findProject):
@@ -376,7 +378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func undoRecordingSplit() { session.undoSplit() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
-    // Text fields handle Paste first through the AppKit responder chain.
+    // Text fields handle these commands first through the AppKit responder chain.
+    @objc func cut(_ sender: Any?) { studio.copyMark(to: .general, cut: true) }
+    @objc func copy(_ sender: Any?) { studio.copyMark(to: .general) }
     @objc func paste(_ sender: Any?) { studio.pasteMedia(from: .general) }
     @objc func goToTime() { studio.openTime(.playhead) }
     @objc func selectRange() { studio.openTime(.selection) }

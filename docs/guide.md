@@ -85,6 +85,8 @@ Select a mark on the video or in the list. **At playhead** shows only marks visi
 
 Drag marks to move them, or use the arrow keys to move by one pixel and Shift-arrow for ten. Hold a key for one continuous move. Use **⌘D** to duplicate, **Delete** to remove, and **Arrange mark** to change the stacking order. Click **Done** or press Escape to return to the export controls.
 
+To reuse a mark, select it and press **⌘C** to copy or **⌘X** to cut. Choose a time range in this project or another one and press **⌘V**. The new mark lasts for the selected range. Its position scales with the source dimensions, so check the placement and timing of any covers. You can also paste a copied caption as plain text in another app.
+
 ## Preview and save
 
 1. Set **Export range** to **Timeline** or **Selection**. The duration shown is for one GIF play. A selection export leaves the other clips editable.

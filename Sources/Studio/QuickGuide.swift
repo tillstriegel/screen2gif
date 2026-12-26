@@ -78,6 +78,7 @@ struct ShortcutGroup: Identifiable {
 
     static let markup = ShortcutGroup(title: "Markup and crop", rows: [
         Row("Move one pixel", "Arrow keys"), Row("Move ten pixels", "⇧Arrows"),
+        Row("Cut mark", "⌘X"), Row("Copy mark", "⌘C"), Row("Paste mark into selection", "⌘V"),
         Row("Delete selected mark", "Delete"), Row("Apply crop", "Return"),
         Row("Exit markup or cancel crop", "Esc")
     ])

@@ -30,7 +30,7 @@ enum ImportPlan {
                 }
             }
         }
-        throw MediaError("Copy a screenshot, GIF, image or media file, then paste it here.")
+        throw MediaError("Copy a mark, screenshot, image or media file, then paste it here.")
     }
 }
 
@@ -137,8 +137,13 @@ extension Studio {
 
     func pasteMedia(from board: NSPasteboard) {
         guard canPasteMedia else { return }
-        do { beginImport(try .paste(from: board)) }
-        catch { report(error) }
+        do {
+            if let data = board.data(forType: CopiedMark.type) {
+                try pasteMark(data)
+            } else {
+                beginImport(try .paste(from: board))
+            }
+        } catch { report(error) }
     }
 
     func retryImports() {

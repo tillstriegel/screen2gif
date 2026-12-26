@@ -261,6 +261,52 @@ func checkMarkupSurface(_ studio: Studio) throws {
 }
 
 @MainActor
+func checkCopiedMarks(_ studio: Studio) throws {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let projects = studio.projects.filter { $0.timeline.crop == nil }
+    guard let source = projects.first, let target = projects.first(where: { $0.size != source.size }) else {
+        throw MediaError("The markup check needs two picture sizes.")
+    }
+
+    studio.select(source)
+    let corner = CGPoint(x: source.size.width / 2, y: source.size.height / 2)
+    var mark = Annotation(kind: .highlight, from: .zero, to: corner, color: .yellow)
+    mark.dimsBackground = true
+    studio.saveMark(mark)
+    studio.copyMark(to: board)
+    studio.select(target)
+    let range = (target.timeline.duration / 2)..<target.timeline.duration
+    studio.playback.selection = range
+    studio.playback.seek(0)
+    studio.pasteMedia(from: board)
+    guard let pasted = studio.selectedMark else { throw MediaError("The copied mark did not appear.") }
+    precondition(pasted.id != mark.id && pasted.dimsBackground && pasted.ranges == [range])
+    precondition(pasted.to == CGPoint(x: target.size.width / 2, y: target.size.height / 2))
+    precondition(studio.playback.position == range.lowerBound && studio.current!.validEdits)
+    studio.copyMark(to: board, cut: true)
+    precondition(studio.current!.timeline == target.timeline)
+    studio.undo()
+    precondition(studio.selectedMark == pasted)
+    studio.undo()
+    precondition(studio.current!.timeline == target.timeline)
+
+    studio.beginCrop()
+    studio.pasteMedia(from: board)
+    precondition(studio.current!.timeline == target.timeline && studio.cropping)
+    studio.cropping = false
+    board.clearContents()
+    board.setData(Data([0]), forType: CopiedMark.type)
+    studio.pasteMedia(from: board)
+    precondition(studio.error != nil && studio.current!.timeline == target.timeline && studio.work == nil)
+    studio.error = nil
+    studio.select(source)
+    studio.undo()
+    precondition(studio.current!.timeline == source.timeline)
+    print("Private mark copy, placement, timing, cut and independent undo passed")
+}
+
+@MainActor
 func checkTimelineZoom(_ studio: Studio) throws {
     let playback = studio.playback
     var timeline = Timeline(duration: 3)

@@ -93,7 +93,7 @@ extension Project {
         return project
     }
 
-    private static func validSize(_ size: CGSize) -> Bool {
+    static func validSize(_ size: CGSize) -> Bool {
         (2...65535).contains(size.width) && (2...65535).contains(size.height)
     }
 
@@ -111,9 +111,7 @@ extension Project {
         if let crop = timeline.crop, !Self.validSize(crop.size) || !bounds.contains(crop) { return false }
         var identifiers = Set<UUID>()
         for mark in timeline.annotations {
-            guard identifiers.insert(mark.id).inserted, mark.isValid,
-                  (0...size.width).contains(mark.from.x), (0...size.width).contains(mark.to.x),
-                  (0...size.height).contains(mark.from.y), (0...size.height).contains(mark.to.y),
+            guard identifiers.insert(mark.id).inserted, mark.isValid, mark.fits(in: size),
                   !mark.ranges.isEmpty else { return false }
             var end = 0.0
             for range in mark.ranges {
@@ -124,5 +122,12 @@ extension Project {
             }
         }
         return true
+    }
+}
+
+extension Annotation {
+    func fits(in size: CGSize) -> Bool {
+        (0...size.width).contains(from.x) && (0...size.width).contains(to.x) &&
+            (0...size.height).contains(from.y) && (0...size.height).contains(to.y)
     }
 }

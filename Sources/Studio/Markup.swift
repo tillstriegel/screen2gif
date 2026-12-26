@@ -124,8 +124,8 @@ extension Studio {
         if let saved = current?.timeline.annotations.first(where: { $0.id == mark.id }) { selectMark(saved) }
     }
 
-    func deleteMark() {
-        guard let mark = selectedMark, var timeline = current?.timeline else { return }
+    func deleteMark(_ item: Annotation? = nil) {
+        guard let mark = item ?? selectedMark, var timeline = current?.timeline else { return }
         timeline.removeAnnotation(mark.id)
         replace(timeline, at: playback.position, selection: playback.selection)
     }

@@ -166,6 +166,7 @@ func checkExportWorkflow() async {
         try await checkProjectDocuments(Studio(), source: project, in: folder, images: images)
         try await checkSampleProject(Studio())
         try await checkImageFolders(Studio(), in: folder.appendingPathComponent("Image exports"))
+        try checkCopiedMarks(Studio())
         exit(0)
     } catch {
         print("Export check failed: \(error)")
