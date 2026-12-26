@@ -39,6 +39,7 @@ public enum FFmpeg {
     private final class Command {
         let process = Process()
         let log: FileHandle
+        private let exited = DispatchSemaphore(value: 0)
 
         init(_ arguments: [String], input: Pipe? = nil) throws {
             guard let executable else {
@@ -54,19 +55,23 @@ public enum FFmpeg {
             process.arguments = ["-nostdin", "-loglevel", "error", "-y"] + arguments
             process.standardError = log
             process.standardOutput = FileHandle.nullDevice
+            process.terminationHandler = { [exited] _ in exited.signal() }
             if let input { process.standardInput = input }
             try process.run()
         }
 
         func stop() {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
+            guard process.isRunning else { return }
+            process.terminate()
+            // waitUntilExit() can stall in a worker's run loop after the
+            // encoder has exited. Bound the wait for cancellation as well.
+            _ = exited.wait(timeout: .now() + 2)
         }
 
         func wait() throws {
             while process.isRunning {
                 if Task.isCancelled { stop(); break }
-                Thread.sleep(forTimeInterval: 0.02)
+                if exited.wait(timeout: .now() + 0.02) == .success { break }
             }
             try Task.checkCancellation()
             guard process.terminationStatus == 0 else {

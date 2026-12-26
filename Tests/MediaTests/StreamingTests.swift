@@ -43,6 +43,27 @@ struct StreamingTests {
         }
     }
 
+    @Test func aCancelledEncoderCanBeRestarted() async throws {
+        guard FFmpeg.executable != nil else { return }
+        let arguments = ["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", "2x2",
+                         "-i", "pipe:0", "-f", "null", "-"]
+        let frame = Data(repeating: 255, count: 16)
+        let started = AsyncStream<Void>.makeStream()
+        let task = Task.detached {
+            defer { started.continuation.finish() }
+            try await FFmpeg.stream(arguments) { input in
+                try frame.withUnsafeBytes { try input.write($0.baseAddress!, count: $0.count) }
+                started.continuation.yield()
+                try await Task.sleep(for: .seconds(5))
+            }
+        }
+        for await _ in started.stream { task.cancel() }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        try await FFmpeg.stream(arguments) { input in
+            try frame.withUnsafeBytes { try input.write($0.baseAddress!, count: $0.count) }
+        }
+    }
+
     @Test func finalFrameIncludesOnlyTheRemainingTimeAndPause() {
         var settings = ExportSettings()
         settings.endPause = 0.25
