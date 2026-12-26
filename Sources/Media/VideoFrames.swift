@@ -55,22 +55,34 @@ extension MovieComposition {
             let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
             let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
             var latest: CGImage?
+            var pending: CMSampleBuffer?
             for index in 0..<count {
                 try Task.checkCancellation()
+                let time = CMTime(value: Int64(index), timescale: Int32(fps))
                 try autoreleasepool {
-                    // When upsampling, AVFoundation can extend the last sample.
-                    // Hold it only after a clean EOF.
-                    if reader.status == .reading, let sample = try watchdog.read({ output.copyNextSampleBuffer() }) {
+                    // The compositor can omit repeats, especially during slow
+                    // motion. Keep the current image until the next sample is due.
+                    while true {
+                        if pending == nil, reader.status == .reading {
+                            pending = try watchdog.read { output.copyNextSampleBuffer() }
+                        }
+                        guard let sample = pending else {
+                            if reader.status == .cancelled { throw FrameReadTimeout() }
+                            guard reader.status == .completed else {
+                                throw reader.error ?? MediaError("The movie ended before the selected range.")
+                            }
+                            break
+                        }
+                        let timestamp = sample.presentationTimeStamp
+                        if timestamp > time && latest != nil { break }
+                        pending = nil
                         var frame: CGImage?
                         guard let buffer = sample.imageBuffer,
                               VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
                               let frame else { throw MediaError("Cannot read a video frame.") }
                         // Small untagged videos can inherit an NTSC profile.
                         latest = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
-                    } else if reader.status == .cancelled {
-                        throw FrameReadTimeout()
-                    } else if reader.status != .completed {
-                        throw reader.error ?? MediaError("The movie ended before the selected range.")
+                        if timestamp >= time { break }
                     }
                 }
                 guard let image = latest else { throw MediaError("No video frames in the selected range.") }
