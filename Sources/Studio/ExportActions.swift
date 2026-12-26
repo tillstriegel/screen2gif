@@ -2,15 +2,38 @@ import AppKit
 import Media
 import UniformTypeIdentifiers
 
+/// Map the picture on screen back to its time in the edited project.
+/// The end pause changes the last delay, not the source position.
+struct PreviewSource {
+    let start: Double
+    let samples: Int
+    let fps: Int
+    let direction: ExportDirection
+
+    func time(for frame: Int, count: Int) -> Double? {
+        guard fps > 0, samples > 0, count == direction.frameCount(for: samples),
+              (0..<count).contains(frame) else { return nil }
+        let index: Int
+        switch direction {
+        case .forward: index = frame
+        case .reverse: index = samples - 1 - frame
+        case .bounce: index = frame < samples ? frame : count - frame
+        }
+        return start + Double(index) / Double(fps)
+    }
+}
+
 struct PreviewFile: Identifiable {
     let url: URL
     let name: String
     let draft: EncodedMedia?
+    let source: PreviewSource?
     var id: URL { url }
 
-    init(draft: EncodedMedia, name: String) {
+    init(draft: EncodedMedia, name: String, source: PreviewSource? = nil) {
         self.draft = draft
         self.name = name
+        self.source = source
         url = draft.url
     }
 
@@ -18,6 +41,7 @@ struct PreviewFile: Identifiable {
         self.url = url
         name = url.lastPathComponent
         draft = nil
+        source = nil
     }
 
     @MainActor
@@ -31,6 +55,12 @@ struct PreviewFile: Identifiable {
 }
 
 extension Studio {
+    func editPreviewFrame(_ frame: Int, count: Int) {
+        guard let time = preview?.source?.time(for: frame, count: count) else { return }
+        preview = nil
+        playback.seek(time)
+    }
+
     var canExportFrame: Bool {
         available && !cropping && markup?.drawing != true && current != nil
     }
@@ -62,6 +92,7 @@ extension Studio {
             timeline = project.timeline
         }
         let video = action == .mp4
+        let start = selectionOnly ? playback.selection.lowerBound : 0
         let suffix = selectionOnly ? " – Selection" : ""
         let name = project.title + suffix + (video ? ".mp4" : ".gif")
         let destination: URL?
@@ -94,7 +125,10 @@ extension Studio {
                     exportNotice = "GIF copied · \(size)"
                     complete()
                 } else {
-                    preview = PreviewFile(draft: file, name: name)
+                    let settings = file.result.settings
+                    let source = PreviewSource(start: start, samples: timeline.frameCount(fps: settings.fps),
+                                               fps: settings.fps, direction: settings.direction)
+                    preview = PreviewFile(draft: file, name: name, source: source)
                     complete()
                 }
             } catch { complete(error) }

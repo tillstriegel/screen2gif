@@ -91,7 +91,10 @@ func checkExportWorkflow() async {
         studio.export(.previewGIF)
         await studio.work?.value
         let retainedSheet = studio.preview!
-        studio.preview = nil
+        studio.editPreviewFrame(8, count: 15)
+        precondition(studio.preview == nil && studio.playback.position == 1.3)
+        precondition(studio.playback.selection == 0.5..<2 && studio.selectionOnly)
+        studio.playback.seek(1.25)
         precondition(!files.fileExists(atPath: retainedSheet.url.path) && studio.current?.lastExport == export)
         studio.holdFrame(adding: 10)
         precondition(studio.playback.selection == 1..<11.5 && studio.selectionOnly)

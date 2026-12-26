@@ -7,6 +7,8 @@ public actor GIFFrames {
     public nonisolated let size: CGSize
     public nonisolated let bytes: Int
     public nonisolated let delays: [Double]
+    public nonisolated let starts: [Double]
+    public nonisolated let duration: Double
     public nonisolated let playCount: Int
     private let source: CGImageSource
 
@@ -29,6 +31,25 @@ public actor GIFFrames {
             let frame = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
             return ImportMedia.animationDelay(in: frame) ?? 0.1
         }
+        // GIF times are in hundredths. Accumulating seconds would put some
+        // exact boundaries just beyond the corresponding slider position.
+        var ticks = 0
+        starts = delays.map { delay in
+            defer { ticks += max(1, Int((delay * 100).rounded())) }
+            return Double(ticks) / 100
+        }
+        duration = Double(ticks) / 100
+    }
+
+    public nonisolated func frameIndex(at seconds: Double) -> Int {
+        var low = 0
+        var high = starts.count
+        while low + 1 < high {
+            let middle = (low + high) / 2
+            if starts[middle] <= seconds { low = middle }
+            else { high = middle }
+        }
+        return low
     }
 
     public func image(at index: Int) throws -> CGImage {

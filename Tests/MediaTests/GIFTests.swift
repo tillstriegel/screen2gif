@@ -52,6 +52,13 @@ struct GIFTests {
         #expect(gif.size == size)
         #expect(gif.playCount == (loop == 0 ? 0 : loop < 0 ? 1 : loop + 1))
         #expect(gif.delays == [0.02, 0.02, 0.02, 0.02, 0.02, 3.12])
+        #expect(gif.starts == [0, 0.02, 0.04, 0.06, 0.08, 0.1])
+        #expect(gif.duration == 3.22)
+        #expect(gif.frameIndex(at: 0) == 0)
+        #expect(gif.frameIndex(at: 0.0999) == 4)
+        #expect(gif.frameIndex(at: 0.1) == 5)
+        #expect(gif.frameIndex(at: 2) == 5)
+        #expect(gif.frameIndex(at: gif.duration) == 5)
         // The preview also seeks backwards and jumps between non-adjacent frames.
         for index in [5, 2, 0, 3, 1, 4] {
             let actual = try await gif.image(at: index)
