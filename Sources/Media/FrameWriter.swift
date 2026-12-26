@@ -10,6 +10,7 @@ public final class FrameWriter {
     public var duration: Double { Double(frames) / Double(fps) }
 
     public init(url: URL, width: Int, height: Int, fps: Int, realTime: Bool = true) throws {
+        guard fps > 0, fps <= Int(Int32.max / 600) else { throw MediaError("Check the movie frame rate.") }
         self.fps = Int32(fps)
         let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         writer = try AVAssetWriter(outputURL: url, fileType: type)
@@ -36,6 +37,11 @@ public final class FrameWriter {
         ]
         input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = realTime
+        // The default 600 Hz clock cannot represent rates such as 29 fps.
+        if 600 % fps != 0 {
+            input.mediaTimeScale = 600 * self.fps
+            writer.movieTimeScale = input.mediaTimeScale
+        }
         let attributes: [String: Any] = [
             kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
@@ -57,15 +63,18 @@ public final class FrameWriter {
         return true
     }
 
-    private func write(_ buffer: CVPixelBuffer, at index: Int64) throws {
+    private func write(_ buffer: CVPixelBuffer, at index: Int64, holdingFor ticks: Int64 = 1) throws {
         guard adaptor.append(buffer, withPresentationTime: CMTime(value: index, timescale: fps)) else {
             throw writer.error ?? MediaError("Cannot write a video frame.")
         }
-        frames = index + 1
+        frames = index + ticks
     }
 
     /// Imports must wait for the encoder. Live capture can skip a frame instead.
-    public func appendWhenReady(_ buffer: CVPixelBuffer, at index: Int64? = nil) async throws {
+    public func appendWhenReady(_ buffer: CVPixelBuffer, at index: Int64? = nil, holdingFor ticks: Int64 = 1) async throws {
+        guard ticks > 0, (index ?? frames) >= frames, (index ?? frames) <= Int64.max - ticks else {
+            throw MediaError("Check the duration of the image frame.")
+        }
         let deadline = ContinuousClock.now + .seconds(30)
         while !input.isReadyForMoreMediaData {
             guard writer.status == .writing else { throw writer.error ?? MediaError("Cannot write the movie.") }
@@ -73,7 +82,7 @@ public final class FrameWriter {
             try await Task.sleep(for: .milliseconds(5))
         }
         try Task.checkCancellation()
-        try write(buffer, at: index ?? frames)
+        try write(buffer, at: index ?? frames, holdingFor: ticks)
     }
 
     func appendWhenReady(_ image: CGImage) async throws {

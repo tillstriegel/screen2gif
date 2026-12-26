@@ -49,7 +49,7 @@ func checkNativeMedia() async throws {
     let source = dir.appendingPathComponent("source.mov")
     try await ImportMedia.convert(images, to: source, imageFPS: 2, engine: .builtIn)
     let size = CGSize(width: 164, height: 100)
-    try await checkMovie(source, size: size, fps: 30, seconds: 1.5)
+    try await checkMovie(source, size: size, fps: 2, seconds: 1.5)
 
     var timeline = Timeline(duration: 1.5)
     timeline.apply(.speed(2), to: 0.5..<1)
@@ -100,7 +100,8 @@ func checkNativeMedia() async throws {
     try await checkMovie(fromMovie, size: mp4Size, fps: 30, seconds: 1)
     let fromGIF = dir.appendingPathComponent("gif-import.mov")
     try await ImportMedia.convert([gif], to: fromGIF, imageFPS: 5, engine: .builtIn)
-    try await checkMovie(fromGIF, size: CGSize(width: 92, height: 22), fps: 30, seconds: 1.25)
+    // At 15 fps the GIF alternates six and seven hundredths per frame.
+    try await checkMovie(fromGIF, size: CGSize(width: 92, height: 22), fps: 1 / 0.06, seconds: 1.25)
     print("Built-in MP4, silent movie import and GIF reimport passed")
 
     var highRate = ExportSettings()

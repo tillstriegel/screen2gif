@@ -61,7 +61,9 @@ public struct MovieComposition {
             let duration = end - cursor
             guard duration > .zero else { continue }
             let start = try boundary(clip.start)
-            let stop = try boundary(clip.start + clip.length)
+            // Rounding past the source by a fraction of a tick can make
+            // AVFoundation append an extra black frame (for example at 29 fps).
+            let stop = min(range.duration, try boundary(clip.start + clip.length))
             let length = max(CMTime(value: 1, timescale: scale), stop - start)
             try output.insertTimeRange(CMTimeRange(start: range.start + start, duration: length), of: input, at: cursor)
             if duration != length {

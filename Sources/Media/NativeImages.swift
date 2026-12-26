@@ -3,27 +3,24 @@ import CoreImage
 import ImageIO
 
 extension ImportMedia {
-    /// Normalize stills and animated GIFs to the same 30 fps editing copy as movie imports.
-    static func importImages(_ files: [URL], animated: Bool, imageFPS: Int, to destination: URL) async throws {
+    /// Keep a sample for every image. GIF delays are whole hundredths of a second.
+    static func importImages(_ files: [URL], animated: Bool, imageFPS: Int, to destination: URL,
+                             engine: MediaEngine) async throws {
         let context = CIContext(options: [.cacheIntermediates: false])
         let color = CGColorSpace(name: CGColorSpace.sRGB)!
         var writer: FrameWriter?
         var size = CGSize.zero
-        var seconds = 0.0
-        var frame = 0
+        let rate = animated ? 100 : imageFPS
         defer { writer?.cancel() }
 
         for url in files {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-                throw MediaError("Cannot read \(url.lastPathComponent).")
-            }
+            try Task.checkCancellation()
+            let source = try imageSource(url, useFFmpeg: !animated && engine == .ffmpeg)
             let count = animated ? CGImageSourceGetCount(source) : 1
             for index in 0..<count {
                 try Task.checkCancellation()
                 let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                seconds += animated ? GIFFrames.delay(in: info) : 1 / Double(imageFPS)
-                let end = max(1, Int((seconds * 30).rounded()))
-                guard end > frame else { continue }
+                let ticks = animated ? max(1, Int64((GIFFrames.delay(in: info) * 100).rounded())) : 1
                 let buffer = try autoreleasepool {
                     guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else {
                         throw MediaError("Cannot decode \(url.lastPathComponent).")
@@ -35,7 +32,7 @@ extension ImportMedia {
                     let width = Int(ceil(size.width / 2)) * 2
                     let height = Int(ceil(size.height / 2)) * 2
                     if writer == nil {
-                        writer = try FrameWriter(url: destination, width: width, height: height, fps: 30, realTime: false)
+                        writer = try FrameWriter(url: destination, width: width, height: height, fps: rate, realTime: false)
                     }
                     var pixelBuffer: CVPixelBuffer?
                     let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
@@ -48,13 +45,27 @@ extension ImportMedia {
                     return pixelBuffer
                 }
                 guard let writer else { throw MediaError("Cannot create the image sequence.") }
-                while frame < end {
-                    try await writer.appendWhenReady(buffer)
-                    frame += 1
-                }
+                try await writer.appendWhenReady(buffer, holdingFor: ticks)
             }
         }
         guard let writer else { throw MediaError("This image has no frames.") }
         try await writer.finish()
+    }
+
+    /// Decode mixed sequences one file at a time. A concatenated stream can
+    /// treat the entire sequence as the codec of the first picture.
+    private static func imageSource(_ url: URL, useFFmpeg: Bool) throws -> CGImageSource {
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 {
+            return source
+        }
+        guard useFFmpeg else { throw MediaError("Cannot read \(url.lastPathComponent).") }
+        let png = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: png) }
+        try FFmpeg.run(["-i", url.path, "-frames:v", "1", png.path])
+        let data = try Data(contentsOf: png)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw MediaError("Cannot decode \(url.lastPathComponent).")
+        }
+        return source
     }
 }
