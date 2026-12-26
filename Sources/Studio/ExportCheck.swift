@@ -519,6 +519,10 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
     }
     playback.show(full)
     print("Progressive thumbnails follow the most recent zoom and pan")
+    playback.mark(1.0 / 120, start: false)
+    guard playback.selection == 0..<(1.0 / 120) else {
+        throw MediaError("Setting Out for a 120 fps frame changed its length to \(playback.selection.upperBound).")
+    }
     playback.selection = 0.25..<0.65
     playback.loop = false
     playback.toggle(selectionOnly: true)

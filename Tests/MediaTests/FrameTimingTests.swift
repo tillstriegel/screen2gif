@@ -267,6 +267,21 @@ struct FrameTimingTests {
         }
     }
 
+    @Test func seekingJustBeforeAFrameBoundaryKeepsThePreviousPicture() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 30, frames: 6)
+        let movie = try await MovieComposition(source: url)
+        let reader = AVAssetImageGenerator(asset: movie.asset)
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        let next = 1.0 / 30
+        let before = try await reader.image(at: (next - 0.00001).frameTime)
+        let after = try await reader.image(at: next.frameTime)
+        #expect(try channel(before.image) == 0)
+        #expect(try channel(after.image) == 1)
+    }
+
     @Test func steppingShowsTheIntendedPixelsAtFractionalSpeeds() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }

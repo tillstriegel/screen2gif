@@ -2,6 +2,20 @@ import SwiftUI
 import AVFoundation
 import Media
 
+private let editTick = CMTime(value: 1, timescale: MovieComposition.editTimeScale)
+
+extension Double {
+    var mediaTime: CMTime {
+        let scale = MovieComposition.editTimeScale
+        guard let ticks = Int64(exactly: (self * Double(scale)).rounded()) else { return .zero }
+        return CMTime(value: ticks, timescale: scale)
+    }
+
+    // Use the composition clock so seeking just before a boundary does
+    // not cross it. At a boundary, step one tick into the new picture.
+    var frameTime: CMTime { self > 0 ? mediaTime + editTick : .zero }
+}
+
 @MainActor
 final class Playback: ObservableObject {
     let player = AVPlayer()
@@ -139,7 +153,7 @@ final class Playback: ObservableObject {
         position = min(max(0, time), duration)
         pendingSeek = position
         if reveal { revealPlayhead() }
-        let last = max(CMTime.zero, duration.mediaTime - CMTime(value: 1, timescale: 60_000))
+        let last = max(CMTime.zero, duration.mediaTime - editTick)
         player.seek(to: min(position.frameTime, last), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
@@ -162,16 +176,15 @@ final class Playback: ObservableObject {
     func mark(_ seconds: Double, start: Bool) {
         guard seconds.isFinite, duration > 0 else { return }
         pause()
-        let gap = min(1.0 / 60, duration)
+        let time = min(duration, max(0, seconds))
         if start {
-            let t = max(0, min(seconds, selection.upperBound - gap))
-            selection = t..<selection.upperBound
-            seek(t)
+            guard selection.upperBound - time > 0.00001 else { return }
+            selection = time..<selection.upperBound
         } else {
-            let t = min(duration, max(seconds, selection.lowerBound + gap))
-            selection = selection.lowerBound..<t
-            seek(t)
+            guard time - selection.lowerBound > 0.00001 else { return }
+            selection = selection.lowerBound..<time
         }
+        seek(time)
     }
 
     func pause() {

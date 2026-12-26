@@ -69,7 +69,7 @@ public struct MovieComposition {
         let mediaStart = segments?.first(where: { !$0.isEmpty })?.timeMapping.source.start ?? range.start
         stepper = FrameStepper(track: input, start: mediaStart, fps: fps ?? 30, timeline: edits)
         annotations = edits.annotations
-        // Keep sub-frame edits more precise than the 60,000 Hz player clock.
+        // Use the same clock for cuts, playback and export.
         let scale = Self.editTimeScale
         func boundary(_ seconds: Double) throws -> CMTime {
             // CMTime(seconds:) can truncate 0.02199999999999999 by one tick.
