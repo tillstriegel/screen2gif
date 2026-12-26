@@ -92,7 +92,7 @@ To reuse a mark, select it and press **⌘C** to copy or **⌘X** to cut. Choose
 ## Preview and save
 
 1. Set **Export range** to **Timeline** or **Selection**. The duration shown is for one GIF play. A selection export leaves the other clips editable.
-2. Set the width and frame rate. **Original** keeps the picture at full resolution. Turn on **Background** to add padding, color, rounded corners, or a shadow. Choose a **Canvas** ratio such as **1:1** or **9:16** to fit the picture without cropping. **Automatic** follows the padded picture. **Direction** can play forward, in reverse, or back and forth with **Bounce**.
+2. Set the width and frame rate. **Original** keeps the picture at full resolution. Turn on **Background** to add padding, color, rounded corners, or a shadow. Choose a **Canvas** ratio such as **1:1** or **9:16** to fit the picture without cropping. **Automatic** follows the padded picture. Use **Fit to Size** to set a maximum width, height, or both. The preview shows the resulting dimensions, including any background. **Direction** can play forward, in reverse, or back and forth with **Bounce**.
 3. Press **⌘P** for a GIF preview. Check the file size and frame count. Use Space to pause, arrows to step, and **100%** to see a GIF pixel at screen resolution. Preview speed does not affect the file.
 4. Turn on **Compare** and drag the divider to compare compression with the edited frame. **Edit This Frame** returns to the matching picture in the editor.
 5. Drag the GIF title into another app, open the Share menu, press **⌘C** to copy, or click **Save GIF**. **⌘E** in the editor exports a GIF directly.

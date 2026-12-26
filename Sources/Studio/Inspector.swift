@@ -33,6 +33,7 @@ struct SizeLimitFormat: ParseableFormatStyle, ParseStrategy {
 struct Inspector: View {
     @ObservedObject var studio: Studio
     let project: Project
+    @State private var fitting = false
     private var settings: ExportSettings { project.settings }
     private var output: CGSize { settings.outputSize(for: project.contentSize) }
 
@@ -117,7 +118,18 @@ struct Inspector: View {
         let spacing: CGFloat = tight ? 4 : (compact ? 7 : 12)
         return ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                section("Dimensions")
+                HStack {
+                    section("Dimensions")
+                    Spacer()
+                    Button("Fit to Size…") { fitting = true }
+                        .buttonStyle(.borderless)
+                        .help("Set a maximum width, height, or both")
+                        .popover(isPresented: $fitting) {
+                            ExportSize(project: project) { width in
+                                studio.update(id: project.id) { $0.settings.width = width }
+                            }
+                        }
+                }
                 HStack {
                     TextField("Width", value: binding(\.width), format: .number.grouping(.never))
                         .monospacedDigit().frame(width: 66)
