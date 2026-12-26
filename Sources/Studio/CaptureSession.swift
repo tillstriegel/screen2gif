@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import ScreenCaptureKit
 import Media
 
@@ -7,6 +8,7 @@ final class CaptureSession: ObservableObject {
     enum Phase { case idle, selecting, countdown, starting, recording, paused, finishing }
     @Published var phase = Phase.idle
     @Published var seconds = 0.0
+    @Published private(set) var pausedForSleep = false
     @Published var countdown = 0
     @Published var options = CaptureOptions() {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "capture") }
@@ -18,13 +20,28 @@ final class CaptureSession: ObservableObject {
     private var control: NSPanel?
     private var draft: RecordingDraft?
     private var countdownTask: Task<Void, Never>?
+    private var sleepObserver: AnyCancellable?
     var active: Bool { phase == .recording || phase == .paused }
 
-    init() {
+    init(notifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         if let data = UserDefaults.standard.data(forKey: "capture"),
            let saved = try? JSONDecoder().decode(CaptureOptions.self, from: data) {
             options = saved
         }
+        sleepObserver = notifications.publisher(for: NSWorkspace.screensDidSleepNotification)
+            .merge(with: notifications.publisher(for: NSWorkspace.willSleepNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.pauseForSleep() }
+    }
+
+    /// A sleeping display can keep sending idle events. Do not record a
+    /// frozen image or restart automatically when someone wakes the Mac.
+    private func pauseForSleep() {
+        if phase == .countdown { stop(); return }
+        guard phase == .starting || phase == .recording else { return }
+        pausedForSleep = true
+        recorder?.setPaused(true)
+        if phase == .recording { phase = .paused }
     }
 
     func select(_ mode: CaptureMode) {
@@ -110,7 +127,7 @@ final class CaptureSession: ObservableObject {
                     else { self.stop(problem: error) }
                 }
                 try await capture.begin()
-                phase = .recording
+                phase = pausedForSleep ? .paused : .recording
                 if let startFailure { stop(problem: startFailure) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -140,6 +157,7 @@ final class CaptureSession: ObservableObject {
     func pause() {
         guard active else { return }
         let pause = phase == .recording
+        pausedForSleep = false
         recorder?.setPaused(pause)
         phase = pause ? .paused : .recording
     }
@@ -152,6 +170,7 @@ final class CaptureSession: ObservableObject {
         }
         guard active, let recorder, let draft else { return }
         phase = .finishing
+        pausedForSleep = false
         Task {
             do {
                 if discard || restart {
@@ -186,6 +205,7 @@ final class CaptureSession: ObservableObject {
         lastTarget = nil
         draft = nil
         countdownTask = nil
+        pausedForSleep = false
         phase = .idle
         studio?.show()
     }
@@ -200,15 +220,23 @@ struct RecordingControls: View {
                 Text("Starting in \(session.countdown)").fontWeight(.medium)
                 Button("Cancel") { session.stop() }
             } else if session.active {
-                Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
+                VStack(spacing: 0) {
+                    if session.phase == .paused {
+                        Text(session.pausedForSleep ? "Paused for sleep" : "Paused")
+                            .font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                    }
+                    Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
+                }
                 Button { session.pause() } label: {
                     Image(systemName: session.phase == .paused ? "play.fill" : "pause.fill")
-                }.help("Pause or resume")
-                Button { session.stop() } label: { Image(systemName: "stop.fill") }.help("Stop and edit")
+                }.accessibilityLabel(session.phase == .paused ? "Resume" : "Pause").help("Pause or resume")
+                Button { session.stop() } label: { Image(systemName: "stop.fill") }
+                    .accessibilityLabel("Stop and edit").help("Stop and edit")
                 Menu {
                     Button("Discard and restart", role: .destructive) { session.stop(restart: true) }
                     Button("Discard recording", role: .destructive) { session.stop(discard: true) }
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("Recording options")
             } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
         }.buttonStyle(.plain).padding(.horizontal, 16).frame(width: 252, height: 48)
             .background(.ultraThickMaterial, in: Capsule()).environment(\.colorScheme, .dark)

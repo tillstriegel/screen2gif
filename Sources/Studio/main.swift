@@ -52,11 +52,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         status.menu = tray
         if let button = status.button { _ = MenuDrop(button: button, studio: studio) }
         phaseObserver = session.$phase.sink { [weak self] phase in
-            let symbol = phase == .idle ? "rectangle.dashed.badge.record" : "record.circle.fill"
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "screen2gif")
+            let symbol = phase == .idle ? "rectangle.dashed.badge.record" :
+                (phase == .paused ? "pause.circle.fill" : "record.circle.fill")
+            let description = phase == .paused ? "screen2gif paused" : "screen2gif"
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
                 ?? NSImage(systemSymbolName: "record.circle", accessibilityDescription: "screen2gif")
             self?.status.button?.image = image
-            self?.status.button?.contentTintColor = phase == .idle ? nil : .systemRed
+            self?.status.button?.contentTintColor = phase == .idle ? nil : (phase == .paused ? .systemOrange : .systemRed)
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.window.isKeyWindow, self.window.attachedSheet == nil,

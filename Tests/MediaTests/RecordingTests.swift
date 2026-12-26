@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import Foundation
 import Testing
 @testable import Media
@@ -7,6 +8,35 @@ import Testing
 struct RecordingTests {
     private let files = FileManager.default
     private var folder: URL { files.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
+
+    @Test @MainActor func sleepPausesRecordingUntilAnExplicitResume() async {
+        let notices = NotificationCenter()
+        let session = CaptureSession(notifications: notices)
+        func notify(_ name: Notification.Name) async {
+            notices.post(name: name, object: nil)
+            await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        }
+        session.phase = .countdown
+        await notify(NSWorkspace.screensDidSleepNotification)
+        #expect(session.phase == .idle)
+        session.phase = .recording
+        await notify(NSWorkspace.willSleepNotification)
+        #expect(session.phase == .paused)
+        #expect(session.pausedForSleep)
+        await notify(NSWorkspace.screensDidSleepNotification)
+        await notify(NSWorkspace.didWakeNotification)
+        #expect(session.phase == .paused)
+        session.pause()
+        #expect(session.phase == .recording)
+        #expect(!session.pausedForSleep)
+        session.pause()
+        await notify(NSWorkspace.screensDidSleepNotification)
+        #expect(session.phase == .paused)
+        #expect(!session.pausedForSleep)
+        session.phase = .finishing
+        await notify(NSWorkspace.willSleepNotification)
+        #expect(session.phase == .finishing)
+    }
 
     @Test func checkStorageBeforeCaptureAndOncePerActiveSecond() throws {
         var sizes: [Int?] = [nil, 800_000_000, 63_000_000]
