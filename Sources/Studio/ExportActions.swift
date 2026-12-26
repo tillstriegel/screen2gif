@@ -1,0 +1,126 @@
+import AppKit
+import Media
+import UniformTypeIdentifiers
+
+struct PreviewFile: Identifiable {
+    let url: URL
+    let name: String
+    let draft: EncodedMedia?
+    var id: URL { url }
+
+    init(draft: EncodedMedia, name: String) {
+        self.draft = draft
+        self.name = name
+        url = draft.url
+    }
+
+    init(saved url: URL) {
+        self.url = url
+        name = url.lastPathComponent
+        draft = nil
+    }
+
+    @MainActor
+    func copyGIF(to pasteboard: NSPasteboard) throws {
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        pasteboard.clearContents()
+        guard pasteboard.setData(data, forType: NSPasteboard.PasteboardType(UTType.gif.identifier)) else {
+            throw MediaError("Cannot copy this GIF to the clipboard.")
+        }
+    }
+}
+
+extension Studio {
+    var canExport: Bool {
+        guard available, !cropping, let project = current else { return false }
+        let width = Int(project.timeline.crop?.width ?? project.size.width)
+        return project.settings.width >= 2 && project.settings.width <= width
+    }
+
+    func previewLastExport(_ url: URL) {
+        guard available else { return }
+        playback.pause()
+        preview = PreviewFile(saved: url)
+    }
+
+    enum ExportAction { case previewGIF, gif, mp4 }
+
+    func export(_ action: ExportAction) {
+        guard canExport, let project = current else { return }
+        playback.pause()
+        let timeline: Timeline
+        if selectionOnly {
+            guard let excerpt = project.timeline.excerpt(playback.selection) else {
+                error = "Select a longer range on the timeline."
+                return
+            }
+            timeline = excerpt
+        } else {
+            timeline = project.timeline
+        }
+        let video = action == .mp4
+        let suffix = selectionOnly ? " – Selection" : ""
+        let name = project.title + suffix + (video ? ".mp4" : ".gif")
+        let destination: URL?
+        if action == .previewGIF {
+            destination = nil
+        } else {
+            guard let url = chooseDestination(name: name, video: video) else { return }
+            destination = url
+        }
+        let engine = mediaEngine
+        busy = action == .previewGIF ? "Preparing GIF preview" : "Preparing export"
+        work = Task.detached {
+            do {
+                let file = try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
+                                                    settings: project.settings, video: video, engine: engine) { status in
+                    Task { @MainActor in if self.busy != nil { self.busy = status } }
+                }
+                try Task.checkCancellation()
+                if let destination {
+                    try file.save(to: destination)
+                    await self.didExport(file.result, url: destination)
+                } else {
+                    await self.showPreview(PreviewFile(draft: file, name: name))
+                }
+            } catch { await self.complete(error) }
+        }
+    }
+
+    private func chooseDestination(name: String, video: Bool) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [video ? .mpeg4Movie : .gif]
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = true
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func showPreview(_ file: PreviewFile) {
+        if work?.isCancelled == false { preview = file }
+        complete()
+    }
+
+    func savePreview() async throws {
+        guard let preview, let url = chooseDestination(name: preview.name, video: false) else { return }
+        try await savePreview(to: url)
+    }
+
+    func savePreview(to url: URL) async throws {
+        guard let draft = preview?.draft else { return }
+        busy = "Saving GIF"
+        do {
+            try await Task.detached { try draft.save(to: url) }.value
+        } catch {
+            busy = nil
+            throw error
+        }
+        self.preview = nil
+        didExport(draft.result, url: url)
+    }
+
+    private func didExport(_ result: ExportResult, url: URL) {
+        update { $0.lastExport = url }
+        exported = result
+        complete()
+    }
+}

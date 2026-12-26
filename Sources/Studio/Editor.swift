@@ -22,9 +22,9 @@ struct Editor: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Divider().frame(height: 15)
                 Button { studio.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(studio.undoStack.isEmpty).help("Undo edit (⌘Z)")
+                    .disabled(studio.cropping || studio.undoStack.isEmpty).help("Undo edit (⌘Z)")
                 Button { studio.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .disabled(studio.redoStack.isEmpty).help("Redo edit (⇧⌘Z)")
+                    .disabled(studio.cropping || studio.redoStack.isEmpty).help("Redo edit (⇧⌘Z)")
             }.padding(.horizontal, 18).frame(height: 48).buttonStyle(.borderless)
             ZStack {
                 Color.stage
@@ -36,14 +36,24 @@ struct Editor: View {
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 4).padding(18)
             }.clipped()
             HStack(spacing: 14) {
-                Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }.help("Previous frame (←)")
+                Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }
+                    .accessibilityLabel("Previous frame").help("Previous frame (←)")
                 Button { playback.toggle() } label: {
                     Image(systemName: playback.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 22)
                 }.help("Play or pause (Space)")
-                Button { step(1) } label: { Image(systemName: "forward.frame.fill") }.help("Next frame (→)")
+                Button { step(1) } label: { Image(systemName: "forward.frame.fill") }
+                    .accessibilityLabel("Next frame").help("Next frame (→)")
                 Text(timecode(playback.position)).fontWeight(.medium)
                 Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
                 Spacer()
+                Button { playback.toggle(selectionOnly: true) } label: {
+                    let title = playback.playingSelection ? "Pause selection" : "Play selection"
+                    let symbol = playback.playingSelection ? "pause.rectangle.fill" : "play.rectangle"
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: symbol).fixedSize()
+                        Image(systemName: symbol).accessibilityLabel(title)
+                    }
+                }.help("Play selection (⇧Space)").disabled(full)
                 Toggle(isOn: $playback.loop) { Image(systemName: "repeat") }
                     .toggleStyle(.button).help("Loop preview")
                 Button { studio.beginCrop() } label: { Label("Crop", systemImage: "crop") }
@@ -52,19 +62,19 @@ struct Editor: View {
             Divider()
             VStack(spacing: 12) {
                 if studio.cropping {
-                    HStack {
-                        Text("Drag on the video to crop").fontWeight(.medium)
-                        Spacer()
-                        Text("\(Int(studio.cropRect.width)) × \(Int(studio.cropRect.height))").monospacedDigit()
-                        Button("Reset") { studio.crop(nil) }
-                        Button("Cancel") { studio.cropping = false }
-                        Button("Apply") { studio.crop(studio.cropRect) }.buttonStyle(.borderedProminent)
-                            .disabled(studio.cropRect.width < 2 || studio.cropRect.height < 2)
-                    }
+                    CropControls(studio: studio)
                 } else {
-                    editBar
+                    GeometryReader { proxy in
+                        editBar.controlSize(proxy.size.width < 570 ? .small : .regular)
+                    }.frame(height: 24)
                 }
-                Filmstrip(playback: playback, timeline: project.timeline)
+                VStack(spacing: 7) {
+                    if project.timeline.clips.count > 1 && !studio.cropping {
+                        ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection)
+                            .padding(.horizontal, 6)
+                    }
+                    Filmstrip(playback: playback, timeline: project.timeline)
+                }
                 HStack {
                     endpoint(start: true)
                     Spacer()
@@ -74,7 +84,11 @@ struct Editor: View {
                     }
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
                         .buttonStyle(.link).disabled(full)
-                    Text(timecode(playback.selection.upperBound - playback.selection.lowerBound) + " selected")
+                    let duration = timecode(playback.selection.upperBound - playback.selection.lowerBound)
+                    ViewThatFits(in: .horizontal) {
+                        Text(duration + " selected").fixedSize()
+                        Text(duration).help("Selected duration")
+                    }
                     Spacer()
                     endpoint(start: false)
                 }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
@@ -85,6 +99,7 @@ struct Editor: View {
     private func endpoint(start: Bool) -> some View {
         HStack(spacing: 5) {
             Button(start ? "In" : "Out") { playback.mark(playback.position, start: start) }
+                .controlSize(.small).fixedSize()
                 .help(start ? "Set start at playhead (I)" : "Set end at playhead (O)")
             TextField("Seconds", value: Binding(get: {
                 start ? playback.selection.lowerBound : playback.selection.upperBound
@@ -99,16 +114,16 @@ struct Editor: View {
     var full: Bool { playback.selection == 0..<project.timeline.duration }
 
     var editBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button { studio.split() } label: { Image(systemName: "rectangle.split.2x1") }
-                .help("Split at playhead (⌘B)")
+                .accessibilityLabel("Split at playhead").help("Split at playhead (⌘B)")
                 .disabled(playback.position <= 0 || playback.position >= project.timeline.duration)
             Button { studio.edit(.cut) } label: { Label("Cut", systemImage: "scissors") }
                 .disabled(full).help("Remove the selection (Delete)")
             Button { studio.edit(.trim) } label: { Label("Trim", systemImage: "timeline.selection") }
                 .disabled(full).help("Keep only the selection")
             Button { studio.edit(.duplicate) } label: { Image(systemName: "plus.square.on.square") }
-                .help("Duplicate selection")
+                .accessibilityLabel("Duplicate selection").help("Duplicate selection")
             Menu {
                 Button("Move to start") { studio.edit(.moveToStart) }
                 Button("Move to end") { studio.edit(.moveToEnd) }
@@ -137,41 +152,6 @@ struct Editor: View {
     }
 }
 
-struct CropOverlay: View {
-    @Binding var rect: CGRect
-    let size: CGSize
-    var body: some View {
-        GeometryReader { proxy in
-            let scale = proxy.size.width / size.width
-            let area = rect.applying(CGAffineTransform(scaleX: scale, y: scale))
-            Canvas { context, viewSize in
-                var mask = Path(CGRect(origin: .zero, size: viewSize))
-                mask.addRect(area)
-                context.fill(mask, with: .color(.black.opacity(0.6)), style: FillStyle(eoFill: true))
-                context.stroke(Path(area), with: .color(.selectionMint), lineWidth: 2)
-                for i in 1...2 {
-                    var grid = Path()
-                    let x = area.minX + area.width * CGFloat(i) / 3
-                    let y = area.minY + area.height * CGFloat(i) / 3
-                    grid.move(to: CGPoint(x: x, y: area.minY))
-                    grid.addLine(to: CGPoint(x: x, y: area.maxY))
-                    grid.move(to: CGPoint(x: area.minX, y: y))
-                    grid.addLine(to: CGPoint(x: area.maxX, y: y))
-                    context.stroke(grid, with: .color(.white.opacity(0.5)), lineWidth: 0.5)
-                }
-            }.overlay {
-                DragSurface(changed: { drag in
-                guard abs(drag.translation.width) >= 1, abs(drag.translation.height) >= 1 else { return }
-                let start = drag.startLocation
-                let box = CGRect(origin: start, size: drag.translation).standardized
-                let pixels = box.applying(CGAffineTransform(scaleX: 1/scale, y: 1/scale)).integral
-                rect = pixels.intersection(CGRect(origin: .zero, size: size))
-                })
-            }
-        }
-    }
-}
-
 struct Filmstrip: View {
     @ObservedObject var playback: Playback
     let timeline: Timeline
@@ -197,9 +177,9 @@ struct Filmstrip: View {
                 }.clipShape(RoundedRectangle(cornerRadius: 7))
                 Color.black.opacity(0.65).frame(width: left)
                 Color.black.opacity(0.65).frame(width: max(0, width - right)).offset(x: right)
-                ForEach(timeline.clips.indices.dropFirst(), id: \.self) { i in
-                    let time = timeline.clips.prefix(i).reduce(0) { $0 + $1.duration }
-                    Rectangle().fill(.orange).frame(width: 2).offset(x: time / seconds * width)
+                let ranges = timeline.clipRanges
+                ForEach(ranges.indices.dropFirst(), id: \.self) { i in
+                    Rectangle().fill(.orange).frame(width: 2).offset(x: ranges[i].lowerBound / seconds * width)
                 }
                 RoundedRectangle(cornerRadius: 6).strokeBorder(Color.selectionMint, lineWidth: 3)
                     .frame(width: max(0, right - left)).offset(x: left)

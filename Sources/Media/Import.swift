@@ -1,22 +1,41 @@
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 public enum ImportMedia {
-    public static func convert(_ files: [URL], to destination: URL, imageFPS: Int) throws {
+    public static func convert(_ files: [URL], to destination: URL, imageFPS: Int,
+                               engine: MediaEngine = .preferred) async throws {
         guard let first = files.first else { throw MediaError("Select a movie or images.") }
-        let isImage = { (url: URL) in
-            CGImageSourceCreateWithURL(url as CFURL, nil) != nil
+        // ImageIO can create a lazy source for an MP4 even when it cannot decode a still.
+        func isStill(_ url: URL) -> Bool {
+            if let type = UTType(filenameExtension: url.pathExtension) {
+                if type.conforms(to: .movie) || type == .gif { return false }
+                if type.conforms(to: .image) { return true }
+            }
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+            return CGImageSourceGetCount(source) > 0
         }
-        let sequence = files.count > 1 || (isImage(first) && first.pathExtension.lowercased() != "gif")
+        let sequence = files.count > 1 || isStill(first)
+        guard (1...30).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 30 fps.") }
+        if sequence && !files.allSatisfy(isStill) {
+            throw MediaError("Choose videos or a sequence of still images.")
+        }
+        let ordered = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        if engine == .builtIn {
+            if sequence || first.pathExtension.lowercased() == "gif" {
+                try await importImages(ordered, animated: !sequence, imageFPS: imageFPS, to: destination)
+            } else {
+                let movie = try await MovieComposition(source: first)
+                let size = CGSize(width: ceil(movie.bounds.width / 2) * 2, height: ceil(movie.bounds.height / 2) * 2)
+                try await movie.writeMovie(to: destination, crop: CGRect(origin: .zero, size: size), size: size, fps: 30)
+            }
+            return
+        }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         var input: [String]
         if sequence {
-            guard files.allSatisfy(isImage) else {
-                throw MediaError("Choose one movie at a time, or select several images for a sequence.")
-            }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let ordered = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             var list = ""
             for (i, url) in ordered.enumerated() {
                 let name = "frame\(i).\(url.pathExtension.lowercased())"

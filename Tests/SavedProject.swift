@@ -8,12 +8,12 @@ private struct SavedProject: Decodable {
     let settings: ExportSettings
 }
 
-func checkSavedProject(directory: URL, output: URL) throws {
+func checkSavedProject(directory: URL, output: URL, engine: MediaEngine) async throws {
     let json = try Data(contentsOf: directory.appendingPathComponent("Project.json"))
     let project = try JSONDecoder().decode(SavedProject.self, from: json)
-    let result = try Export.render(source: directory.appendingPathComponent("Source.mov"),
+    let result = try await Export.render(source: directory.appendingPathComponent("Source.mov"),
                                    size: project.size, timeline: project.timeline,
-                                   settings: project.settings, destination: output)
+                                   settings: project.settings, destination: output, engine: engine)
     guard let source = CGImageSourceCreateWithURL(output as CFURL, nil) else {
         throw MediaError("No GIF exported")
     }

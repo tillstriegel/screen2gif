@@ -3,7 +3,7 @@ import Combine
 import Media
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSMenuItemValidation {
     private lazy var studio = Studio()
     private var window: NSWindow!
     private var status: NSStatusItem!
@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        if CommandLine.arguments.contains("--check-export") {
+            Task { await checkExportWorkflow() }
+            return
+        }
         if CommandLine.arguments.contains("--check-recording") {
             Task { await checkRecording() }
             return
@@ -60,15 +64,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                   self.studio.available, event.modifierFlags.intersection([.command, .option, .control]).isEmpty
             else { return event }
             let playback = self.studio.playback
+            if self.studio.cropping {
+                let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+                let rect = self.studio.cropRect
+                switch event.keyCode {
+                case 123: self.studio.positionCrop(rect.offsetBy(dx: -step, dy: 0))
+                case 124: self.studio.positionCrop(rect.offsetBy(dx: step, dy: 0))
+                case 125: self.studio.positionCrop(rect.offsetBy(dx: 0, dy: step))
+                case 126: self.studio.positionCrop(rect.offsetBy(dx: 0, dy: -step))
+                case 36, 76: self.studio.crop(rect)
+                case 53: self.studio.cropping = false
+                case 49: playback.toggle()
+                default: return event
+                }
+                return nil
+            }
             switch event.keyCode {
-            case 49: playback.toggle()
+            case 49: playback.toggle(selectionOnly: event.modifierFlags.contains(.shift))
             case 34: playback.mark(playback.position, start: true)
             case 31: playback.mark(playback.position, start: false)
             case 123, 124:
                 playback.pause()
                 playback.seek(playback.position + (event.keyCode == 123 ? -1.0 : 1.0) / 30)
             case 51: self.studio.edit(.cut)
-            case 53: self.studio.cropping = false
             default: return event
             }
             return nil
@@ -82,6 +100,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if session.phase == .idle { studio.show() }
         return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        studio.preview = nil
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -126,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         captureItems(file)
         file.addItem(.separator())
         file.addItem(item("Import…", #selector(browse), "o"))
+        file.addItem(item("Preview GIF…", #selector(previewGIF), "p"))
         file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = submenu("Edit")
@@ -146,6 +169,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         NSApp.windowsMenu = windows
         return bar
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let editing = studio.available && studio.current != nil && !studio.cropping
+        switch item.action {
+        case #selector(previewGIF), #selector(exportGIF): return studio.canExport
+        case #selector(undoEdit): return editing && !studio.undoStack.isEmpty
+        case #selector(redoEdit): return editing && !studio.redoStack.isEmpty
+        case #selector(split):
+            return editing && studio.playback.position > 0 &&
+                studio.playback.position < (studio.current?.timeline.duration ?? 0)
+        case #selector(trim):
+            return editing && studio.playback.selection != 0..<(studio.current?.timeline.duration ?? 0)
+        case #selector(duplicate), #selector(resetEdits): return editing
+        case #selector(area), #selector(recordWindow), #selector(display), #selector(browse),
+             #selector(recent(_:)), #selector(settings): return studio.available
+        default: return true
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -185,7 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func pause() { session.pause() }
     @objc func stop() { session.stop() }
     @objc func browse() { studio.browse() }
-    @objc func exportGIF() { studio.export() }
+    @objc func previewGIF() { studio.export(.previewGIF) }
+    @objc func exportGIF() { studio.export(.gif) }
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
     @objc func duplicate() { if studio.available { studio.edit(.duplicate) } }

@@ -14,12 +14,12 @@ public enum FFmpeg {
     /// Call on a background task. Use a file so a full error pipe cannot block the child.
     public static func run(_ arguments: [String]) throws {
         guard let executable else {
-            throw MediaError("Install FFmpeg with brew install ffmpeg to convert or export media.")
+            throw MediaError("FFmpeg is unavailable. Use Built into macOS in Settings or reinstall FFmpeg.")
         }
         try Task.checkCancellation()
         let process = Process()
         let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        try Data().write(to: log, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: log) }
         let handle = try FileHandle(forWritingTo: log)
         defer { try? handle.close() }

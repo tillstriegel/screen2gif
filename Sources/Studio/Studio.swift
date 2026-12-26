@@ -6,13 +6,31 @@ import UniformTypeIdentifiers
 final class Studio: ObservableObject {
     @Published var projects: [Project] = []
     @Published var selected: UUID?
-    @Published var undoStack: [Timeline] = []
-    @Published var redoStack: [Timeline] = []
+    struct EditState {
+        let timeline: Timeline
+        let position: Double
+        let selection: Range<Double>
+        let selectionOnly: Bool
+        let width: Int
+    }
+    @Published private(set) var undoStack: [EditState] = []
+    @Published private(set) var redoStack: [EditState] = []
     @Published var error: String?
     @Published var busy: String?
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
     @Published var exported: ExportResult?
+    @Published var preview: PreviewFile? {
+        didSet {
+            // AppKit can retain the sheet after dismissal. Discard its draft now.
+            if oldValue?.url != preview?.url { oldValue?.draft?.discard() }
+        }
+    }
+    @Published var selectionOnly = false
+    @Published var preferBuiltIn = UserDefaults.standard.bool(forKey: "preferBuiltIn") {
+        didSet { UserDefaults.standard.set(preferBuiltIn, forKey: "preferBuiltIn") }
+    }
+    var mediaEngine: MediaEngine { preferBuiltIn ? .builtIn : .preferred }
     @Published var showLibrary = true
     @Published var settingsOpen = false
     @Published var confirmTrash = false
@@ -36,9 +54,9 @@ final class Studio: ObservableObject {
     let playback = Playback()
     let capture = CaptureSession()
     weak var window: NSWindow?
-    private var work: Task<Void, Never>?
+    var work: Task<Void, Never>?
     var current: Project? { projects.first { $0.id == selected } }
-    var available: Bool { busy == nil && capture.phase == .idle && !settingsOpen && !confirmTrash }
+    var available: Bool { busy == nil && preview == nil && capture.phase == .idle && !settingsOpen && !confirmTrash }
 
     init() {
         if imageFPS == 0 { imageFPS = 10 }
@@ -59,7 +77,9 @@ final class Studio: ObservableObject {
     func report(_ problem: Error) { error = problem.localizedDescription }
 
     func select(_ project: Project?) {
+        guard selected != project?.id else { return }
         selected = project?.id
+        selectionOnly = false
         undoStack = []
         redoStack = []
         cropping = false
@@ -67,53 +87,83 @@ final class Studio: ObservableObject {
         playback.load(project, failed: report)
     }
 
-    func update(_ change: (inout Project) -> Void) {
-        guard let index = projects.firstIndex(where: { $0.id == selected }) else { return }
+    @discardableResult
+    func update(_ change: (inout Project) -> Void) -> Bool {
+        guard let index = projects.firstIndex(where: { $0.id == selected }) else { return false }
         var project = projects[index]
         change(&project)
-        guard project != projects[index] else { return }
+        guard project != projects[index] else { return false }
         do {
             try project.save()
             projects[index] = project
             exported = nil
-        } catch { report(error) }
+            return true
+        } catch {
+            report(error)
+            return false
+        }
+    }
+
+    private var editState: EditState? {
+        guard let project = current else { return nil }
+        return EditState(timeline: project.timeline, position: playback.position, selection: playback.selection,
+                         selectionOnly: selectionOnly, width: project.settings.width)
     }
 
     func split() {
         guard var timeline = current?.timeline else { return }
         let point = playback.position
         timeline.split(at: point)
-        replace(timeline, at: point)
-        playback.selection = timeline.clipRange(at: point)
+        replace(timeline, at: point, selection: timeline.clipRange(at: point))
+    }
+
+    func moveClip(_ index: Int, before boundary: Int) {
+        guard available, !cropping, var timeline = current?.timeline,
+              let range = timeline.moveClip(at: index, before: boundary) else { return }
+        replace(timeline, at: range.lowerBound, selection: range)
     }
 
     func edit(_ action: Timeline.Edit) {
         guard var timeline = current?.timeline else { return }
-        timeline.apply(action, to: playback.selection)
-        replace(timeline, at: action.isTrim ? 0 : playback.selection.lowerBound)
+        let range = timeline.apply(action, to: playback.selection)
+        replace(timeline, at: range?.lowerBound ?? playback.selection.lowerBound, selection: range)
     }
 
-    func replace(_ timeline: Timeline, at time: Double = 0, history: Bool = true) {
-        guard let old = current?.timeline, old != timeline else { return }
-        if history { undoStack.append(old); redoStack.removeAll() }
-        update {
-            $0.timeline = timeline
-            $0.settings.width = min($0.settings.width, Int(timeline.crop?.width ?? $0.size.width))
+    func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil) {
+        guard let old = editState, old.timeline != timeline else { return }
+        let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,
+                              selectionOnly: selection != nil && selectionOnly, width: old.width)
+        guard restore(state) else { return }
+        undoStack.append(old)
+        redoStack.removeAll()
+    }
+
+    private func restore(_ state: EditState) -> Bool {
+        let saved = update { project in
+            if project.timeline.crop != state.timeline.crop {
+                let width = Int(state.timeline.crop?.width ?? project.size.width)
+                project.settings.width = min(state.width, width)
+            }
+            project.timeline = state.timeline
         }
+        guard saved else { return false }
         cropping = false
-        playback.load(current, at: time, failed: report)
+        playback.load(current, at: state.position, failed: report)
+        playback.selection = state.selection
+        selectionOnly = state.selectionOnly
+        return true
     }
 
     func undo() {
-        guard let timeline = current?.timeline, let last = undoStack.popLast() else { return }
-        redoStack.append(timeline)
-        replace(last, history: false)
+        guard let old = editState, let last = undoStack.last, restore(last) else { return }
+        undoStack.removeLast()
+        redoStack.append(old)
     }
 
     func redo() {
-        guard let timeline = current?.timeline, let next = redoStack.popLast() else { return }
-        undoStack.append(timeline)
-        replace(next, history: false)
+        guard let old = editState, let next = redoStack.last, restore(next) else { return }
+        redoStack.removeLast()
+        undoStack.append(old)
     }
 
     func beginCrop() {
@@ -123,11 +173,17 @@ final class Studio: ObservableObject {
         cropping = true
     }
 
+    func positionCrop(_ rect: CGRect) {
+        guard let project = current else { return }
+        cropRect = Area.clampedCrop(rect, in: project.size)
+    }
+
     func crop(_ rect: CGRect?) {
         guard var timeline = current?.timeline else { return }
-        timeline.crop = rect
+        let full = current.map { CGRect(origin: .zero, size: $0.size) }
+        timeline.crop = rect == full ? nil : rect
         cropping = false
-        replace(timeline, at: playback.position)
+        replace(timeline, at: playback.position, selection: playback.selection)
     }
 
     func trash() {
@@ -155,6 +211,7 @@ final class Studio: ObservableObject {
         playback.pause()
         busy = "Importing media"
         let fps = imageFPS
+        let engine = mediaEngine
         let videos = files.allSatisfy { url in
             UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true ||
                 url.pathExtension.lowercased() == "gif"
@@ -169,7 +226,7 @@ final class Studio: ObservableObject {
                     if groups.count > 1 {
                         await self.importProgress(index + 1, total: groups.count)
                     }
-                    try ImportMedia.convert(group, to: url, imageFPS: fps)
+                    try await ImportMedia.convert(group, to: url, imageFPS: fps, engine: engine)
                     try Task.checkCancellation()
                     let title = group.count > 1 ? "Image sequence" :
                         (group.first ?? first).deletingPathExtension().lastPathComponent
@@ -206,49 +263,12 @@ final class Studio: ObservableObject {
         }
     }
 
-    func export(video: Bool = false) {
-        guard available, let project = current else { return }
-        playback.pause()
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [video ? .mpeg4Movie : .gif]
-        panel.nameFieldStringValue = project.title + (video ? ".mp4" : ".gif")
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        render(project, to: destination)
-    }
-
-    func render(_ project: Project, to url: URL) {
-        busy = "Preparing export"
-        work = Task.detached {
-            do {
-                let result = try Export.render(source: project.movie, size: project.size, timeline: project.timeline,
-                                               settings: project.settings, destination: url) { status in
-                    Task { @MainActor in if self.busy != nil { self.busy = status } }
-                }
-                await self.didExport(result, url: url)
-            } catch { await self.complete(error) }
-        }
-    }
-
-    private func didExport(_ result: ExportResult, url: URL) {
-        update { $0.lastExport = url }
-        exported = result
-        complete()
-    }
-
     func cancel() { work?.cancel() }
 
-    private func complete(_ problem: Error? = nil) {
+    func complete(_ problem: Error? = nil) {
         busy = nil
         work = nil
         if let problem, !(problem is CancellationError) { report(problem) }
-    }
-}
-
-private extension Timeline.Edit {
-    var isTrim: Bool {
-        if case .trim = self { return true }
-        return false
     }
 }
 
