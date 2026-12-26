@@ -9,6 +9,12 @@ struct BatchExportTests {
         #expect(BatchExport.filename("/Users/Projects") == "-Users-Projects")
         let long = BatchExport.filename(String(repeating: "☀️", count: 300))
         #expect(!long.isEmpty && long.utf8.count <= 200)
+        for word in ["ç", "c\u{0327}", "촬영", "🎯"] {
+            let title = String(repeating: word, count: 150)
+            let name = BatchExport.filename(title)
+            #expect(!name.isEmpty && title.hasPrefix(name))
+            #expect(name.decomposedStringWithCanonicalMapping.utf8.count <= 200)
+        }
     }
 
     @Test func simultaneousExportsNeverReplaceExistingFilesOrLinks() async throws {

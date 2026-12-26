@@ -87,7 +87,9 @@ struct BatchExport {
         let invalid = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/:"))
         let cleaned = title.components(separatedBy: invalid).joined(separator: "-")
         var name = ""
-        for character in cleaned {
+        // macOS can decompose accented letters when it creates a file
+        // for a drop. Leave room for the selection label and extension.
+        for character in cleaned.decomposedStringWithCanonicalMapping {
             guard name.utf8.count + character.utf8.count <= 200 else { break }
             name.append(character)
         }
