@@ -5,8 +5,7 @@ struct Inspector: View {
     @ObservedObject var studio: Studio
     let project: Project
     private var settings: ExportSettings { project.settings }
-    private var source: CGSize { project.timeline.crop?.size ?? project.size }
-    private var output: CGSize { settings.outputSize(for: source) }
+    private var output: CGSize { settings.outputSize(for: project.contentSize) }
 
     private func binding<Value>(_ key: WritableKeyPath<ExportSettings, Value>) -> Binding<Value> {
         Binding(get: { settings[keyPath: key] }, set: { value in
@@ -33,9 +32,7 @@ struct Inspector: View {
                 PresetMenu(studio: studio, project: project)
             }.padding(.horizontal, 16).frame(height: 48)
             Divider()
-            GeometryReader { proxy in
-                settingsForm(compact: proxy.size.height < 437)
-            }
+            GeometryReader { proxy in settingsForm(height: proxy.size.height) }
             Divider()
             VStack(spacing: 8) {
                 if let url = project.exportForSharing {
@@ -72,25 +69,32 @@ struct Inspector: View {
         }.frame(width: 242)
     }
 
-    private func settingsForm(compact: Bool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 7 : 12) {
+    private func settingsForm(height: CGFloat) -> some View {
+        let compact = height < (settings.backdrop == nil ? 437 : 552)
+        let tight = height < 410 && settings.backdrop != nil
+        let spacing: CGFloat = tight ? 4 : (compact ? 7 : 12)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: spacing) {
                 section("Dimensions")
                 HStack {
                     TextField("Width", value: binding(\.width), format: .number.grouping(.never))
                         .monospacedDigit().frame(width: 66)
                     Text("× \(Int(output.height)) px").monospacedDigit()
                     Spacer()
-                    Button("1:1") { studio.update { $0.settings.width = Int(source.width) } }
-                        .help("Use original size")
+                    Button("1:1") { studio.update { $0.settings.width = project.originalWidth } }
+                        .help("Keep the picture at its original resolution, including any padding around it")
                 }
-                if settings.width < 2 || settings.width > Int(source.width) {
-                    Text("Choose a width from 2 to \(Int(source.width)) px.")
+                if settings.width < 2 || settings.width > project.originalWidth {
+                    Text("Choose a width from 2 to \(project.originalWidth) px.")
                         .font(.caption).foregroundStyle(.red)
                 }
                 Slider(value: Binding(get: { output.width }, set: { value in
                     studio.update { $0.settings.width = Int(value) }
-                }), in: 2...max(3, source.width)).disabled(source.width <= 2).accessibilityLabel("Output width")
+                }), in: 2...max(3, CGFloat(project.originalWidth)))
+                    .disabled(project.originalWidth <= 2).accessibilityLabel("Output width")
+                BackdropControls(style: Binding(get: { settings.backdrop }, set: { style in
+                    if studio.selected == project.id { studio.setBackdrop(style) }
+                })).id(project.id)
                 Divider()
                 section("Compression")
                 option("Frame rate", \.fps) {

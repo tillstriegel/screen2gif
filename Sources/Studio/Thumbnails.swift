@@ -63,7 +63,9 @@ struct ProjectPoster: View {
                               time: project.timeline.clips.first?.start ?? 0)
         Color.stage.overlay {
             if loaded == request, let image {
-                EditedThumbnail(image: image, time: 0, timeline: project.timeline, sourceSize: project.size, mode: .fit)
+                FramedPreview(source: project.contentSize, settings: project.settings) { _ in
+                    EditedThumbnail(image: image, time: 0, timeline: project.timeline, sourceSize: project.size, mode: .fill)
+                }
             }
         }.task(id: request) {
             let frame = try? await request.read()

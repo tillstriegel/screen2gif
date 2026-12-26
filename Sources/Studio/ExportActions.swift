@@ -33,8 +33,7 @@ struct PreviewFile: Identifiable {
 extension Studio {
     var canExport: Bool {
         guard available, !cropping, markup?.drawing != true, let project = current else { return false }
-        let width = Int(project.timeline.crop?.width ?? project.size.width)
-        return project.settings.width >= 2 && project.settings.width <= width
+        return project.settings.width >= 2 && project.settings.width <= project.originalWidth
     }
 
     func previewLastExport(_ url: URL) {

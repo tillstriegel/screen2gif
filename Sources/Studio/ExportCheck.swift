@@ -119,12 +119,45 @@ func checkExportWorkflow() async {
         try await checkRecovery(project)
         try await checkProjectCopies(studio)
         try await checkPauses(studio)
+        try await checkBackground(studio, in: folder)
         try await checkImports(Studio(), movie: project.movie, images: images)
         exit(0)
     } catch {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkBackground(_ studio: Studio, in folder: URL) async throws {
+    let project = studio.current!
+    studio.replace(Timeline(duration: project.seconds))
+    var style = Backdrop()
+    style.padding = .large
+    style.fill = .iris
+    var preset = ExportSettings()
+    preset.backdrop = style
+    preset.width = 10000
+    preset.fps = 5
+    studio.applyPreset(preset)
+    let size = style.originalSize(for: project.size)
+    precondition(studio.canExport && studio.current!.settings.width == Int(size.width))
+    studio.crop(CGRect(x: 10, y: 8, width: 120, height: 100))
+    precondition(studio.canExport && studio.current!.settings.width == 148)
+    studio.undo()
+    precondition(studio.current!.settings.width == Int(size.width) && studio.current!.settings.backdrop == style)
+    studio.export(.previewGIF)
+    await studio.work?.value
+    guard let draft = studio.preview?.draft else { throw MediaError(studio.error ?? "Cannot preview the background.") }
+    precondition(draft.result.size == size)
+    let url = folder.appendingPathComponent("background.gif")
+    try await studio.savePreview(to: url)
+    let saved = try Project.loadAll().first { $0.id == project.id }
+    precondition(saved?.settings.backdrop == style && saved?.exportForSharing == url)
+    studio.setBackdrop(nil)
+    precondition(studio.current?.exportForSharing == nil && studio.current?.previousExport == url)
+    precondition(studio.canExport && studio.current?.settings.width == Int(project.size.width))
+    print("Background, crop, preset, original width, preview, saved file and reload passed")
 }
 
 @MainActor

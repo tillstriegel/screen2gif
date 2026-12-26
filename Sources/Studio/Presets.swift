@@ -34,8 +34,7 @@ extension Studio {
     func applyPreset(_ settings: ExportSettings) {
         update { project in
             project.settings = settings
-            let width = Int(project.timeline.crop?.width ?? project.size.width)
-            project.settings.width = min(width, settings.width)
+            project.settings.width = min(project.originalWidth, settings.width)
         }
     }
 }
@@ -55,7 +54,7 @@ struct PresetMenu: View {
         Menu("Presets") {
             Button("Small · 640 px, 10 fps") { preset(640, 10, 64, .none) }
             Button("Balanced · 960 px, 15 fps") { preset(960, 15, 128, .bayer) }
-            Button("Detailed · Original, 25 fps") { preset(Int(project.size.width), 25, 256, .sierra2_4a) }
+            Button("Detailed · Original, 25 fps") { preset(project.originalWidth, 25, 256, .sierra2_4a) }
             if !names.isEmpty {
                 Section("My presets") {
                     ForEach(names, id: \.self) { name in

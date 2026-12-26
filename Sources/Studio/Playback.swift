@@ -212,11 +212,12 @@ final class MovieView: NSView {
         super.layout()
         let visible = crop ?? CGRect(origin: .zero, size: size)
         guard visible.width > 0, visible.height > 0 else { return }
-        let scale = bounds.width / visible.width
+        let x = bounds.width / visible.width
+        let y = bounds.height / visible.height
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        video.frame = CGRect(x: -visible.minX * scale, y: -(size.height - visible.maxY) * scale,
-                             width: size.width * scale, height: size.height * scale)
+        video.frame = CGRect(x: -visible.minX * x, y: -(size.height - visible.maxY) * y,
+                             width: size.width * x, height: size.height * y)
         CATransaction.commit()
     }
 }
@@ -225,11 +226,13 @@ struct MovieSurface: NSViewRepresentable {
     let player: AVPlayer
     let size: CGSize
     let crop: CGRect?
+    var cornerRadius: CGFloat = 0
     func makeNSView(context: Context) -> MovieView { MovieView(frame: .zero) }
     func updateNSView(_ view: MovieView, context: Context) {
         view.video.player = player
         view.size = size
         view.crop = crop
+        view.layer?.cornerRadius = cornerRadius
         view.needsLayout = true
     }
 }

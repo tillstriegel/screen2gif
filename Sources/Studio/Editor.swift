@@ -37,14 +37,18 @@ struct Editor: View {
             }.padding(.horizontal, 18).frame(height: 48).buttonStyle(.borderless)
             ZStack {
                 Color.stage
-                MovieSurface(player: playback.player, size: project.size, crop: studio.cropping ? nil : project.timeline.crop)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-                    .overlay {
-                        MarkupOverlay(studio: studio, project: project, viewport: viewport, position: playback.position)
-                            .id(studio.markup != nil)
-                        if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
-                    }
-                    .aspectRatio(viewport.size, contentMode: .fit).padding(18)
+                FramedPreview(source: viewport.size, settings: studio.cropping ? nil : project.settings) { radius in
+                    MovieSurface(player: playback.player, size: project.size,
+                                 crop: studio.cropping ? nil : project.timeline.crop, cornerRadius: radius)
+                        .overlay {
+                            MarkupOverlay(studio: studio, project: project, viewport: viewport, position: playback.position)
+                                .id(studio.markup != nil)
+                            if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
+                        }
+                }
+                .shadow(color: studio.cropping || project.settings.backdrop == nil ? .black.opacity(0.35) : .clear,
+                        radius: 12, y: 4)
+                .padding(18)
             }.clipped()
             HStack(spacing: 14) {
                 Button { playback.step(-1) } label: { Image(systemName: "backward.frame.fill") }

@@ -124,9 +124,11 @@ final class Studio: ObservableObject {
         var project = projects[index]
         change(&project)
         guard project != projects[index] else { return false }
-        if project.timeline != projects[index].timeline { project.exportInfo = nil }
+        let changedPicture = project.timeline != projects[index].timeline ||
+            project.settings.backdrop != projects[index].settings.backdrop
+        if changedPicture { project.exportInfo = nil }
         do {
-            try project.save(backupEdits: project.timeline != projects[index].timeline || project.title != projects[index].title)
+            try project.save(backupEdits: changedPicture || project.title != projects[index].title)
             projects[index] = project
             return true
         } catch {
@@ -176,8 +178,8 @@ final class Studio: ObservableObject {
         let old = current?.timeline
         let saved = update { project in
             if project.timeline.crop != state.timeline.crop {
-                let width = Int(state.timeline.crop?.width ?? project.size.width)
-                project.settings.width = min(state.width, width)
+                let source = state.timeline.crop?.size ?? project.size
+                project.settings.width = min(state.width, Int(project.settings.originalSize(for: source).width))
             }
             project.timeline = state.timeline
         }

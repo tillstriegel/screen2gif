@@ -131,9 +131,11 @@ private struct PausePreview: View {
                     let viewport = sample.timeline.crop ?? CGRect(origin: .zero, size: sample.size)
                     let time = min(playback.position, sample.timeline.duration.nextDown)
                     let marks = sample.timeline.annotations.filter { $0.isVisible(at: time) }
-                    MovieSurface(player: playback.player, size: sample.size, crop: sample.timeline.crop)
-                        .overlay { MarkupLayer(marks: marks, viewport: viewport).equatable() }
-                        .aspectRatio(viewport.size, contentMode: .fit)
+                    FramedPreview(source: viewport.size, settings: sample.settings) { radius in
+                        MovieSurface(player: playback.player, size: sample.size, crop: sample.timeline.crop,
+                                     cornerRadius: radius)
+                            .overlay { MarkupLayer(marks: marks, viewport: viewport).equatable() }
+                    }
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 6))
         }

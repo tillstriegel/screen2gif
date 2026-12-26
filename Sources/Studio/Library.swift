@@ -15,6 +15,8 @@ struct Project: Identifiable, Codable, Equatable {
     var pinned: Bool?
 
     var isPinned: Bool { pinned == true }
+    var contentSize: CGSize { timeline.crop?.size ?? size }
+    var originalWidth: Int { Int(settings.originalSize(for: contentSize).width) }
 
     static func libraryOrder(_ a: Project, _ b: Project) -> Bool {
         a.isPinned != b.isPinned ? a.isPinned : a.created > b.created
