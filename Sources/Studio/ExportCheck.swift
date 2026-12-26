@@ -256,6 +256,70 @@ private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async thr
     precondition(reloaded.count == initial + 7 && reloaded.contains { $0.id == kept.projects.first?.id })
     print("Mixed imports, individual stills, retry without duplicates and partial cancellation passed")
     try await checkBatchExport(studio, projects: report.projects, in: folder)
+    try await checkCombination(studio, other: report.projects[1], in: folder)
+}
+
+@MainActor
+private func checkCombination(_ studio: Studio, other: Project, in folder: URL) async throws {
+    let files = FileManager.default
+    let original = studio.current!
+    let selection = studio.playback.selection
+    let displayed = studio.projects.count
+    let before = try Project.loadAll()
+    let source = try Data(contentsOf: other.movie)
+    let metadata = try Data(contentsOf: other.metadata)
+    studio.chooseProjectsToCombine(with: other)
+    guard var plan = studio.combination else { throw MediaError("Cannot start combining projects.") }
+    plan.move(other, by: -1)
+    plan.fps = 24
+    precondition(!studio.available && plan.projects == [other, original] && plan.duration == 1.5)
+    var error: String?
+    studio.combine(plan) { error = $0 }
+    studio.cancel()
+    await studio.work?.value
+    precondition(error == nil && studio.combination?.id == plan.id && studio.current == original)
+
+    let backup = folder.appendingPathComponent("Second.mov")
+    try files.moveItem(at: other.movie, to: backup)
+    studio.combine(plan) { error = $0 }
+    await studio.work?.value
+    precondition(error?.contains(other.title) == true && studio.busy == nil && studio.current == original)
+    try files.moveItem(at: backup, to: other.movie)
+    let afterFailure = try Project.loadAll()
+    precondition(afterFailure == before && studio.combination?.id == plan.id)
+
+    studio.presets.save(other.settings, as: "Framed")
+    studio.presets.preferred = .saved("Framed")
+    error = nil
+    studio.combine(plan) { error = $0 }
+    await studio.work?.value
+    if let error { throw MediaError(error) }
+    let joined = studio.current!
+    precondition(studio.available && studio.projects.count == displayed + 1)
+    precondition(joined.title == plan.name && joined.size == plan.size && joined.settings.backdrop == nil)
+    precondition(joined.timeline.clipRanges == [0..<1, 1..<1.5] && joined.settings.fps == 24)
+    let after = try Project.loadAll()
+    precondition(after.contains(joined) && after.filter { $0.id != joined.id } == before)
+    let unchangedSource = try Data(contentsOf: other.movie)
+    let unchangedMetadata = try Data(contentsOf: other.metadata)
+    precondition(source == unchangedSource && metadata == unchangedMetadata)
+    studio.moveClip(1, before: 0)
+    precondition(studio.current!.timeline.clips.first?.start == 1)
+    studio.undo()
+    precondition(studio.current == joined)
+
+    // The combined movie must remain usable without its originals.
+    try files.moveItem(at: other.movie, to: backup)
+    studio.export(.previewGIF)
+    await studio.work?.value
+    guard let url = studio.preview?.url else { throw MediaError(studio.error ?? "Missing combined preview.") }
+    let frames = try await GIFFrames(url: url)
+    precondition(frames.delays.count == 36)
+    studio.preview = nil
+    try files.moveItem(at: backup, to: other.movie)
+    studio.select(original)
+    precondition(studio.selectionOnly && studio.playback.selection == selection)
+    print("Combined clips, cancellation, retry, independent source, undo and library reload passed")
 }
 
 @MainActor

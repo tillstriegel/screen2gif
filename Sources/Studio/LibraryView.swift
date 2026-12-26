@@ -51,6 +51,11 @@ struct LibraryView: View {
                     Image(systemName: "plus.square.on.square")
                 }.help("Duplicate project (⇧⌘D)").disabled(studio.cropping)
                 Spacer()
+                Button { studio.chooseProjectsToCombine() } label: { Image(systemName: "rectangle.stack.badge.plus") }
+                    .accessibilityLabel("Combine projects")
+                    .help("Combine projects into one timeline…")
+                    .disabled(studio.cropping || studio.projects.count < 2)
+                Spacer()
                 Button { studio.chooseProjectsForExport() } label: { Image(systemName: "square.and.arrow.up.on.square") }
                     .accessibilityLabel("Export projects").help("Export multiple projects…").disabled(studio.cropping)
                 Spacer()
@@ -102,6 +107,10 @@ struct LibraryView: View {
                 Button(item.isPinned ? "Unpin" : "Pin to Top") { studio.togglePin(item) }
                 Button("Rename…") { name = item.title; renaming = item.id }
                 Button("Duplicate Project") { studio.duplicateProject(item) }.disabled(studio.cropping)
+                if item.id != studio.selected {
+                    Button("Combine with Current Project…") { studio.chooseProjectsToCombine(with: item) }
+                        .disabled(studio.cropping)
+                }
                 Divider()
                 Button("Show source in Finder") { reveal(item.movie) }
                 if let url = item.previousExport { Button("Show last export") { reveal(url) } }

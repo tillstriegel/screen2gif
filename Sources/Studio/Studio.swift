@@ -38,6 +38,7 @@ final class Studio: ObservableObject {
     }
     @Published var importReport: ImportReport?
     @Published var exportingProjects = false
+    @Published var combination: CombinedProject?
     @Published var selectionOnly = false
     @Published var preferBuiltIn = UserDefaults.standard.bool(forKey: "preferBuiltIn") {
         didSet { UserDefaults.standard.set(preferBuiltIn, forKey: "preferBuiltIn") }
@@ -86,7 +87,7 @@ final class Studio: ObservableObject {
     var current: Project? { projects.first { $0.id == selected } }
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
-            pauseReview == nil && importReport == nil && !exportingProjects &&
+            pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
             !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
@@ -264,18 +265,22 @@ final class Studio: ObservableObject {
         if update(id: project.id, { $0.pinned = !$0.isPinned }) { projects.sort(by: Project.libraryOrder) }
     }
 
-    func duplicateProject(_ project: Project) {
-        guard available, !cropping else { return }
-        playback.pause()
-        busy = MediaProgress("Duplicating project")
-        let base = project.title + " copy"
+    func unusedTitle(_ base: String) -> String {
         var title = base
         var number = 2
         while projects.contains(where: { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }) {
             title = "\(base) \(number)"
             number += 1
         }
-        work = Task.detached { [title] in
+        return title
+    }
+
+    func duplicateProject(_ project: Project) {
+        guard available, !cropping else { return }
+        playback.pause()
+        busy = MediaProgress("Duplicating project")
+        let title = unusedTitle(project.title + " copy")
+        work = Task.detached {
             do {
                 let copy = try project.duplicate(title: title)
                 await self.insert(copy)
@@ -284,7 +289,7 @@ final class Studio: ObservableObject {
         }
     }
 
-    private func insert(_ project: Project) {
+    func insert(_ project: Project) {
         projects.append(project)
         projects.sort(by: Project.libraryOrder)
         select(project)

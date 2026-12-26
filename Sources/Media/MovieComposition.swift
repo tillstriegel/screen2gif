@@ -1,5 +1,21 @@
 import AVFoundation
 
+private extension CMTime {
+    func frameCount(fps: Int) -> Int {
+        guard let rate = Int32(exactly: fps), rate > 0 else { return 0 }
+        return max(1, Int(convertScale(rate, method: .roundHalfAwayFromZero).value))
+    }
+}
+
+extension Timeline {
+    /// Round on the same clock as the encoder, including exact half frames.
+    public func frameCount(fps: Int) -> Int {
+        let scale = MovieComposition.editTimeScale
+        guard let ticks = Int64(exactly: (duration * Double(scale)).rounded()), ticks > 0 else { return 0 }
+        return CMTime(value: ticks, timescale: scale).frameCount(fps: fps)
+    }
+}
+
 /// The player and the built-in exporter use the same cuts and speed changes.
 /// Only the video track is copied, including when importing a movie with audio.
 public struct MovieComposition {
@@ -154,8 +170,7 @@ public struct MovieComposition {
     }
 
     func frameCount(fps: Int) -> Int {
-        let frames = duration.convertScale(Int32(fps), method: .roundHalfAwayFromZero)
-        return max(1, Int(frames.value))
+        duration.frameCount(fps: fps)
     }
 
     func writeMovie(to url: URL, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop? = nil,
@@ -163,14 +178,22 @@ public struct MovieComposition {
         let writer = try FrameWriter(url: url, width: Int(size.width), height: Int(size.height),
                                      fps: fps, realTime: false)
         defer { writer.cancel() }
+        try await append(to: writer, crop: crop, size: size, fps: fps, backdrop: backdrop) { index, count in
+            progress(.frame("Encoding MP4", index: index, count: count))
+        }
+        try await writer.finish()
+    }
+
+    func append(to writer: FrameWriter, crop: CGRect, size: CGSize, fps: Int, backdrop: Backdrop?,
+                whiteMargins: Bool = false, progress: (Int, Int) -> Void) async throws {
         let count = frameCount(fps: fps)
         func report(_ index: Int) {
             if index % max(1, fps / 3) == 0 || index == count - 1 {
-                progress(.frame("Encoding MP4", index: index, count: count))
+                progress(index, count)
             }
         }
         // Other color spaces need the same conversion to sRGB as the GIF.
-        if isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size {
+        if isSRGB, backdrop == nil, annotations.isEmpty, crop.size == size, writer.size == size {
             try await sampledFrames(crop: crop, fps: fps, count: count, decode: { $0 }) { index, buffer in
                 report(index)
                 try await writer.appendWhenReady(buffer)
@@ -178,10 +201,9 @@ public struct MovieComposition {
         } else {
             try await videoFrames(crop: crop, size: size, fps: fps, count: count, backdrop: backdrop) { index, image in
                 report(index)
-                try await writer.appendWhenReady(image)
+                try await writer.appendWhenReady(image, whiteMargins: whiteMargins)
             }
         }
-        try await writer.finish()
     }
 
     private func encode(_ video: AVVideoComposition, to url: URL) async throws {

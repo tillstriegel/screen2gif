@@ -6,6 +6,7 @@ public final class FrameWriter {
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let timeScale: Int32
+    let size: CGSize
     private var frames: Int64 = 0
     public var duration: Double { Double(frames) / Double(timeScale) }
 
@@ -14,6 +15,7 @@ public final class FrameWriter {
             throw MediaError("Check the movie frame rate.")
         }
         self.timeScale = timeScale ?? Int32(fps)
+        size = CGSize(width: width, height: height)
         let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         writer = try AVAssetWriter(outputURL: url, fileType: type)
         writer.shouldOptimizeForNetworkUse = !realTime
@@ -91,7 +93,7 @@ public final class FrameWriter {
         try write(buffer, at: index ?? frames, holdingFor: ticks)
     }
 
-    func appendWhenReady(_ image: CGImage) async throws {
+    func appendWhenReady(_ image: CGImage, whiteMargins: Bool = false) async throws {
         let buffer = try autoreleasepool {
             var result: CVPixelBuffer?
             guard let pool = adaptor.pixelBufferPool,
@@ -109,7 +111,13 @@ public final class FrameWriter {
                 throw MediaError("Cannot draw the movie frame.")
             }
             context.setBlendMode(.copy)
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            if width != image.width || height != image.height {
+                context.setFillColor(gray: whiteMargins ? 1 : 0, alpha: 1)
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            let x = (width - image.width) / 2
+            let y = (height - image.height) / 2
+            context.draw(image, in: CGRect(x: x, y: y, width: image.width, height: image.height))
             return result
         }
         try await appendWhenReady(buffer)

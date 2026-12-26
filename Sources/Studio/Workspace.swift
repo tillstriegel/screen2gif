@@ -54,7 +54,7 @@ struct Workspace: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(!studio.available)
         .overlay {
-            if let status = studio.busy, !studio.exportingProjects {
+            if let status = studio.busy, !studio.exportingProjects, studio.combination == nil {
                 ZStack {
                     Color.black.opacity(0.22)
                     WorkProgress(studio: studio, status: status)
@@ -93,6 +93,7 @@ struct Workspace: View {
         .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
         .sheet(item: $studio.importReport) { report in ImportSummary(studio: studio, report: report) }
         .sheet(isPresented: $studio.exportingProjects) { BatchExportSheet(studio: studio) }
+        .sheet(item: $studio.combination) { plan in CombineSheet(studio: studio, plan: plan) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .sheet(isPresented: $studio.recoveryOpen) { LibraryRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {

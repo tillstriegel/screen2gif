@@ -175,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         file.addItem(.separator())
         file.addItem(item("Import…", #selector(browse), "o"))
         file.addItem(item("Duplicate Project", #selector(duplicateProject), "D"))
+        file.addItem(item("Combine Projects…", #selector(combineProjects)))
         file.addItem(.separator())
         file.addItem(item("Preview GIF…", #selector(previewGIF), "p"))
         file.addItem(item("Copy GIF", #selector(copyGIF), "C"))
@@ -239,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item.title = studio.markup == nil ? "Duplicate Selection" : "Duplicate Mark"
             return editing && (studio.markup == nil || studio.selectedMark != nil)
         case #selector(resetEdits), #selector(duplicateProject), #selector(exportProjects): return editing
+        case #selector(combineProjects): return editing && studio.projects.count >= 2
         case #selector(area), #selector(recordWindow), #selector(display), #selector(browse),
              #selector(recent(_:)), #selector(settings): return studio.available
         default: return true
@@ -294,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func exportGIF() { studio.export(.gif) }
     @objc func exportMP4() { studio.export(.mp4) }
     @objc func exportProjects() { studio.chooseProjectsForExport() }
+    @objc func combineProjects() { studio.chooseProjectsToCombine() }
     @objc func copyFrame() { studio.exportFrame(to: .clipboard(.general)) }
     @objc func saveFrame() { studio.saveFrame() }
     @objc func undoEdit() { if studio.available { studio.undo() } }
