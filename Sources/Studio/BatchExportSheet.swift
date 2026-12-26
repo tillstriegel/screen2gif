@@ -32,8 +32,9 @@ struct BatchExportSheet: View {
                 Text("Export Projects").font(.title2.bold()).fixedSize()
                 Spacer()
                 Picker("Format", selection: $format) {
-                    ForEach(ExportFormat.allCases, id: \.self) { type in
-                        Text(type.title).tag(BatchExport.Format.media(type))
+                    ForEach(ExportFormat.available(using: studio.mediaEngine), id: \.self) { type in
+                        Text(type == .png ? "PNG" : type.title).tag(BatchExport.Format.media(type))
+                            .accessibilityLabel(type.title)
                     }
                     Text("Project").tag(BatchExport.Format.project)
                 }.labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()

@@ -70,9 +70,11 @@ struct StreamingTests {
         for fps in 1...50 {
             settings.fps = fps
             for count in 1...100 {
-                let total = (0..<count).reduce(0) { $0 + settings.gifDelay(at: $1, count: count) }
-                let expected = Int((Double(count * 100) / Double(fps)).rounded()) + 25
-                #expect(total == expected)
+                for scale in [100, 1000] {
+                    let total = (0..<count).reduce(0) { $0 + settings.delay(at: $1, count: count, scale: scale) }
+                    let expected = Int((Double(count * scale) / Double(fps)).rounded()) + scale / 4
+                    #expect(total == expected)
+                }
             }
         }
     }

@@ -153,7 +153,7 @@ struct MarkupRenderTests {
         }
         let engines: [MediaEngine] = FFmpeg.executable == nil ? [.builtIn] : [.builtIn, .ffmpeg]
         for engine in engines {
-            for format in ExportFormat.allCases {
+            for format in ExportFormat.available(using: engine) {
                 var progress: [MediaProgress] = []
                 let file = try await Export.prepare(source: source, size: size, timeline: timeline,
                                                     settings: settings, format: format, engine: engine) {

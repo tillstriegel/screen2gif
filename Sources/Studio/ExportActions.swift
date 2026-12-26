@@ -8,6 +8,7 @@ extension ExportFormat {
         case .gif: .gif
         case .mp4: .mpeg4Movie
         case .png: .png
+        case .webp: .webP
         }
     }
 }

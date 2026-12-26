@@ -37,7 +37,7 @@ extension MovieComposition {
         // Per-frame palettes keep memory bounded. ImageIO counts the first play.
         var properties: [CFString: Any] = [kCGImagePropertyGIFHasGlobalColorMap: false]
         if settings.loop >= 0 {
-            properties[kCGImagePropertyGIFLoopCount] = settings.loop == 0 ? 0 : settings.loop + 1
+            properties[kCGImagePropertyGIFLoopCount] = settings.playCount
         }
         CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: properties] as CFDictionary)
         try await renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
@@ -59,7 +59,7 @@ extension MovieComposition {
                 progress(.frame("Encoding GIF", index: index, count: total))
             }
             try autoreleasepool {
-                try append(image, settings.gifDelay(at: index, count: total))
+                try append(image, settings.delay(at: index, count: total, scale: 100))
             }
         }
     }

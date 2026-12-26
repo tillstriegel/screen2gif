@@ -68,7 +68,7 @@ struct Preferences: View {
             } else {
                 LabeledContent("Media processing", value: "Built into macOS")
             }
-            Text("FFmpeg adds GIF palette controls and support for more import formats.")
+            Text("FFmpeg adds WebP export, GIF palette controls and support for more import formats.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Section {

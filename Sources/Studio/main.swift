@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
         file.addItem(item("Export MP4…", #selector(exportMP4), "E"))
         file.addItem(item("Export Animated PNG…", #selector(exportPNG)))
+        file.addItem(item("Export WebP…", #selector(exportWebP)))
         file.addItem(item("Export Projects…", #selector(exportProjects)))
         file.addItem(.separator())
         file.addItem(item("Copy Current Frame", #selector(copyFrame)))
@@ -232,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return studio.canPasteMedia && window?.isKeyWindow == true
         case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4), #selector(exportPNG):
             return studio.canExport
+        case #selector(exportWebP):
+            return studio.canExport && studio.mediaEngine == .ffmpeg
         case #selector(copyFrame), #selector(saveFrame):
             return studio.canExportFrame
         case #selector(saveProjectCopy):
@@ -337,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func exportGIF() { studio.export(.save(.gif)) }
     @objc func exportMP4() { studio.export(.save(.mp4)) }
     @objc func exportPNG() { studio.export(.save(.png)) }
+    @objc func exportWebP() { studio.export(.save(.webp)) }
     @objc func exportProjects() { studio.chooseProjectsForExport() }
     @objc func combineProjects() { studio.chooseProjectsToCombine() }
     @objc func copyFrame() { studio.exportFrame(to: .clipboard(.general)) }

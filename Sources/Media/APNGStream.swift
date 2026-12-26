@@ -9,7 +9,7 @@ extension MovieComposition {
         let count = frameCount(fps: settings.fps)
         let total = settings.direction.frameCount(for: count)
         let changes = try AnimationChanges(size: size, mode: .lossless)
-        let writer = try APNGStream(url: url, size: size, count: total, loop: settings.loop)
+        let writer = try APNGStream(url: url, size: size, count: total, plays: settings.playCount)
         try await videoFrames(crop: crop, size: size, fps: settings.fps, count: count,
                               backdrop: settings.backdrop, direction: settings.direction) { index, image in
             if index % max(1, settings.fps / 3) == 0 || index == total - 1 {
@@ -30,7 +30,7 @@ final class APNGStream {
     private let file: FileHandle
     private var sequence: UInt32 = 0
 
-    init(url: URL, size: CGSize, count: Int, loop: Int) throws {
+    init(url: URL, size: CGSize, count: Int, plays: Int) throws {
         guard count > 0, count <= Int(UInt32.max) / 2 else { throw MediaError("Check the PNG frame count.") }
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
             throw MediaError("Cannot create the PNG. Check the available disk space.")
@@ -45,7 +45,7 @@ final class APNGStream {
         try write("sRGB", Data([0]))
         var animation = Data()
         animation.appendBigEndian(UInt32(count))
-        animation.appendBigEndian(UInt32(loop < 0 ? 1 : loop == 0 ? 0 : loop + 1))
+        animation.appendBigEndian(UInt32(plays))
         try write("acTL", animation)
     }
 

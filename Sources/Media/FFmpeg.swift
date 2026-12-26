@@ -77,6 +77,9 @@ public enum FFmpeg {
             guard process.terminationStatus == 0 else {
                 try log.seek(toOffset: 0)
                 let details = String(decoding: try log.read(upToCount: 600) ?? Data(), as: UTF8.self)
+                if details.contains("Unknown encoder 'libwebp'") {
+                    throw MediaError("This FFmpeg build cannot encode WebP. Use animated PNG or install FFmpeg with libwebp.")
+                }
                 throw MediaError(details.isEmpty ? "FFmpeg could not process this media." : details)
             }
         }

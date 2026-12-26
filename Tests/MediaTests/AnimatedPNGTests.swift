@@ -37,7 +37,9 @@ struct AnimatedPNGTests {
         let third = try #require(canvas.makeImage())
         let frames = [first, second, third, third, second, first]
         let changes = try AnimationChanges(size: size, mode: .lossless)
-        let writer = try APNGStream(url: file, size: size, count: frames.count, loop: loop)
+        var settings = ExportSettings()
+        settings.loop = loop
+        let writer = try APNGStream(url: file, size: size, count: frames.count, plays: settings.playCount)
         for (index, image) in frames.enumerated() {
             let frame = try changes.next(image)
             if index == 1 { #expect(frame.rect == CGRect(x: 7, y: 109, width: 1, height: 1)) }
@@ -65,7 +67,7 @@ struct AnimatedPNGTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("single.png")
-        let writer = try APNGStream(url: url, size: size, count: 1, loop: -1)
+        let writer = try APNGStream(url: url, size: size, count: 1, plays: 1)
         let changes = try AnimationChanges(size: size, mode: .lossless)
         let canvas = try context(size)
         canvas.setFillColor(gray: 1, alpha: 1)
@@ -79,8 +81,9 @@ struct AnimatedPNGTests {
         #expect(abs(duration - 0.54) < 0.00002)
     }
 
-    @Test(arguments: ExportDirection.allCases)
-    func timedExportCanBeImportedAgain(direction: ExportDirection) async throws {
+    @Test(arguments: ExportDirection.allCases, [ExportFormat.png, .webp])
+    func timedExportCanBeImportedAgain(direction: ExportDirection, format: ExportFormat) async throws {
+        if format == .webp && FFmpeg.executable == nil { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -98,17 +101,17 @@ struct AnimatedPNGTests {
         settings.fps = 24
         settings.endPause = 0.25
         settings.direction = direction
-        let png = folder.appendingPathComponent("sample.png")
+        let animation = folder.appendingPathComponent("sample." + format.rawValue)
         let result = try await Export.render(source: movie, size: dimensions, timeline: Timeline(duration: 1),
-                                             settings: settings, destination: png)
+                                             settings: settings, destination: animation)
         #expect(result.gifSHA256 == nil)
         #expect(result.bytes > 0)
         let copy = folder.appendingPathComponent("reopened.mov")
-        try await ImportMedia.convert([png], to: copy, imageFPS: 1, engine: .builtIn)
+        try await ImportMedia.convert([animation], to: copy, imageFPS: 1, engine: .builtIn)
         let output = AVURLAsset(url: copy)
         let duration = try await output.load(.duration).seconds
-        #expect(abs(duration - settings.outputDuration(for: 1, format: .png)) < 0.00002)
-        let source = try #require(CGImageSourceCreateWithURL(png as CFURL, nil))
+        #expect(abs(duration - settings.outputDuration(for: 1, format: format)) < 0.00002)
+        let source = try #require(CGImageSourceCreateWithURL(animation as CFURL, nil))
         let count = direction.frameCount(for: 24)
         #expect(CGImageSourceGetCount(source) == count)
         var order = Array(0..<24)

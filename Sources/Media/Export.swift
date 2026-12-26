@@ -3,14 +3,19 @@ import Foundation
 import CoreGraphics
 
 public enum ExportFormat: String, CaseIterable, Sendable {
-    case gif, mp4, png
+    case gif, mp4, png, webp
 
     public var title: String {
         switch self {
         case .gif: "GIF"
         case .mp4: "MP4"
         case .png: "Animated PNG"
+        case .webp: "WebP"
         }
+    }
+
+    public static func available(using engine: MediaEngine) -> [Self] {
+        allCases.filter { $0 != .webp || engine == .ffmpeg }
     }
 }
 
@@ -90,17 +95,25 @@ public struct ExportSettings: Equatable, Codable, Sendable {
         let total = direction.frameCount(for: frames)
         if format == .mp4 { return Double(total) / Double(fps) }
         if format == .png { return Double(total) / Double(fps) + endPause }
-        let hundredths = (total * 100 + fps / 2) / fps + Int((endPause * 100).rounded())
-        return Double(hundredths) / 100
+        let scale = format == .webp ? 1000 : 100
+        return Double(animationEnd(after: total, scale: scale)) / Double(scale)
     }
 
-    /// GIF uses hundredths of a second. Round timestamps instead of delays
-    /// so the total stays accurate at rates such as 15 and 24 fps.
-    func gifDelay(at index: Int, count: Int) -> Int {
-        let start = (index * 100 + fps / 2) / fps
-        let end = ((index + 1) * 100 + fps / 2) / fps
-        let pause = index == count - 1 ? Int((endPause * 100).rounded()) : 0
-        return end - start + pause
+    var playCount: Int {
+        if loop < 0 { return 1 }
+        return loop == 0 ? 0 : loop + 1
+    }
+
+    private func animationEnd(after count: Int, scale: Int) -> Int {
+        (count * scale + fps / 2) / fps + Int((endPause * Double(scale)).rounded())
+    }
+
+    /// Round timestamps so 15 and 24 fps stay accurate over a long clip.
+    /// GIF uses hundredths of a second, WebP uses milliseconds.
+    func delay(at index: Int, count: Int, scale: Int) -> Int {
+        let start = (index * scale + fps / 2) / fps
+        if index == count - 1 { return animationEnd(after: count, scale: scale) - start }
+        return ((index + 1) * scale + fps / 2) / fps - start
     }
 }
 
@@ -147,7 +160,7 @@ public enum Export {
                               progress: (MediaProgress) -> Void = { _ in }) async throws -> ExportResult {
         let suffix = destination.pathExtension.lowercased()
         guard let format = ExportFormat(rawValue: suffix == "apng" ? "png" : suffix) else {
-            throw MediaError("Choose a GIF, PNG or MP4 destination.")
+            throw MediaError("Choose a GIF, MP4, PNG or WebP destination.")
         }
         let file = try await prepare(source: source, size: size, timeline: timeline, settings: settings,
                                      format: format, engine: engine, progress: progress)
@@ -166,6 +179,10 @@ public enum Export {
         }
         guard (-1...65535).contains(settings.loop), (0...654).contains(settings.endPause) else {
             throw MediaError("Check the repeat count and end pause.")
+        }
+        if format == .webp {
+            guard engine == .ffmpeg else { throw MediaError("Select FFmpeg in Media settings to export WebP.") }
+            guard settings.playCount <= 65535 else { throw MediaError("Choose fewer repeats for WebP.") }
         }
         let bounds = CGRect(origin: .zero, size: size)
         let crop = timeline.crop ?? bounds
@@ -202,7 +219,7 @@ public enum Export {
                                                     settings: current, progress: report)
                 } else if engine == .ffmpeg {
                     try await composition.writeWithFFmpeg(to: output, crop: crop, size: dimensions,
-                                                          settings: current, video: format == .mp4, progress: report)
+                                                          settings: current, format: format, progress: report)
                 } else if format == .mp4 {
                     report(MediaProgress("Encoding MP4"))
                     try await composition.writeMovie(to: output, crop: crop, size: dimensions,
@@ -237,7 +254,7 @@ public enum Export {
                 let nextWidth = attempt == 5 ? minimum : max(minimum, Int(dimensions.width * factor))
                 current.width = nextWidth
                 attempt += 1
-                let type = format == .gif ? "GIF" : "PNG"
+                let type = format == .png ? "PNG" : format.title
                 progress(MediaProgress("Trying a smaller \(type)", detail: "Width \(nextWidth) px", fraction: 0))
                 try files.removeItem(at: output)
                 continue
