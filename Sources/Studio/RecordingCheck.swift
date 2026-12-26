@@ -145,10 +145,11 @@ private func checkLowSpace(target: SCWindow, content: SCShareableContent, option
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
     defer { try? FileManager.default.removeItem(at: url) }
     // Simulate a full disk without using up real space on the Mac.
-    var started = false
+    var readings = 0
     let recorder = try Recorder(target: .window(target), content: content, options: options, url: url) { _ in
-        defer { started = true }
-        return started ? 48_000_000 : 100_000_000
+        // Initial reading, then every 0.2 s while recording.
+        readings += 1
+        return readings <= 4 ? 100_000_000 : 48_000_000
     }
     var status = recorder.initialStorage
     guard status?.isLow == true else { throw MediaError("Missing low space warning.") }
@@ -172,7 +173,7 @@ private func checkLowSpace(target: SCWindow, content: SCShareableContent, option
     try await recorder.finish()
     let asset = AVURLAsset(url: url)
     let duration = try await asset.load(.duration).seconds
-    let correctEnd = pausedAt.map { abs(duration - $0) < 0.00001 } ?? (1...1.3).contains(duration)
+    let correctEnd = pausedAt.map { abs(duration - $0) < 0.00001 } ?? (0.8...1.0).contains(duration)
     guard problem?.localizedDescription.contains("disk is almost full") == true, correctEnd else {
         throw MediaError("The recorder did not stop safely when space ran low.")
     }

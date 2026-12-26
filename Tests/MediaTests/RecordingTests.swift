@@ -148,6 +148,24 @@ struct RecordingTests {
         #expect(throws: MediaError.self) { try full.check(at: 0) }
     }
 
+    @Test(arguments: [10, 15, 20, 24, 25, 30, 50, 60])
+    func lowSpaceStopsRecordingBeforeAnotherLargeWriteFillsTheDisk(fps: Int) throws {
+        var free = 190_000_000
+        var disk = RecordingSpace { free }
+        try disk.check(at: 0)
+        // A separate writer consumes 200 MB per second.
+        for frame in 1...fps {
+            free = max(0, 190_000_000 - 200_000_000 * frame / fps)
+            do {
+                try disk.check(at: Double(frame) / Double(fps))
+            } catch is MediaError {
+                #expect(free > 0 && free < 64_000_000)
+                return
+            }
+        }
+        Issue.record("The recording did not stop.")
+    }
+
     @Test func storageShowsTheGrowingMovieAndWarnsBeforeStopping() throws {
         let movie = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: movie) }

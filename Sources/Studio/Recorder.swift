@@ -73,14 +73,18 @@ struct RecordingSpace {
     mutating func check(at seconds: Double, paused: Bool = false) throws -> RecordingStorage? {
         guard paused != wasPaused || seconds >= nextCheck else { return nil }
         wasPaused = paused
-        nextCheck = seconds.rounded(.down) + 1
         let free = available()
         if !paused, let free, free < 64_000_000 {
             if seconds == 0 { throw MediaError("The disk is almost full. Free up space before recording.") }
             throw MediaError("Recording stopped because the disk is almost full. Free up space before recording again.")
         }
         let written = movie.flatMap { fileDetails($0)?.size }
-        return RecordingStorage(written: written, free: free)
+        let reading = RecordingStorage(written: written, free: free)
+        // Other apps can consume the remaining space within a second.
+        // While the warning is visible, check at the rate of the controls.
+        let rate = reading.isLow && !paused ? 5.0 : 1.0
+        nextCheck = ((seconds * rate).rounded(.down) + 1) / rate
+        return reading
     }
 }
 
