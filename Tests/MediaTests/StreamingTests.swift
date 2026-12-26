@@ -39,6 +39,7 @@ struct StreamingTests {
             }
             Issue.record("FFmpeg accepted an invalid option.")
         } catch {
+            #expect(error is FFmpeg.Failure)
             #expect(error.localizedDescription.contains("screen2gif-invalid-option"))
         }
     }

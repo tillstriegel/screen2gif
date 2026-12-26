@@ -28,7 +28,7 @@ final class FramePipe {
                 position += size
                 deadline = .now + .seconds(30)
             } else if errno == EAGAIN {
-                guard ContinuousClock.now < deadline else { throw MediaError("FFmpeg stopped accepting frames.") }
+                guard ContinuousClock.now < deadline else { throw FFmpeg.Failure("FFmpeg stopped accepting frames.") }
                 var item = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
                 guard poll(&item, 1, 50) >= 0 || errno == EINTR else {
                     throw MediaError("Cannot send the video frame.")

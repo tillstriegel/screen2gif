@@ -111,6 +111,23 @@ struct PreviewFile: Identifiable {
     }
 }
 
+extension MediaEngine {
+    /// Keep a retry local to the current export. Do not retry source errors,
+    /// cancellations, or formats that require a specific encoder.
+    @MainActor
+    func encode<T>(_ format: ExportFormat, retry: (String) -> Bool,
+                   using encode: (MediaEngine) async throws -> T) async throws -> T {
+        do {
+            return try await encode(self)
+        } catch let error as FFmpeg.Failure where self == .ffmpeg && (format == .gif || format == .mp4) {
+            try Task.checkCancellation()
+            guard retry(error.localizedDescription) else { throw CancellationError() }
+            try Task.checkCancellation()
+            return try await encode(.builtIn)
+        }
+    }
+}
+
 extension Studio {
     func editPreviewFrame(_ frame: Int, count: Int) {
         guard let time = preview?.source?.time(for: frame, count: count) else { return }
@@ -170,9 +187,13 @@ extension Studio {
         busy = MediaProgress(title)
         work = Task {
             do {
-                let file = try await withProgress { progress in
-                    try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
-                                             settings: project.settings, format: format, engine: engine, progress: progress)
+                let file = try await engine.encode(format, retry: { reason in
+                    confirmBuiltInRetry(format, reason: reason)
+                }) { selected in
+                    try await withProgress { progress in
+                        try await Export.prepare(source: project.movie, size: project.size, timeline: timeline,
+                                                 settings: project.settings, format: format, engine: selected, progress: progress)
+                    }
                 }
                 try Task.checkCancellation()
                 let source = PreviewSource.forExport(file.result, timeline: timeline, start: start, selectionEnd: selectionEnd)
@@ -208,6 +229,17 @@ extension Studio {
         panel.nameFieldStringValue = name
         panel.canCreateDirectories = true
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func confirmBuiltInRetry(_ format: ExportFormat, reason: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "FFmpeg couldn’t export the \(format.title)"
+        var help = "Use the built-in encoder for this export? Your settings will stay the same."
+        if format == .gif { help += " The built-in encoder chooses GIF colors and dithering automatically." }
+        alert.informativeText = "\(help)\n\n\(reason)"
+        alert.addButton(withTitle: "Retry with macOS")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func retrySave(_ url: URL, type: UTType, after error: Error) -> URL? {

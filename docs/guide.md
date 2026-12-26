@@ -112,6 +112,8 @@ Open the last saved GIF with the preview button next to **Last export** or **Sel
 
 **Repeat**, **End pause**, and **Size limit** apply to animated images. Repeat counts extra plays. End pause extends the last picture on each play. Size limit retries at smaller widths. For a 500 kB limit, enter `0.5` MB. If the clip cannot fit, trim it or raise the limit. An existing destination stays intact on failure.
 
+If FFmpeg stops during a GIF or MP4 export, choose **Retry with macOS** to use the built-in encoder once. This keeps the range and destination. The built-in encoder chooses GIF colors and dithering automatically. Your default encoder stays the same.
+
 If a file changes while the app is exporting or the final save fails, choose **Save As** to keep the finished export in another location. In GIF Preview, choose **Save GIF** again. The app can reuse the finished file.
 
 Choose **Presets → Save current settings** to reuse export settings. Choose a default under **Settings → Media → New projects**. Existing projects keep their settings. A preset leaves the crop, selection, and export range alone.

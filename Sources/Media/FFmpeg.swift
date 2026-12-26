@@ -6,6 +6,12 @@ public struct MediaError: LocalizedError {
 }
 
 public enum FFmpeg {
+    /// Only a failure of the external tool can be retried with another encoder.
+    public struct Failure: LocalizedError {
+        public let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
     public static var executable: URL? {
         ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/local/bin/ffmpeg"]
             .first(where: FileManager.default.isExecutableFile).map { URL(fileURLWithPath: $0) }
@@ -27,7 +33,7 @@ public enum FFmpeg {
             if error is FramePipe.Closed {
                 // Prefer the encoder's diagnostic if it exited early.
                 try command.wait()
-                throw MediaError("FFmpeg closed the video stream before the last frame.")
+                throw Failure("FFmpeg closed the video stream before the last frame.")
             }
             command.stop()
             throw error
@@ -43,7 +49,7 @@ public enum FFmpeg {
 
         init(_ arguments: [String], input: Pipe? = nil) throws {
             guard let executable else {
-                throw MediaError("FFmpeg is unavailable. Use Built into macOS in Settings or reinstall FFmpeg.")
+                throw Failure("FFmpeg is unavailable. Use Built into macOS in Settings or reinstall FFmpeg.")
             }
             try Task.checkCancellation()
             // An unlinked file cannot fill an error pipe or leave logs behind.
@@ -57,7 +63,8 @@ public enum FFmpeg {
             process.standardOutput = FileHandle.nullDevice
             process.terminationHandler = { [exited] _ in exited.signal() }
             if let input { process.standardInput = input }
-            try process.run()
+            do { try process.run() }
+            catch { throw Failure("FFmpeg could not start. \(error.localizedDescription)") }
         }
 
         func stop() {
@@ -77,10 +84,19 @@ public enum FFmpeg {
             guard process.terminationStatus == 0 else {
                 try log.seek(toOffset: 0)
                 let details = String(decoding: try log.read(upToCount: 600) ?? Data(), as: UTF8.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if details.contains("Unknown encoder 'libwebp'") {
                     throw MediaError("This FFmpeg build cannot encode WebP. Use animated PNG or install FFmpeg with libwebp.")
                 }
-                throw MediaError(details.isEmpty ? "FFmpeg could not process this media." : details)
+                if details.contains("No space left on device") {
+                    throw MediaError("There is not enough disk space. Free up space and try again.")
+                }
+                if !details.isEmpty { throw Failure(details) }
+                let status = process.terminationStatus
+                if process.terminationReason == .uncaughtSignal {
+                    throw Failure("FFmpeg stopped unexpectedly (signal \(status)).")
+                }
+                throw Failure("FFmpeg could not process this media (exit code \(status)).")
             }
         }
 
