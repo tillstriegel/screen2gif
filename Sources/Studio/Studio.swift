@@ -54,7 +54,7 @@ final class Studio: ObservableObject {
     @Published var showLibrary = true
     @Published var focusLibrarySearch = false
     @Published var settingsOpen = false
-    @Published var projectForTrash: Project?
+    @Published var pendingRemoval: ProjectRemoval?
     @Published var recoveryOpen = false {
         didSet { if !recoveryOpen { recordingProblem = nil } }
     }
@@ -102,7 +102,7 @@ final class Studio: ObservableObject {
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
             pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
-            timeTool == nil && !settingsOpen && projectForTrash == nil && !recoveryOpen
+            timeTool == nil && !settingsOpen && pendingRemoval == nil && !recoveryOpen
     }
 
     init() {
@@ -299,16 +299,18 @@ final class Studio: ObservableObject {
         focusLibrarySearch = true
     }
 
-    func trash(_ project: Project, move: (URL) throws -> Void = {
+    func trash(_ request: ProjectRemoval, move: (URL) throws -> Void = {
         try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
     }) {
+        let project = request.project
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
         do {
             try move(project.directory)
             projects.remove(at: index)
             sessions.removeValue(forKey: project.id)
             if selected == project.id {
-                select(projects.isEmpty ? nil : projects[min(index, projects.count - 1)])
+                let neighbor = projects.first { $0.id == request.next }
+                select(neighbor ?? projects.dropFirst(index).first ?? projects.last)
             }
         } catch { report(error) }
     }

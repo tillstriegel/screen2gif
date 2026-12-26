@@ -111,12 +111,12 @@ struct Workspace: View {
             Button("OK") { studio.error = nil }
         } message: { Text(studio.error ?? "") }
         .alert("Move project to Trash?", isPresented: Binding(
-            get: { studio.projectForTrash != nil }, set: { if !$0 { studio.projectForTrash = nil } }
-        ), presenting: studio.projectForTrash) { project in
-            Button("Move to Trash", role: .destructive) { studio.trash(project) }
+            get: { studio.pendingRemoval != nil }, set: { if !$0 { studio.pendingRemoval = nil } }
+        ), presenting: studio.pendingRemoval) { request in
+            Button("Move to Trash", role: .destructive) { studio.trash(request) }
             Button("Cancel", role: .cancel) {}
-        } message: { project in
-            Text("This moves the recording and edits for “\(project.title)” to Trash. Exported files stay in place.")
+        } message: { request in
+            Text("This moves the recording and edits for “\(request.project.title)” to Trash. Exported files stay in place.")
         }
         .frame(minWidth: 960, minHeight: 620)
     }

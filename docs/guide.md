@@ -112,6 +112,10 @@ Choose **Presets → Save current settings** to reuse export settings. Choose a 
 
 Press **⌘F** to search names and captions. Right-click a project to rename it, pin it to the top, or show the source in Finder. Edits save in the library.
 
+Open **Library options** beside the project count to sort by date, name, edited duration, or source size. Pinned projects stay first. Choose **Compact List** to see more at once. The app remembers both choices.
+
+**Largest Source First** shows the size of each source movie and the total for the visible projects. Search to narrow the total. The free space below it is for the whole disk. Copies can share storage, and moving a project to Trash may leave the space in use.
+
 When you switch projects or quit, screen2gif remembers your playhead, selection, timeline zoom, and export range on this Mac. Check **Export range** before sharing. A project copy opens at the start with the whole timeline selected. Undo and redo survive project switches until you quit.
 
 | Goal | Command |

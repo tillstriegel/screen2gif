@@ -27,17 +27,21 @@ struct ProjectLibrary {
 }
 
 func fileType(_ url: URL) -> FileAttributeType? {
-    // The library checks three paths per project. Read just the file type
-    // and never follow a link when looking for a source or a backup.
+    fileDetails(url)?.type
+}
+
+/// Read type and size in one call. Do not follow links to other projects.
+func fileDetails(_ url: URL) -> (type: FileAttributeType, size: Int64)? {
     url.withUnsafeFileSystemRepresentation { path in
         var attributes = stat()
         guard let path, lstat(path, &attributes) == 0 else { return nil }
-        switch attributes.st_mode & S_IFMT {
-        case S_IFDIR: return .typeDirectory
-        case S_IFREG: return .typeRegular
-        case S_IFLNK: return .typeSymbolicLink
-        default: return .typeUnknown
+        let type: FileAttributeType = switch attributes.st_mode & S_IFMT {
+        case S_IFDIR: .typeDirectory
+        case S_IFREG: .typeRegular
+        case S_IFLNK: .typeSymbolicLink
+        default: .typeUnknown
         }
+        return (type, attributes.st_size)
     }
 }
 
