@@ -41,6 +41,15 @@ public struct MovieComposition {
         annotations = edits.annotations
         // Keep sub-frame edits more precise than the 60,000 Hz player clock.
         let scale = Self.editTimeScale
+        func boundary(_ seconds: Double) throws -> CMTime {
+            // CMTime(seconds:) can truncate 0.02199999999999999 by one tick.
+            // A shortened source segment stretches the preceding video frame.
+            let ticks = (seconds * Double(scale)).rounded()
+            guard let value = Int64(exactly: ticks), value >= 0 else {
+                throw MediaError("Check the start and end times of each clip.")
+            }
+            return CMTime(value: value, timescale: scale)
+        }
         var cursor = CMTime.zero
         var elapsed = 0.0
         for clip in edits.clips {
@@ -48,13 +57,13 @@ public struct MovieComposition {
             // Round cumulative boundaries so fractional ticks do not add up
             // across many short cuts or speed changes.
             elapsed += clip.duration
-            let end = CMTime(seconds: elapsed, preferredTimescale: scale)
+            let end = try boundary(elapsed)
             let duration = end - cursor
             guard duration > .zero else { continue }
-            let start = range.start + CMTime(seconds: clip.start, preferredTimescale: scale)
-            let length = max(CMTime(value: 1, timescale: scale),
-                             CMTime(seconds: clip.length, preferredTimescale: scale))
-            try output.insertTimeRange(CMTimeRange(start: start, duration: length), of: input, at: cursor)
+            let start = try boundary(clip.start)
+            let stop = try boundary(clip.start + clip.length)
+            let length = max(CMTime(value: 1, timescale: scale), stop - start)
+            try output.insertTimeRange(CMTimeRange(start: range.start + start, duration: length), of: input, at: cursor)
             if duration != length {
                 output.scaleTimeRange(CMTimeRange(start: cursor, duration: length), toDuration: duration)
             }

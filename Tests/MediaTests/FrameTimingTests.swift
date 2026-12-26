@@ -149,6 +149,26 @@ struct FrameTimingTests {
         #expect(abs(actual - timeline.duration) < 1 / 60_000.0)
     }
 
+    @Test func aCutBesideASpeedChangeDoesNotDelayTheNextFrame() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try FrameWriter(url: url, width: 160, height: 90, fps: 30, realTime: false)
+        let colors = try [0xffff0000, 0xff00ff00, 0xff0000ff].map(solid)
+        for i in 0..<30 { try await writer.appendWhenReady(colors[i % 3]) }
+        try await writer.finish()
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.speed(1.5), to: 0.185..<0.95)
+        timeline.apply(.moveToStart, to: 0.051..<0.163)
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let size = CGSize(width: 160, height: 90)
+        var samples: [Int] = []
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 30, count: 6) { _, image in
+            samples.append(try channel(image))
+        }
+        // The sixth frame is just past the moved section. It must still be blue.
+        #expect(samples == [1, 2, 0, 1, 0, 2])
+    }
+
     private func checkSteps(_ stepper: FrameStepper, times: [Double]) {
         var position = 0.0
         for expected in times.dropFirst() {
