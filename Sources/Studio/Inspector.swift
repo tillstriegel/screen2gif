@@ -65,13 +65,13 @@ struct Inspector: View {
             GeometryReader { proxy in settingsForm(height: proxy.size.height) }
             Divider()
             VStack(spacing: 8) {
-                if let url = project.exportForSharing {
-                    if let result = project.exportInfo {
-                        Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
-                            .font(.headline).foregroundStyle(.primary)
-                    }
+                if let file = project.fileForSharing {
+                    let url = file.url
+                    let result = file.info
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(result.bytes), countStyle: .file)) · \(Int(result.size.width)) × \(Int(result.size.height))")
+                        .font(.headline).foregroundStyle(.primary)
                     HStack {
-                        Button { reveal(url) } label: { Label(project.exportInfo?.selectionOnly == true ? "Selection" : "Last export", systemImage: "folder") }
+                        Button { reveal(url) } label: { Label(result.selectionOnly ? "Selection" : "Last export", systemImage: "folder") }
                         Spacer()
                         if url.pathExtension.lowercased() == "gif" {
                             Button { studio.previewLastExport(url) } label: { Image(systemName: "play.rectangle") }
@@ -82,7 +82,9 @@ struct Inspector: View {
                             else { studio.error = "The exported file changed. Export again to copy it." }
                         } label: { Image(systemName: "doc.on.doc") }
                             .help("Copy exported file").accessibilityLabel("Copy exported file")
-                        ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                        ShareLink(item: file, preview: SharePreview(url.lastPathComponent)) {
+                            Image(systemName: "square.and.arrow.up")
+                        }.accessibilityLabel("Share exported file")
                     }.buttonStyle(.borderless).onDrag { project.dragExport() }
                 } else if let url = project.previousExport {
                     Button { reveal(url) } label: { Label("Show previous export", systemImage: "folder") }

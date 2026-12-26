@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreTransferable
 import Media
 
 struct Project: Identifiable, Codable, Equatable {
@@ -36,14 +37,17 @@ struct Project: Identifiable, Codable, Equatable {
     var thumbnail: URL { directory.appendingPathComponent("Poster.jpg", isDirectory: false) }
     var metadata: URL { directory.appendingPathComponent("Project.json", isDirectory: false) }
 
-    var exportForSharing: URL? {
+    var fileForSharing: ExportFile? {
         guard let lastExport, let exportInfo, exportInfo.matches(lastExport) else { return nil }
-        return lastExport
+        return ExportFile(url: lastExport, info: exportInfo)
     }
 
+    var exportForSharing: URL? { fileForSharing?.url }
+
     func dragExport() -> NSItemProvider {
-        guard let url = exportForSharing else { return NSItemProvider() }
-        return NSItemProvider(object: url as NSURL)
+        let provider = NSItemProvider()
+        if let file = fileForSharing { provider.register(file) }
+        return provider
     }
 
     var previousExport: URL? {

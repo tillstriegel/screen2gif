@@ -217,6 +217,65 @@ struct LibraryTests {
         #expect(reopened.exportForSharing == nil)
     }
 
+    @Test func previousExportDatesStillMatchAfterReload() throws {
+        struct EarlierExport: Encodable {
+            let bytes = 5
+            let size = CGSize(width: 320, height: 240)
+            let selectionOnly = false
+            let modified: Date
+        }
+        let files = FileManager.default
+        let url = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? files.removeItem(at: url) }
+        try Data("saved".utf8).write(to: url)
+        for i in 0..<20 {
+            let date = Date(timeIntervalSinceReferenceDate: 750_000_000 + Double(i) / 5_000)
+            try files.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+            let values = try files.attributesOfItem(atPath: url.path)
+            let stored = try #require(values[.modificationDate] as? Date)
+            let data = try JSONEncoder().encode(EarlierExport(modified: stored))
+            let record = try JSONDecoder().decode(SavedExport.self, from: data)
+            #expect(record.matches(url))
+        }
+    }
+
+    @Test func aSameSizeReplacementCannotBeSharedEvenIfItKeepsTheDate() throws {
+        let files = FileManager.default
+        let url = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? files.removeItem(at: url) }
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try Data("saved".utf8).write(to: url)
+        try files.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        var item = project()
+        item.recordExport(url, bytes: 5, size: item.size, selectionOnly: false)
+        let reopened = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(item))
+        #expect(reopened.exportForSharing == url)
+        try Data("other".utf8).write(to: url, options: .atomic)
+        try files.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        #expect(reopened.exportForSharing == nil)
+        #expect(reopened.previousExport == url)
+    }
+
+    @Test func aDelayedDragChecksTheFileWhenTheReceiverRequestsIt() async throws {
+        let files = FileManager.default
+        let url = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? files.removeItem(at: url) }
+        try Data("movie".utf8).write(to: url)
+        var item = project()
+        item.recordExport(url, bytes: 5, size: item.size, selectionOnly: false)
+        func read(_ provider: NSItemProvider) async -> URL? {
+            await withCheckedContinuation { result in
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                    result.resume(returning: data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
+                }
+            }
+        }
+        #expect(await read(item.dragExport()) == url)
+        let pending = item.dragExport()
+        try Data("unrelated file".utf8).write(to: url, options: .atomic)
+        #expect(await read(pending) == nil)
+    }
+
     @Test func anOlderProjectCanStillRevealItsExport() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         defer { try? FileManager.default.removeItem(at: url) }
