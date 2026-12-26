@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         file.addItem(item("Copy GIF", #selector(copyGIF), "C"))
         file.addItem(item("Export GIF…", #selector(exportGIF), "e"))
         file.addItem(item("Export MP4…", #selector(exportMP4), "E"))
+        file.addItem(item("Export Projects…", #selector(exportProjects)))
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = submenu("Edit")
         edit.addItem(item("Undo Edit", #selector(undoEdit), "z"))
@@ -231,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case #selector(duplicate):
             item.title = studio.markup == nil ? "Duplicate Selection" : "Duplicate Mark"
             return editing && (studio.markup == nil || studio.selectedMark != nil)
-        case #selector(resetEdits), #selector(duplicateProject): return editing
+        case #selector(resetEdits), #selector(duplicateProject), #selector(exportProjects): return editing
         case #selector(area), #selector(recordWindow), #selector(display), #selector(browse),
              #selector(recent(_:)), #selector(settings): return studio.available
         default: return true
@@ -286,6 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func copyGIF() { studio.export(.copyGIF) }
     @objc func exportGIF() { studio.export(.gif) }
     @objc func exportMP4() { studio.export(.mp4) }
+    @objc func exportProjects() { studio.chooseProjectsForExport() }
     @objc func undoEdit() { if studio.available { studio.undo() } }
     @objc func redoEdit() { if studio.available { studio.redo() } }
     @objc func markup() { studio.toggleMarkup() }

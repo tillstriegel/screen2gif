@@ -54,35 +54,15 @@ struct Workspace: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(!studio.available)
         .overlay {
-            if let status = studio.busy {
+            if let status = studio.busy, !studio.exportingProjects {
                 ZStack {
                     Color.black.opacity(0.22)
-                    VStack(spacing: 12) {
-                        if let fraction = status.fraction {
-                            HStack {
-                                Text(status.title).font(.headline)
-                                Spacer()
-                                Text(fraction, format: .percent.precision(.fractionLength(0)))
-                                    .monospacedDigit().foregroundStyle(.secondary)
-                            }
-                            ProgressView(value: fraction).tint(.studio)
-                        } else {
-                            ProgressView().controlSize(.regular)
-                            Text(status.title).font(.headline)
+                    WorkProgress(studio: studio, status: status)
+                        .padding(24)
+                        .background {
+                            RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor))
+                                .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
                         }
-                        if let detail = status.detail {
-                            Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                                .lineLimit(2).truncationMode(.middle)
-                        }
-                        if studio.work?.isCancelled == false {
-                            Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
-                        }
-                    }
-                    .frame(width: 290).padding(24)
-                    .background {
-                        RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor))
-                            .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
-                    }
                 }
             } else if dropping {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.studio, lineWidth: 4).padding(6)
@@ -112,6 +92,7 @@ struct Workspace: View {
         .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
         .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
         .sheet(item: $studio.importReport) { report in ImportSummary(studio: studio, report: report) }
+        .sheet(isPresented: $studio.exportingProjects) { BatchExportSheet(studio: studio) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
         .sheet(isPresented: $studio.recoveryOpen) { LibraryRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
@@ -145,5 +126,35 @@ struct Welcome: View {
             Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import")
                 .foregroundStyle(.secondary).font(.callout).padding(.bottom, 28)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct WorkProgress: View {
+    @ObservedObject var studio: Studio
+    let status: MediaProgress
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let fraction = status.fraction {
+                HStack {
+                    Text(status.title).font(.headline)
+                    Spacer()
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+                ProgressView(value: fraction).tint(.studio)
+            } else {
+                ProgressView().controlSize(.regular)
+                Text(status.title).font(.headline)
+            }
+            if let detail = status.detail {
+                Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle)
+            }
+            if studio.work?.isCancelled == false {
+                Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .frame(width: 290)
     }
 }

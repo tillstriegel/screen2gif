@@ -216,6 +216,61 @@ private func checkImports(_ studio: Studio, movie: URL, images: [URL]) async thr
     precondition(reloaded.contains(retried))
     precondition(reloaded.count == initial + 7 && reloaded.contains { $0.id == kept.projects.first?.id })
     print("Mixed imports, individual stills, retry without duplicates and partial cancellation passed")
+    try await checkBatchExport(studio, projects: report.projects, in: folder)
+}
+
+@MainActor
+private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: URL) async throws {
+    let files = FileManager.default
+    let output = folder.appendingPathComponent("Batch", isDirectory: true)
+    try files.createDirectory(at: output, withIntermediateDirectories: false)
+    let selected = studio.selected
+    studio.selectionOnly = true
+    studio.playback.selection = 0..<0.2
+    studio.chooseProjectsForExport()
+    precondition(!studio.available && studio.exportingProjects)
+    var batch = BatchExport(projects: projects, video: false)
+    func run() async {
+        studio.exportProjects(batch, to: output) { batch = $0 }
+        await studio.work?.value
+        precondition(studio.busy == nil && studio.work == nil && studio.error == nil)
+    }
+
+    let missing = projects[1].movie
+    let backup = folder.appendingPathComponent("Offline.mov")
+    try files.moveItem(at: missing, to: backup)
+    await run()
+    precondition(batch.saved.count == 2 && batch.failures.count == 1 && batch.remaining == [projects[1]])
+    precondition(batch.failures[projects[1].id]?.contains(missing.lastPathComponent) == true)
+    let first = batch.saved[projects[0].id]!
+    let frames = try await GIFFrames(url: first)
+    precondition(frames.delays.count == Int(projects[0].seconds * 24))
+    try files.moveItem(at: backup, to: missing)
+    await run()
+    precondition(batch.remaining.isEmpty && batch.failures.isEmpty && batch.saved[projects[0].id] == first)
+    let names = try files.contentsOfDirectory(atPath: output.path)
+    precondition(names.count == 3)
+
+    batch = BatchExport(projects: projects, video: true)
+    let observer = studio.$projects.sink { items in
+        if items.first(where: { $0.id == projects[0].id })?.lastExport?.pathExtension == "mp4" {
+            studio.work?.cancel()
+        }
+    }
+    await run()
+    observer.cancel()
+    precondition(batch.saved.count == 1 && batch.remaining.count == 2 && batch.failures.isEmpty)
+    await run()
+    let outputs = try files.contentsOfDirectory(atPath: output.path)
+    precondition(batch.saved.count == 3 && batch.remaining.isEmpty && outputs.count == 6)
+    let reloaded = try Project.loadAll()
+    for (id, url) in batch.saved {
+        let project = reloaded.first { $0.id == id }!
+        precondition(project.exportForSharing == url && project.exportInfo?.selectionOnly == false)
+    }
+    studio.exportingProjects = false
+    precondition(studio.available && studio.selected == selected && studio.selectionOnly)
+    print("Batch GIF and MP4 export, retry, cancellation, full timelines and reload passed")
 }
 
 @MainActor

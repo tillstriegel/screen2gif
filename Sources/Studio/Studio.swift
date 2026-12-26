@@ -37,6 +37,7 @@ final class Studio: ObservableObject {
         }
     }
     @Published var importReport: ImportReport?
+    @Published var exportingProjects = false
     @Published var selectionOnly = false
     @Published var preferBuiltIn = UserDefaults.standard.bool(forKey: "preferBuiltIn") {
         didSet { UserDefaults.standard.set(preferBuiltIn, forKey: "preferBuiltIn") }
@@ -85,7 +86,8 @@ final class Studio: ObservableObject {
     var current: Project? { projects.first { $0.id == selected } }
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
-            pauseReview == nil && importReport == nil && !settingsOpen && !confirmTrash && !recoveryOpen
+            pauseReview == nil && importReport == nil && !exportingProjects &&
+            !settingsOpen && !confirmTrash && !recoveryOpen
     }
 
     init() {

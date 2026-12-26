@@ -51,6 +51,9 @@ struct LibraryView: View {
                     Image(systemName: "plus.square.on.square")
                 }.help("Duplicate project (⇧⌘D)").disabled(studio.cropping)
                 Spacer()
+                Button { studio.chooseProjectsForExport() } label: { Image(systemName: "square.and.arrow.up.on.square") }
+                    .accessibilityLabel("Export projects").help("Export multiple projects…").disabled(studio.cropping)
+                Spacer()
                 Button { studio.confirmTrash = true } label: { Image(systemName: "trash") }.help("Move project to Trash")
             }.buttonStyle(.plain).padding(14)
         }.frame(width: 184).background(.thinMaterial)
