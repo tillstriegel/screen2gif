@@ -71,22 +71,43 @@ extension MovieComposition {
     func sampledFrames<Frame>(crop: CGRect, fps: Int, count: Int,
                               decode: (CVPixelBuffer) throws -> Frame,
                               consume: (Int, Frame) async throws -> Void) async throws {
+        // Keep the crop at source resolution. The system compositor can
+        // skip thin lines entirely when it reduces a screen to a small GIF.
+        let video = instructions(crop: crop, size: crop.size, fps: fps)
+
+        // When an edit repeats an earlier B-frame, a continuous reader can
+        // omit it and hold the next picture. Restart on a backward cut.
+        let cuts = decoderRestarts.map { time in
+            min(count, Int(time.convertScale(Int32(fps), method: .roundTowardPositiveInfinity).value))
+        }
+        var start = 0
+        for end in cuts + [count] where end > start {
+            try await readFrames(start..<end, video: video, decode: decode, consume: consume)
+            start = end
+        }
+    }
+
+    private func readFrames<Frame>(_ indices: Range<Int>, video: AVVideoComposition,
+                                   decode: (CVPixelBuffer) throws -> Frame,
+                                   consume: (Int, Frame) async throws -> Void) async throws {
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
-        // Keep the crop at source resolution. The system compositor can
-        // skip thin lines entirely when it reduces a screen to a small GIF.
-        output.videoComposition = instructions(crop: crop, size: crop.size, fps: fps)
+        output.videoComposition = video
         // A retimed frame may start a fraction of a nanosecond late after
         // conversion to the reader clock. Sample one tick inside each frame.
         let tick = CMTime(value: 1, timescale: Self.editTimeScale)
-        let start = duration > tick ? tick : .zero
-        try await readSamples(from: output, start: start) { next in
+        let offset = duration > tick ? tick : .zero
+        let fps = video.frameDuration.timescale
+        func frameTime(_ index: Int) -> CMTime {
+            offset + CMTime(value: Int64(index), timescale: fps)
+        }
+        try await readSamples(from: output, start: frameTime(indices.lowerBound)) { next in
             var latest: Frame?
             var pending: CMSampleBuffer?
-            for index in 0..<count {
+            for index in indices {
                 try Task.checkCancellation()
-                let time = start + CMTime(value: Int64(index), timescale: Int32(fps))
+                let time = frameTime(index)
                 // The compositor can omit repeats, especially during slow
                 // motion. Keep the current image until the next sample is due.
                 while true {

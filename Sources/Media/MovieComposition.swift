@@ -11,6 +11,7 @@ public struct MovieComposition {
     public let stepper: FrameStepper
     let track: AVMutableCompositionTrack
     let duration: CMTime
+    let decoderRestarts: [CMTime]
     let bounds: CGRect
     let hasColorPrimaries: Bool
     private let isSRGB: Bool
@@ -63,6 +64,8 @@ public struct MovieComposition {
         }
         var cursor = CMTime.zero
         var elapsed = 0.0
+        var previousEnd = CMTime.zero
+        var backwardCuts: [CMTime] = []
         for clip in edits.clips {
             try Task.checkCancellation()
             // Round cumulative boundaries so fractional ticks do not add up
@@ -75,6 +78,8 @@ public struct MovieComposition {
             // Rounding past the source by a fraction of a tick can make
             // AVFoundation append an extra black frame (for example at 29 fps).
             let stop = min(range.duration, try boundary(clip.start + clip.length))
+            if start < previousEnd { backwardCuts.append(cursor) }
+            previousEnd = stop
             let length = max(CMTime(value: 1, timescale: scale), stop - start)
             try output.insertTimeRange(CMTimeRange(start: range.start + start, duration: length), of: input, at: cursor)
             if duration != length {
@@ -83,6 +88,12 @@ public struct MovieComposition {
             cursor = end
         }
         guard cursor > .zero else { throw MediaError("Select a longer section of the movie.") }
+        // Check the source. A composition track can report false even when
+        // the original movie decodes pictures out of presentation order.
+        if !backwardCuts.isEmpty, (try? await input.load(.requiresFrameReordering)) == false {
+            backwardCuts.removeAll()
+        }
+        decoderRestarts = backwardCuts
         asset = composition
         track = output
         duration = cursor

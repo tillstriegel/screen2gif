@@ -132,6 +132,32 @@ struct FrameTimingTests {
         try await writer.finish()
     }
 
+    @Test func repeatingOneFrameFromAReorderedMovieKeepsItsPicture() async throws {
+        guard FFmpeg.executable != nil else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let colors = folder.appendingPathComponent("colors.mov")
+        let url = folder.appendingPathComponent("reordered.mp4")
+        try await writeColors(to: colors, fps: 12, frames: 12)
+        try FFmpeg.run(["-i", colors.path, "-c:v", "libx264", "-bf", "3",
+                        "-x264-params", "b-adapt=0:scenecut=0", url.path])
+
+        // Repeat the red frame just before the cut to green.
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.trim, to: 0.25..<0.365)
+        let length = timeline.duration
+        timeline.apply(.duplicate, to: 0..<length)
+        timeline.apply(.trim, to: 0..<(length + 1.0 / 12))
+        let movie = try await MovieComposition(source: url, timeline: timeline)
+        let size = CGSize(width: 160, height: 90)
+        var samples: [Int] = []
+        try await movie.videoFrames(crop: CGRect(origin: .zero, size: size), size: size, fps: 24, count: 5) { _, image in
+            samples.append(try channel(image))
+        }
+        #expect(samples == [0, 0, 1, 0, 0])
+    }
+
     @Test func currentFrameUsesTheEditedPlayheadIncludingBothEnds() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
