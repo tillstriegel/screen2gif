@@ -3,24 +3,33 @@ import ImageIO
 import UniformTypeIdentifiers
 
 public enum ImportMedia {
+    private enum Input { case movie, still, animation }
+
     // ImageIO can create a lazy source for a movie it cannot decode as a still.
-    private static func isStill(_ url: URL) -> Bool {
-        if let type = UTType(filenameExtension: url.pathExtension) {
-            if type.conforms(to: .movie) || type == .gif { return false }
-            if type.conforms(to: .image) { return true }
+    private static func kind(of url: URL) -> Input {
+        let type = UTType(filenameExtension: url.pathExtension)
+        if type?.conforms(to: .movie) == true { return .movie }
+        if type == .gif { return .animation }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
+            return type?.conforms(to: .image) == true ? .still : .movie
         }
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
-        return CGImageSourceGetCount(source) > 0
+        // A PNG or WebP can be a still or a timed animation. Multi-page
+        // documents have several images too, so require timing metadata.
+        if CGImageSourceGetCount(source) > 1 {
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            if animationDelay(in: properties) != nil { return .animation }
+        }
+        return .still
     }
 
     /// Keep a still sequence in the position of its first image. Movies and
-    /// animated GIFs each have their own timing and always open separately.
+    /// animated images each have their own timing and always open separately.
     public static func groups(_ files: [URL], combineImages: Bool) async throws -> [[URL]] {
         var groups: [[URL]] = []
         var sequence: Int?
         for file in files {
             try Task.checkCancellation()
-            if combineImages && isStill(file) {
+            if combineImages && kind(of: file) == .still {
                 if let sequence {
                     groups[sequence].append(file)
                     continue
@@ -36,18 +45,18 @@ public enum ImportMedia {
                                engine: MediaEngine = .preferred,
                                progress: (MediaProgress) -> Void = { _ in }) async throws {
         guard let first = files.first else { throw MediaError("Select a movie or images.") }
-        let sequence = files.count > 1 || isStill(first)
+        let input = kind(of: first)
         guard (1...30).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 30 fps.") }
-        if sequence && !files.allSatisfy(isStill) {
-            throw MediaError("Choose videos or a sequence of still images.")
+        if files.count > 1 && (input != .still || !files.dropFirst().allSatisfy({ kind(of: $0) == .still })) {
+            throw MediaError("Choose a single animation, a video or a sequence of still images.")
         }
         try Task.checkCancellation()
         let output = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(destination.pathExtension)
         defer { try? FileManager.default.removeItem(at: output) }
-        if sequence || first.pathExtension.lowercased() == "gif" {
+        if input != .movie {
             let ordered = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            try await importImages(ordered, animated: !sequence, imageFPS: imageFPS, to: output,
+            try await importImages(ordered, animated: input == .animation, imageFPS: imageFPS, to: output,
                                    engine: engine, progress: progress)
         } else {
             try await importMovie(first, to: output, engine: engine)

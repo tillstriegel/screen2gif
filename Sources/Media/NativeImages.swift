@@ -3,7 +3,24 @@ import CoreImage
 import ImageIO
 
 extension ImportMedia {
-    /// Keep a sample for every image. GIF delays are whole hundredths of a second.
+    static func animationDelay(in properties: [CFString: Any]?) -> Double? {
+        guard let properties else { return nil }
+        let keys = [
+            (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
+            (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
+            (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime),
+            (kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSUnclampedDelayTime, kCGImagePropertyHEICSDelayTime)
+        ]
+        for (format, raw, adjusted) in keys {
+            guard let info = properties[format] as? [CFString: Any],
+                  let delay = info[raw] as? Double ?? info[adjusted] as? Double else { continue }
+            return delay.isFinite && delay > 0 && delay <= 65535 ? delay : 0.1
+        }
+        return nil
+    }
+
+    /// Keep one sample per image. Round cumulative end times to avoid drift
+    /// when a frame duration is a fraction of a millisecond.
     static func importImages(_ files: [URL], animated: Bool, imageFPS: Int, to destination: URL,
                              engine: MediaEngine, progress: (MediaProgress) -> Void) async throws {
         let context = CIContext(options: [.cacheIntermediates: false])
@@ -11,6 +28,9 @@ extension ImportMedia {
         var writer: FrameWriter?
         var size = CGSize.zero
         let rate = animated ? 100 : imageFPS
+        let scale: Int32 = 60_000
+        var elapsed = 0.0
+        var written: Int64 = 0
         defer { writer?.cancel() }
 
         for (fileIndex, url) in files.enumerated() {
@@ -20,7 +40,12 @@ extension ImportMedia {
             for index in 0..<count {
                 try Task.checkCancellation()
                 let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                let ticks = animated ? max(1, Int64((GIFFrames.delay(in: info) * 100).rounded())) : 1
+                var ticks: Int64 = 1
+                if animated {
+                    elapsed += animationDelay(in: info) ?? 0.1
+                    ticks = max(1, Int64((elapsed * Double(scale)).rounded()) - written)
+                    written += ticks
+                }
                 let buffer = try autoreleasepool {
                     guard let image = CGImageSourceCreateImageAtIndex(source, index, nil) else {
                         throw MediaError("Cannot decode \(url.lastPathComponent).")
@@ -32,7 +57,8 @@ extension ImportMedia {
                     let width = Int(ceil(size.width / 2)) * 2
                     let height = Int(ceil(size.height / 2)) * 2
                     if writer == nil {
-                        writer = try FrameWriter(url: destination, width: width, height: height, fps: rate, realTime: false)
+                        writer = try FrameWriter(url: destination, width: width, height: height, fps: rate,
+                                                 realTime: false, timeScale: animated ? scale : nil)
                     }
                     var pixelBuffer: CVPixelBuffer?
                     let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
@@ -49,7 +75,7 @@ extension ImportMedia {
                 let frame = animated ? index : fileIndex
                 let total = animated ? count : files.count
                 if frame % max(1, total / 100) == 0 || frame == total - 1 {
-                    progress(.frame(animated ? "Importing GIF" : "Importing images", index: frame, count: total))
+                    progress(.frame(animated ? "Importing animation" : "Importing images", index: frame, count: total))
                 }
             }
         }

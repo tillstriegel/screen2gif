@@ -56,6 +56,43 @@ struct ImageImportTests {
         }
     }
 
+    @Test func animatedPNGsKeepTheirTimingAndStayOutOfStillSequences() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let animated = folder.appendingPathComponent("animation.png")
+        let still = folder.appendingPathComponent("still.png")
+        let delays = [0.025, 0.125, 0.375, 0.4]
+        for (url, count) in [(animated, delays.count), (still, 1)] {
+            let target = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString,
+                                                                     count, nil))
+            for index in 0..<count {
+                let info = [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: delays[index]]]
+                CGImageDestinationAddImage(target, try image(index), info as CFDictionary)
+            }
+            try #require(CGImageDestinationFinalize(target))
+        }
+        let groups = try await ImportMedia.groups([still, animated, still], combineImages: true)
+        #expect(groups == [[still, still], [animated]])
+        try await check([animated], durations: delays)
+    }
+
+    @Test func animatedWebPUsesMillisecondDelays() async throws {
+        // A lossless 24 fps WebP with red, green and blue frames. ImageIO can
+        // decode this format but cannot create the test file on every Mac.
+        let fixture = """
+        UklGRsYAAABXRUJQVlA4WAoAAAACAAAAnwAAWQAAQU5JTQYAAAD/////AQBBTk1GLgAAAAAAAAAA
+        AJ8AAFkAACkAAAJWUDhMFgAAAC+fQBYABxD1j/6HAUgI//8rEf1PDQJBTk1GLgAAAAAAAAAAAJ8A
+        AFkAACoAAABWUDhMFgAAAC+fQBYAB9D/yP6HAUgI//8rEf1PDQJBTk1GLgAAAAAAAAAAAJ8AAFkA
+        ACkAAABWUDhMFgAAAC+fQBYABxDR//6HAUgI//8rEf1PDQI=
+        """
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".webp")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = try #require(Data(base64Encoded: fixture, options: .ignoreUnknownCharacters))
+        try data.write(to: url)
+        try await check([url], durations: [0.041, 0.042, 0.041])
+    }
+
     @Test func aSequenceKeepsEveryPictureOnceAtTheChosenRate() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

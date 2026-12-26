@@ -51,11 +51,12 @@ extension Studio {
         show()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie]
+        if let apng = UTType(filenameExtension: "apng") { panel.allowedContentTypes.append(apng) }
         if mediaEngine == .ffmpeg {
             panel.allowedContentTypes += ["mkv", "webm", "avi"].compactMap { UTType(filenameExtension: $0) }
         }
         panel.allowsMultipleSelection = true
-        panel.message = "Choose videos, GIFs or still images."
+        panel.message = "Choose videos, animated images or still images."
         let combine = NSButton(checkboxWithTitle: "Combine still images into one sequence", target: nil, action: nil)
         combine.state = .on
         combine.sizeToFit()

@@ -27,15 +27,8 @@ public actor GIFFrames {
         delays = try (0..<CGImageSourceGetCount(source)).map { index in
             try Task.checkCancellation()
             let frame = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-            return Self.delay(in: frame)
+            return ImportMedia.animationDelay(in: frame) ?? 0.1
         }
-    }
-
-    static func delay(in properties: [CFString: Any]?) -> Double {
-        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-        let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
-            ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1
-        return delay > 0 ? delay : 0.1
     }
 
     public func image(at index: Int) throws -> CGImage {

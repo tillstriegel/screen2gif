@@ -5,13 +5,15 @@ public final class FrameWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
-    private let fps: Int32
+    private let timeScale: Int32
     private var frames: Int64 = 0
-    public var duration: Double { Double(frames) / Double(fps) }
+    public var duration: Double { Double(frames) / Double(timeScale) }
 
-    public init(url: URL, width: Int, height: Int, fps: Int, realTime: Bool = true) throws {
-        guard fps > 0, fps <= Int(Int32.max / 600) else { throw MediaError("Check the movie frame rate.") }
-        self.fps = Int32(fps)
+    public init(url: URL, width: Int, height: Int, fps: Int, realTime: Bool = true, timeScale: Int32? = nil) throws {
+        guard fps > 0, fps <= Int(Int32.max / 600), (timeScale ?? 1) > 0 else {
+            throw MediaError("Check the movie frame rate.")
+        }
+        self.timeScale = timeScale ?? Int32(fps)
         let type: AVFileType = url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov
         writer = try AVAssetWriter(outputURL: url, fileType: type)
         writer.shouldOptimizeForNetworkUse = !realTime
@@ -37,9 +39,13 @@ public final class FrameWriter {
         ]
         input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = realTime
-        // The default 600 Hz clock cannot represent rates such as 29 fps.
-        if 600 % fps != 0 {
-            input.mediaTimeScale = 600 * self.fps
+        // Animations have variable delays. A finer clock keeps their timing
+        // independent of the nominal frame rate used for compression.
+        if let timeScale {
+            input.mediaTimeScale = timeScale
+            writer.movieTimeScale = timeScale
+        } else if 600 % fps != 0 {
+            input.mediaTimeScale = 600 * Int32(fps)
             writer.movieTimeScale = input.mediaTimeScale
         }
         let attributes: [String: Any] = [
@@ -64,7 +70,7 @@ public final class FrameWriter {
     }
 
     private func write(_ buffer: CVPixelBuffer, at index: Int64, holdingFor ticks: Int64 = 1) throws {
-        guard adaptor.append(buffer, withPresentationTime: CMTime(value: index, timescale: fps)) else {
+        guard adaptor.append(buffer, withPresentationTime: CMTime(value: index, timescale: timeScale)) else {
             throw writer.error ?? MediaError("Cannot write a video frame.")
         }
         frames = index + ticks
@@ -129,7 +135,7 @@ public final class FrameWriter {
             completion(error)
             return
         }
-        writer.endSession(atSourceTime: CMTime(value: frames, timescale: fps))
+        writer.endSession(atSourceTime: CMTime(value: frames, timescale: timeScale))
         input.markAsFinished()
         writer.finishWriting { [writer] in completion(writer.error) }
     }
