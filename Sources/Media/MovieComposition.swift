@@ -61,13 +61,14 @@ public struct MovieComposition {
             throw MediaError("Cannot create a video track.")
         }
         let edits = timeline ?? Timeline(duration: range.duration.seconds)
-        stills = MovieStills(asset: movie, start: range.start, timeline: edits)
+        let index = ClipIndex(edits)
+        stills = MovieStills(asset: movie, start: range.start, index: index)
         // A movie edit list can offset reordered H.264 frames. Sample cursors
         // use media timestamps, while the composition uses track timestamps.
         let segments = try? await input.load(.segments)
         let fps = try? await input.load(.nominalFrameRate)
         let mediaStart = segments?.first(where: { !$0.isEmpty })?.timeMapping.source.start ?? range.start
-        stepper = FrameStepper(track: input, start: mediaStart, fps: fps ?? 30, timeline: edits)
+        stepper = FrameStepper(track: input, start: mediaStart, fps: fps ?? 30, index: index)
         annotations = edits.annotations
         // Use the same clock for cuts, playback and export.
         let scale = Self.editTimeScale

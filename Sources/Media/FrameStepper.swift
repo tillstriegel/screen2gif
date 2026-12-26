@@ -6,44 +6,33 @@ public struct FrameStepper {
     private let track: AVAssetTrack
     private let sourceStart: CMTime
     private let fallbackFPS: Double
-    private let clips: [Clip]
-    private let ranges: [Range<Double>]
+    private let edits: ClipIndex
 
-    init(track: AVAssetTrack, start: CMTime, fps: Float, timeline: Timeline) {
+    init(track: AVAssetTrack, start: CMTime, fps: Float, index: ClipIndex) {
         self.track = track
         sourceStart = start
         fallbackFPS = fps.isFinite && fps > 0 ? Double(fps) : 30
-        clips = timeline.clips
-        ranges = timeline.clipRanges
-    }
-
-    // A time typed into the editor and an accumulated clip boundary can
-    // represent the same movie tick with slightly different doubles.
-    private func clipIndex(at position: Double, forward: Bool) -> Int? {
-        let scale = Double(MovieComposition.editTimeScale)
-        let tick = (position * scale).rounded()
-        if forward { return ranges.firstIndex { ($0.upperBound * scale).rounded() > tick } }
-        return ranges.lastIndex { ($0.lowerBound * scale).rounded() < tick }
+        edits = index
     }
 
     public func boundary(from position: Double, forward: Bool) -> Double {
-        guard let index = clipIndex(at: position, forward: forward) else { return position }
-        return forward ? ranges[index].upperBound : ranges[index].lowerBound
+        guard let index = edits.index(at: position, forward: forward) else { return position }
+        return forward ? edits.ranges[index].upperBound : edits.ranges[index].lowerBound
     }
 
     /// Include the entire displayed sample, bounded by the current edit.
     /// At the end of playback, select the last visible frame.
     public func frameRange(at position: Double) -> Range<Double>? {
-        guard let duration = ranges.last?.upperBound, (0...duration).contains(position) else { return nil }
+        guard (0...edits.duration).contains(position) else { return nil }
         let end = step(from: position, forward: true)
         let start = step(from: end, forward: false)
         return end - start > 0.00001 ? start..<end : nil
     }
 
     public func step(from position: Double, forward: Bool) -> Double {
-        guard let index = clipIndex(at: position, forward: forward) else { return position }
-        let range = ranges[index]
-        let clip = clips[index]
+        guard let index = edits.index(at: position, forward: forward) else { return position }
+        let range = edits.ranges[index]
+        let clip = edits.clips[index]
         let source = clip.start + (position - range.lowerBound) * clip.rate
         let end = abs(position - range.upperBound) < 1 / Double(MovieComposition.editTimeScale)
         let edge = forward ? range.upperBound : range.lowerBound

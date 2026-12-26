@@ -7,10 +7,10 @@ import UniformTypeIdentifiers
 public struct MovieStills {
     let asset: AVURLAsset
     let start: CMTime
-    let timeline: Timeline
+    let index: ClipIndex
 
     public func time(at position: Double) -> CMTime? {
-        guard let time = timeline.sourceFrame(at: position) else { return nil }
+        guard let time = index.sourceFrame(at: position) else { return nil }
         return start + CMTime(seconds: time, preferredTimescale: MovieComposition.editTimeScale)
     }
 
@@ -39,7 +39,7 @@ extension Export {
             throw MediaError("Cannot read the current video frame.")
         }
         let start = try await track.load(.timeRange).start
-        let stills = MovieStills(asset: asset, start: start, timeline: timeline)
+        let stills = MovieStills(asset: asset, start: start, index: ClipIndex(timeline))
         guard let time = stills.time(at: position) else { throw MediaError("Cannot locate this frame.") }
         let frame = try await stills.generator().image(at: time).image
         try Task.checkCancellation()

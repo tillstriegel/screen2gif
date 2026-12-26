@@ -267,6 +267,29 @@ struct FrameTimingTests {
         }
     }
 
+    @Test func mappedFramesChooseTheRightSideOfEveryCut() throws {
+        var timeline = Timeline(duration: 1)
+        timeline.apply(.duplicate, to: 0.1..<0.3)
+        timeline.apply(.speed(2), to: 0.3..<0.5)
+        timeline.apply(.moveToStart, to: 0.65..<0.75)
+        let edits = ClipIndex(timeline)
+        #expect(edits.ranges.count > 3)
+        #expect(edits.index(at: 0, forward: false) == nil)
+        #expect(edits.index(at: timeline.duration) == nil)
+        #expect(edits.index(at: .nan) == nil)
+        for (i, range) in edits.ranges.enumerated() {
+            let clip = timeline.clips[i]
+            #expect(edits.index(at: range.lowerBound) == i)
+            #expect(edits.index(at: range.upperBound, forward: false) == i)
+            let middle = (range.lowerBound + range.upperBound) / 2
+            let source = try #require(edits.sourceFrame(at: middle))
+            #expect(abs(source - (clip.start + clip.length / 2)) < 1e-7)
+        }
+        let last = try #require(edits.sourceFrame(at: timeline.duration))
+        let clip = try #require(timeline.clips.last)
+        #expect(last < clip.start + clip.length)
+    }
+
     @Test func frameSelectionUsesEditedSampleTimesAndClockBoundaries() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -33,6 +33,46 @@ struct ClipSlice {
     var clip: Clip
 }
 
+/// Locate an edited frame without walking every previous clip on each seek.
+struct ClipIndex {
+    let clips: [Clip]
+    let ranges: [Range<Double>]
+    var duration: Double { ranges.last?.upperBound ?? 0 }
+
+    init(_ timeline: Timeline) {
+        clips = timeline.clips
+        ranges = timeline.clipRanges
+    }
+
+    // At a cut, stepping back starts in the preceding clip. Compare on the
+    // movie clock so a typed time and an accumulated boundary agree.
+    func index(at position: Double, forward: Bool = true) -> Int? {
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = (position * scale).rounded()
+        guard tick.isFinite, forward ? tick >= 0 : tick > 0 else { return nil }
+        var low = 0
+        var high = ranges.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            let end = (ranges[mid].upperBound * scale).rounded()
+            if end < tick || (forward && end == tick) { low = mid + 1 }
+            else { high = mid }
+        }
+        return ranges.indices.contains(low) ? low : nil
+    }
+
+    /// Seek just inside the source sample without passing the end of the clip.
+    func sourceFrame(at position: Double) -> Double? {
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = 1 / scale
+        let time = min((position * scale).rounded() / scale, duration - tick)
+        guard let i = index(at: time) else { return nil }
+        let clip = clips[i]
+        let source = clip.sourceTime(at: max(0, time - ranges[i].lowerBound))
+        return max(clip.start, min(source + tick, clip.start + clip.length - tick))
+    }
+}
+
 public struct Timeline: Codable, Equatable, Sendable {
     public private(set) var clips: [Clip]
     public var duration: Double { clips.reduce(0) { $0 + $1.duration } }
@@ -77,24 +117,6 @@ public struct Timeline: Codable, Equatable, Sendable {
         guard !annotations.isEmpty else { return [] }
         let last = max(0, duration - 1 / Double(MovieComposition.editTimeScale))
         return annotations.filter { $0.isVisible(at: min(position, last)) }
-    }
-
-    /// Resolve a still directly on the source. Seek just inside its sample,
-    /// without crossing the end of the selected clip.
-    func sourceFrame(at position: Double) -> Double? {
-        let scale = Double(MovieComposition.editTimeScale)
-        let tick = 1 / scale
-        let time = min((position * scale).rounded() / scale, duration - tick)
-        var cursor = 0.0
-        for clip in clips {
-            let end = cursor + clip.duration
-            if time < (end * scale).rounded() / scale {
-                let source = clip.sourceTime(at: max(0, time - cursor))
-                return max(clip.start, min(source + tick, clip.start + clip.length - tick))
-            }
-            cursor = end
-        }
-        return nil
     }
 
     public mutating func duplicateAnnotation(_ id: UUID, as copy: Annotation) {
@@ -196,10 +218,9 @@ public struct Timeline: Codable, Equatable, Sendable {
     }
 
     public func clipRange(at time: Double) -> Range<Double> {
-        let ranges = clipRanges
-        let scale = Double(MovieComposition.editTimeScale)
-        let tick = (time * scale).rounded()
-        return ranges.first { tick < ($0.upperBound * scale).rounded() } ?? ranges.last ?? 0..<duration
+        let index = ClipIndex(self)
+        if let clip = index.index(at: max(0, time)) { return index.ranges[clip] }
+        return index.ranges.last ?? 0..<duration
     }
 
     /// The insertion boundary refers to the order before the drag. Moving a
