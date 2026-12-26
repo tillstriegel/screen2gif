@@ -140,7 +140,7 @@ struct Inspector: View {
                 Divider()
                 section("Compression")
                 option("Frame rate", \.fps) {
-                    ForEach([5, 8, 10, 12, 15, 20, 24, 25, 30, 50], id: \.self) { Text("\($0) fps").tag($0) }
+                    ForEach(ExportPresets.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 if studio.mediaEngine == .ffmpeg {
                     option("GIF colors", \.colors) {

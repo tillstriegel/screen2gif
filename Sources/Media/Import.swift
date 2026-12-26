@@ -43,7 +43,7 @@ public enum ImportMedia {
                                progress: (MediaProgress) -> Void = { _ in }) async throws {
         guard let first = files.first else { throw MediaError("Select a movie or images.") }
         let input = kind(of: first)
-        guard (1...30).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 30 fps.") }
+        guard (1...50).contains(imageFPS) else { throw MediaError("Choose an image rate from 1 to 50 fps.") }
         if files.count > 1 && (input != .still || !files.dropFirst().allSatisfy({ kind(of: $0) == .still })) {
             throw MediaError("Choose a single animation, a video or a sequence of still images.")
         }

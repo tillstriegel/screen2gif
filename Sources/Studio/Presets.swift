@@ -4,6 +4,9 @@ import Media
 /// Store only encoding settings. A new project keeps its own crop and export range.
 @MainActor
 final class ExportPresets: ObservableObject {
+    static let frameRates = [5, 8, 10, 12, 15, 20, 24, 25, 30, 50]
+    static let imageRates = [1, 2] + frameRates
+
     enum Choice: Codable, Hashable {
         case small, balanced, detailed, saved(String)
 

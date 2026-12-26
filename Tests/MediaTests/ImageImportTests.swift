@@ -137,6 +137,7 @@ struct ImageImportTests {
             return url
         }
         try await check(files.reversed(), durations: Array(repeating: 1.0 / 29, count: 12), fps: 29)
+        try await check(files.reversed(), durations: Array(repeating: 1.0 / 50, count: 12), fps: 50)
         try await check(files.reversed(), durations: Array(repeating: 1.0 / 2, count: 12), fps: 2)
     }
 

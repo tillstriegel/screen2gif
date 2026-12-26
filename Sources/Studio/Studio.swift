@@ -101,7 +101,7 @@ final class Studio: ObservableObject {
     }
 
     init() {
-        if imageFPS == 0 { imageFPS = 10 }
+        if !ExportPresets.imageRates.contains(imageFPS) { imageFPS = 10 }
         capture.studio = self
         if UserDefaults.standard.bool(forKey: "globalKeys") { setGlobalKeys(true) }
         do {

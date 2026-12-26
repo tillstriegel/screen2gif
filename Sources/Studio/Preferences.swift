@@ -58,7 +58,7 @@ struct Preferences: View {
         NewProjectPreferences(presets: studio.presets)
         Section("Import and export") {
             Picker("Image sequence speed", selection: $studio.imageFPS) {
-                ForEach([1, 2, 5, 10, 15, 20, 25, 30], id: \.self) { Text("\($0) fps").tag($0) }
+                ForEach(ExportPresets.imageRates, id: \.self) { Text("\($0) fps").tag($0) }
             }
             if let ffmpeg = FFmpeg.executable {
                 Picker("Media processing", selection: $studio.preferBuiltIn) {
