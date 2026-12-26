@@ -197,7 +197,9 @@ public struct Timeline: Codable, Equatable, Sendable {
 
     public func clipRange(at time: Double) -> Range<Double> {
         let ranges = clipRanges
-        return ranges.first { time < $0.upperBound } ?? ranges.last ?? 0..<duration
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = (time * scale).rounded()
+        return ranges.first { tick < ($0.upperBound * scale).rounded() } ?? ranges.last ?? 0..<duration
     }
 
     /// The insertion boundary refers to the order before the drag. Moving a

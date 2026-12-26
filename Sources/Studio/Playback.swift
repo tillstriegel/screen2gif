@@ -167,6 +167,15 @@ final class Playback: ObservableObject {
         seek(target)
     }
 
+    var canSelectFrame: Bool { movie != nil }
+
+    func selectFrame() {
+        guard let range = movie?.stepper.frameRange(at: position) else { return }
+        pause()
+        selection = range
+        seek(range.lowerBound)
+    }
+
     func jumpToCut(forward: Bool) {
         guard let stepper = movie?.stepper else { return }
         pause()

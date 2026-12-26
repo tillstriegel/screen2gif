@@ -523,6 +523,18 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
     guard playback.selection == 0..<(1.0 / 120) else {
         throw MediaError("Setting Out for a 120 fps frame changed its length to \(playback.selection.upperBound).")
     }
+    // The second image is inside the 2× speed edit above.
+    playback.seek(0.73)
+    playback.selectFrame()
+    guard playback.position == 0.5 && playback.selection == 0.5..<0.75 else {
+        throw MediaError("The selected picture did not follow the speed change.")
+    }
+    playback.seek(full.duration)
+    playback.selectFrame()
+    guard playback.position == 1.75 && playback.selection == 1.75..<2.25 else {
+        throw MediaError("The selection did not include the last picture.")
+    }
+    print("Precise endpoints and single-frame selection passed")
     playback.selection = 0.25..<0.65
     playback.loop = false
     playback.toggle(selectionOnly: true)

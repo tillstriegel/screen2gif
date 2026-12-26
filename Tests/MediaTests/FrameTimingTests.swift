@@ -267,6 +267,27 @@ struct FrameTimingTests {
         }
     }
 
+    @Test func frameSelectionUsesEditedSampleTimesAndClockBoundaries() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeColors(to: url, fps: 120, frames: 60)
+        var timeline = Timeline(duration: 0.5)
+        timeline.split(at: 0.1 + 0.2)
+        #expect(timeline.clipRange(at: 0.3) == timeline.clipRanges[1])
+        let stepper = try await MovieComposition(source: url, timeline: timeline).stepper
+        let frame = try #require(stepper.frameRange(at: 0.3))
+        #expect(abs(frame.lowerBound - 0.3) < 1e-9)
+        #expect(abs(frame.upperBound - 37.0 / 120) < 1e-9)
+        #expect(stepper.boundary(from: 0.3, forward: true) == 0.5)
+        #expect(stepper.frameRange(at: -1) == nil)
+        #expect(stepper.frameRange(at: 0.6) == nil)
+        timeline.apply(.speed(16), to: 0..<0.5)
+        let fast = try await MovieComposition(source: url, timeline: timeline).stepper
+        let fastFrame = try #require(fast.frameRange(at: 0.0007))
+        #expect(abs(fastFrame.lowerBound - 1.0 / 1920) < 1e-9)
+        #expect(abs(fastFrame.upperBound - 2.0 / 1920) < 1e-9)
+    }
+
     @Test func seekingJustBeforeAFrameBoundaryKeepsThePreviousPicture() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -382,6 +403,13 @@ struct FrameTimingTests {
     }
 
     private func checkSteps(_ stepper: FrameStepper, times: [Double]) {
+        for (start, end) in zip(times, times.dropFirst()) {
+            for time in [start, (start + end) / 2, end - 0.000002] {
+                let selected = stepper.frameRange(at: time)
+                #expect(abs((selected?.lowerBound ?? -1) - start) < 1e-9)
+                #expect(abs((selected?.upperBound ?? -1) - end) < 1e-9)
+            }
+        }
         var position = 0.0
         for expected in times.dropFirst() {
             position = stepper.step(from: position, forward: true)

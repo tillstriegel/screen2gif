@@ -17,19 +17,35 @@ public struct FrameStepper {
         ranges = timeline.clipRanges
     }
 
+    // A time typed into the editor and an accumulated clip boundary can
+    // represent the same movie tick with slightly different doubles.
+    private func clipIndex(at position: Double, forward: Bool) -> Int? {
+        let scale = Double(MovieComposition.editTimeScale)
+        let tick = (position * scale).rounded()
+        if forward { return ranges.firstIndex { ($0.upperBound * scale).rounded() > tick } }
+        return ranges.lastIndex { ($0.lowerBound * scale).rounded() < tick }
+    }
+
     public func boundary(from position: Double, forward: Bool) -> Double {
-        if forward { return ranges.first { $0.upperBound > position }?.upperBound ?? position }
-        return ranges.last { $0.lowerBound < position }?.lowerBound ?? position
+        guard let index = clipIndex(at: position, forward: forward) else { return position }
+        return forward ? ranges[index].upperBound : ranges[index].lowerBound
+    }
+
+    /// Include the entire displayed sample, bounded by the current edit.
+    /// At the end of playback, select the last visible frame.
+    public func frameRange(at position: Double) -> Range<Double>? {
+        guard let duration = ranges.last?.upperBound, (0...duration).contains(position) else { return nil }
+        let end = step(from: position, forward: true)
+        let start = step(from: end, forward: false)
+        return end - start > 0.00001 ? start..<end : nil
     }
 
     public func step(from position: Double, forward: Bool) -> Double {
-        let index = forward ? ranges.firstIndex { $0.upperBound > position }
-                            : ranges.lastIndex { $0.lowerBound < position }
-        guard let index else { return position }
+        guard let index = clipIndex(at: position, forward: forward) else { return position }
         let range = ranges[index]
         let clip = clips[index]
         let source = clip.start + (position - range.lowerBound) * clip.rate
-        let end = position >= range.upperBound
+        let end = abs(position - range.upperBound) < 1 / Double(MovieComposition.editTimeScale)
         let edge = forward ? range.upperBound : range.lowerBound
         // A rounded timestamp such as 0.033333333 can fall just before
         // the intended 1/30 s sample. Look slightly inside its interval.

@@ -72,6 +72,9 @@ struct Editor: View {
                 Toggle(isOn: $playback.loop) { Image(systemName: "repeat") }
                     .toggleStyle(.button).help("Loop preview")
                 Menu {
+                    Button("Select Current Frame") { playback.selectFrame() }
+                        .disabled(!playback.canSelectFrame)
+                    Divider()
                     Button("Copy Current Frame") { studio.exportFrame(to: .clipboard(.general)) }
                     Button("Save Current Frame…") { studio.saveFrame() }
                 } label: {
@@ -79,7 +82,7 @@ struct Editor: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel("Current frame")
-                .help("Copy or save the current frame as a full-resolution PNG")
+                .help("Select the current frame, or copy or save it as a PNG")
                 .disabled(!studio.canExportFrame)
                 Button { playback.toggleZoom() } label: {
                     Image(systemName: playback.timelineWindow.zoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")
