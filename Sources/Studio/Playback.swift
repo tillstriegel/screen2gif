@@ -171,8 +171,8 @@ final class Playback: ObservableObject {
     var currentFrame: Range<Double>? { movie?.stepper.frameRange(at: position) }
 
     func selectFrame() {
-        guard let range = currentFrame else { return }
         pause()
+        guard let range = currentFrame else { return }
         selection = range
         seek(range.lowerBound)
     }
@@ -183,10 +183,11 @@ final class Playback: ObservableObject {
         seek(stepper.boundary(from: position, forward: forward))
     }
 
-    func mark(_ seconds: Double, start: Bool) {
-        guard seconds.isFinite, duration > 0 else { return }
+    func mark(_ seconds: Double? = nil, start: Bool) {
         pause()
-        let time = min(duration, max(0, seconds))
+        let requested = seconds ?? position
+        guard requested.isFinite, duration > 0 else { return }
+        let time = min(duration, max(0, requested))
         if start {
             guard selection.upperBound - time > 0.00001 else { return }
             selection = time..<selection.upperBound
@@ -198,11 +199,18 @@ final class Playback: ObservableObject {
     }
 
     func pause() {
+        let moving = playing && player.timeControlStatus == .playing
         player.pause()
         playing = false
         if playingSelection {
             player.currentItem?.forwardPlaybackEndTime = .invalid
             playingSelection = false
+        }
+        // The last display update can be one or more pictures behind.
+        // An exact seek also restores frames the player dropped at speed.
+        if moving {
+            let time = player.currentTime().seconds
+            if time.isFinite { seek(time) }
         }
     }
 

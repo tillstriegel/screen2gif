@@ -769,6 +769,17 @@ private func checkSelectionPlayback(_ playback: Playback) async throws {
     precondition(playback.playingSelection && playback.position >= 0.25 && playback.position <= 0.65)
     playback.pause()
     precondition(playback.player.currentItem?.forwardPlaybackEndTime.isValid == false)
+    playback.seek(0)
+    playback.toggle()
+    try await waitFor("playback to start") {
+        playback.player.timeControlStatus == .playing && playback.player.currentTime().seconds > 0.1
+    }
+    // Simulate the last periodic display update arriving before Pause.
+    playback.position = 0.05
+    playback.pause()
+    guard abs(playback.position - playback.player.currentTime().seconds) < 0.00001 else {
+        throw MediaError("Pausing left the playhead behind the picture.")
+    }
     print("Selected playback, loop and return to full playback passed")
 }
 

@@ -103,8 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 return nil
             }
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case "i": playback.mark(playback.position, start: true); return nil
-            case "o": playback.mark(playback.position, start: false); return nil
+            case "i": playback.mark(start: true); return nil
+            case "o": playback.mark(start: false); return nil
             case "z": playback.toggleZoom(); return nil
             default: break
             }

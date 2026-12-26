@@ -124,6 +124,7 @@ final class Studio: ObservableObject {
 
     func select(_ project: Project?) {
         guard selected != project?.id else { return }
+        playback.pause()
         if project == nil {
             sessions.removeAll()
         } else if let selected, let state = editState {
@@ -171,6 +172,7 @@ final class Studio: ObservableObject {
 
     func split() {
         guard var timeline = current?.timeline else { return }
+        playback.pause()
         let point = playback.position
         timeline.split(at: point)
         replace(timeline, at: point, selection: timeline.clipRange(at: point))

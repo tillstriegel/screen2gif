@@ -126,7 +126,10 @@ struct Editor: View {
                     endpoint(start: true)
                     Spacer(minLength: 0)
                     if project.timeline.clips.count > 1 {
-                        Button("Select clip") { playback.selection = project.timeline.clipRange(at: playback.position) }
+                        Button("Select clip") {
+                            playback.pause()
+                            playback.selection = project.timeline.clipRange(at: playback.position)
+                        }
                             .buttonStyle(.link).fixedSize().help("Select the clip under the playhead")
                     }
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
@@ -150,7 +153,7 @@ struct Editor: View {
 
     private func endpoint(start: Bool) -> some View {
         HStack(spacing: 5) {
-            Button(start ? "In" : "Out") { playback.mark(playback.position, start: start) }
+            Button(start ? "In" : "Out") { playback.mark(start: start) }
                 .controlSize(.small).fixedSize()
                 .help(start ? "Set start at playhead (I)" : "Set end at playhead (O)")
             TextField("Seconds", value: Binding(get: {
@@ -181,7 +184,10 @@ struct Editor: View {
             Menu {
                 Button("Move to start") { studio.edit(.moveToStart) }
                 Button("Move to end") { studio.edit(.moveToEnd) }
-                Button("Move to playhead") { studio.edit(.move(to: playback.position)) }
+                Button("Move to playhead") {
+                    playback.pause()
+                    studio.edit(.move(to: playback.position))
+                }
                     .disabled(playback.selection.contains(playback.position))
             } label: { Label("Move", systemImage: "arrow.left.arrow.right") }
                 .fixedSize().disabled(full)
