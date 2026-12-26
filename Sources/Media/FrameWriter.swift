@@ -20,9 +20,10 @@ public final class FrameWriter {
         writer = try AVAssetWriter(outputURL: url, fileType: type)
         writer.shouldOptimizeForNetworkUse = !realTime
         if realTime && type == .mov {
-            // Keep completed sections playable if the app stops before finishWriting.
-            writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
-            writer.initialMovieFragmentInterval = CMTime(seconds: 1, preferredTimescale: 600)
+            // Write short, playable sections so even a failed save can leave
+            // most of the take available for recovery.
+            writer.movieFragmentInterval = CMTime(value: 1, timescale: 2)
+            writer.initialMovieFragmentInterval = writer.movieFragmentInterval
         }
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,

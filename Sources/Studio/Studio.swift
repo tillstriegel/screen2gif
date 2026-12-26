@@ -332,7 +332,7 @@ final class Studio: ObservableObject {
         if !recordings.contains(where: { $0.id == draft.id }) { recordings.insert(draft, at: 0) }
         let error = problem as NSError
         recordingProblem = [error.localizedDescription, error.localizedRecoverySuggestion]
-            .compactMap { $0 }.joined(separator: " ")
+            .compactMap { $0 }.joined(separator: "\n")
         recoveryOpen = true
     }
 
