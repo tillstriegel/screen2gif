@@ -73,16 +73,21 @@ struct Workspace: View {
         }
         .overlay(alignment: .top) {
             if let notice = studio.exportNotice, studio.available {
-                Label(notice.message, systemImage: notice.icon)
-                    .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                    .padding(.top, 58).allowsHitTesting(false)
+                HStack {
+                    Label(notice.message, systemImage: notice.icon)
+                    if let folder = notice.folder {
+                        Button("Show in Finder") { reveal(folder) }.buttonStyle(.link)
+                    }
+                }
+                .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .padding(.top, 58).allowsHitTesting(notice.folder != nil)
             }
         }
         .task(id: studio.exportNotice) {
-            guard studio.exportNotice != nil else { return }
-            try? await Task.sleep(for: .seconds(2))
+            guard let notice = studio.exportNotice else { return }
+            try? await Task.sleep(for: .seconds(notice.folder == nil ? 2 : 6))
             if !Task.isCancelled { studio.exportNotice = nil }
         }
         .dropDestination(for: URL.self) { urls, _ in

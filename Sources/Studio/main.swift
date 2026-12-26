@@ -197,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         file.addItem(.separator())
         file.addItem(item("Copy Current Frame", #selector(copyFrame)))
         file.addItem(item("Save Current Frame…", #selector(saveFrame), "S"))
+        file.addItem(item("Export PNG Sequence…", #selector(exportSequence)))
         file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = submenu("Edit")
@@ -249,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return studio.canPasteMedia && window?.isKeyWindow == true
         case #selector(findProject):
             return studio.available && studio.current != nil && window?.isKeyWindow == true
-        case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4), #selector(exportPNG):
+        case #selector(previewGIF), #selector(copyGIF), #selector(exportGIF), #selector(exportMP4),
+             #selector(exportPNG), #selector(exportSequence):
             return studio.canExport
         case #selector(exportWebP):
             return studio.canExport && studio.mediaEngine == .ffmpeg
@@ -401,6 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc func combineProjects() { studio.chooseProjectsToCombine() }
     @objc func copyFrame() { studio.exportFrame(to: .clipboard(.general)) }
     @objc func saveFrame() { studio.saveFrame() }
+    @objc func exportSequence() { studio.exportPNGSequence() }
     @objc func undoEdit() {
         if let text = focusedText { text.undoManager?.undo() }
         else if studio.available { studio.undo() }

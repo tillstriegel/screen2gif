@@ -79,12 +79,14 @@ struct Editor: View {
                     Divider()
                     Button("Copy Current Frame") { studio.exportFrame(to: .clipboard(.general)) }
                     Button("Save Current Frame…") { studio.saveFrame() }
+                    Divider()
+                    Button("Export PNG Sequence…") { studio.exportPNGSequence() }.disabled(!studio.canExport)
                 } label: {
                     Image(systemName: "camera")
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel("Current frame")
-                .help("Select or hold the current frame, or copy or save it as a PNG")
+                .help("Select or hold a frame, copy or save a PNG, or export a PNG sequence")
                 .disabled(!studio.canExportFrame)
                 Button { playback.toggleZoom() } label: {
                     Image(systemName: playback.timelineWindow.zoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")

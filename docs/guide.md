@@ -98,6 +98,7 @@ Drag marks to move them, or use the arrow keys to move by one pixel and Shift-ar
 | WebP | Lossless animation for viewers that support animated WebP. Select FFmpeg in **Settings → Media**. |
 | MP4 | Silent video. Press **⇧⌘E**. Video dimensions round down to even pixels. |
 | Current frame | Copy the picture as a PNG or press **⇧⌘S** to save it with the crop, visible marks, and background. |
+| PNG sequence | Choose **File → Export PNG Sequence** to save numbered images in a new folder. It uses the export range, width, frame rate, direction, and background for one pass. Repeat, end pause, and size limit do not apply. |
 
 **Repeat**, **End pause**, and **Size limit** apply to animated images. Repeat counts extra plays. End pause extends the last picture on each play. Size limit retries at smaller widths. For a 500 kB limit, enter `0.5` MB. If the clip cannot fit, trim it or raise the limit. An existing destination stays intact on failure.
 

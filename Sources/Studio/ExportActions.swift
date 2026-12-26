@@ -50,6 +50,7 @@ struct PreviewSource: Codable, Equatable {
 struct ExportNotice: Equatable {
     let message: String
     var icon = "checkmark.circle.fill"
+    var folder: URL?
 
     static let clipboardChanged = Self(message: "Clipboard changed · Frame not copied", icon: "info.circle")
 }
@@ -132,19 +133,19 @@ extension Studio {
 
     enum ExportAction { case previewGIF, copyGIF(ClipboardRequest), save(ExportFormat) }
 
+    func exportTimeline(for project: Project) -> Timeline? {
+        guard selectionOnly else { return project.timeline }
+        guard let excerpt = project.timeline.excerpt(playback.selection) else {
+            error = "Select a longer range on the timeline."
+            return nil
+        }
+        return excerpt
+    }
+
     func export(_ action: ExportAction) {
         guard canExport, let project = current else { return }
         playback.pause()
-        let timeline: Timeline
-        if selectionOnly {
-            guard let excerpt = project.timeline.excerpt(playback.selection) else {
-                error = "Select a longer range on the timeline."
-                return
-            }
-            timeline = excerpt
-        } else {
-            timeline = project.timeline
-        }
+        guard let timeline = exportTimeline(for: project) else { return }
         let start = selectionOnly ? playback.selection.lowerBound : 0
         let selectionEnd = selectionOnly ? playback.selection.upperBound : nil
         let suffix = selectionOnly ? " – Selection" : ""

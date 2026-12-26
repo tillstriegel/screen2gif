@@ -32,7 +32,7 @@ struct BatchExportTests {
         try content.write(to: source)
         try files.createSymbolicLink(at: link, withDestinationURL: existing)
         let results = try await withThrowingTaskGroup(of: URL.self) { group in
-            for _ in 0..<6 { group.addTask { try BatchExport.save(source, named: name, in: folder) } }
+            for _ in 0..<6 { group.addTask { try await BatchExport.save(source, named: name, in: folder) } }
             var urls: [URL] = []
             for try await url in group { urls.append(url) }
             return urls

@@ -94,6 +94,7 @@ func checkExportWorkflow() async {
         let reloaded = try Project.loadAll()
         precondition(reloaded.first?.lastExport == export && reloaded.first?.timeline == expected.timeline)
         precondition(reloaded.first?.exportForSharing == export && reloaded.first?.exportInfo?.selectionOnly == true)
+        try await checkPNGSequence(studio, in: folder)
         try await checkFrameExport(studio, folder: folder)
         studio.update { $0.settings.fps = 20 }
         studio.previewLastExport(export)
@@ -168,6 +169,34 @@ func checkExportWorkflow() async {
         print("Export check failed: \(error)")
         exit(1)
     }
+}
+
+@MainActor
+private func checkPNGSequence(_ studio: Studio, in folder: URL) async throws {
+    let before = studio.current!
+    let target = folder.appendingPathComponent("Image exports")
+    let files = FileManager.default
+    try files.createDirectory(at: target, withIntermediateDirectories: false)
+    studio.exportPNGSequence(to: target)
+    studio.cancel()
+    await studio.work?.value
+    let empty = try files.contentsOfDirectory(atPath: target.path)
+    precondition(empty.isEmpty && studio.error == nil && studio.exportNotice == nil)
+    for number in 1...2 {
+        studio.exportPNGSequence(to: target)
+        await studio.work?.value
+        guard let output = studio.exportNotice?.folder else {
+            throw MediaError(studio.error ?? "PNG sequence export failed.")
+        }
+        let suffix = number == 1 ? "" : " 2"
+        precondition(output.lastPathComponent == before.title + " – Selection Frames" + suffix)
+        let names = try files.contentsOfDirectory(atPath: output.path).sorted()
+        precondition(names.count == 15 && names.first == "Frame-0001.png" && names.last == "Frame-0015.png")
+        precondition(studio.current == before && studio.selectionOnly && studio.playback.selection == 0.5..<2)
+    }
+    let results = try files.contentsOfDirectory(atPath: target.path)
+    precondition(results.count == 2 && studio.current?.exportForSharing != nil)
+    print("Selected PNG sequence, cancellation, folder collision and previous GIF passed")
 }
 
 @MainActor

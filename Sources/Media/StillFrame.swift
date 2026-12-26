@@ -81,6 +81,10 @@ extension Export {
             result = try BackdropRenderer(backdrop, source: crop.size, size: size).image(around: result)
         }
         try Task.checkCancellation()
+        return try pngData(result)
+    }
+
+    static func pngData(_ result: CGImage) throws -> Data {
         let data = NSMutableData()
         let error = MediaError("Cannot create a PNG of this frame.")
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)

@@ -32,7 +32,7 @@ struct BatchExport {
             throw MediaError("Choose a width from 2 to \(project.originalWidth) px in the editor.")
         }
         guard case .media(let type) = format else {
-            let url = try Self.saveNew(project.title, extension: ProjectDocument.fileExtension, in: folder) { package in
+            let url = try await Self.saveNew(project.title, extension: ProjectDocument.fileExtension, in: folder) { package in
                 try ProjectDocument.writeNew(project, to: package, progress: progress)
             }
             return (url, nil)
@@ -41,33 +41,34 @@ struct BatchExport {
                                             settings: project.settings, format: type,
                                             engine: engine, progress: progress)
         try Task.checkCancellation()
-        let url = try Self.save(file.url, named: project.title, in: folder)
+        let url = try await Self.save(file.url, named: project.title, in: folder)
         return (url, file.result)
     }
 
-    static func save(_ source: URL, named title: String, in folder: URL) throws -> URL {
-        try saveNew(title, extension: source.pathExtension, in: folder) { copy in
+    static func save(_ source: URL, named title: String, in folder: URL) async throws -> URL {
+        try await saveNew(title, extension: source.pathExtension, in: folder) { copy in
             try FileManager.default.copyItem(at: source, to: copy)
         }
     }
 
-    /// Stage a complete file on the destination volume. An exclusive rename
+    /// Stage a complete file or folder on the destination volume. An exclusive rename
     /// protects an existing file even if another export picks the same name.
-    private static func saveNew(_ title: String, extension suffix: String, in folder: URL,
-                                write: (URL) throws -> Void) throws -> URL {
+    static func saveNew(_ title: String, extension suffix: String? = nil, in folder: URL,
+                        write: (URL) async throws -> Void) async throws -> URL {
         try Task.checkCancellation()
         let files = FileManager.default
         let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                     appropriateFor: folder, create: true)
         defer { try? files.removeItem(at: staging) }
         let copy = staging.appendingPathComponent("output")
-        try write(copy)
+        try await write(copy)
         let base = filename(title)
         var number = 1
         while true {
             try Task.checkCancellation()
             let name = number == 1 ? base : "\(base) \(number)"
-            let url = folder.appendingPathComponent(name).appendingPathExtension(suffix)
+            var url = folder.appendingPathComponent(name, isDirectory: suffix == nil)
+            if let suffix { url.appendPathExtension(suffix) }
             if renamex_np(copy.path, url.path, UInt32(RENAME_EXCL)) == 0 { return url }
             let code = errno
             if code == ENOTSUP {
