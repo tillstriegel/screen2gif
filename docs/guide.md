@@ -69,6 +69,8 @@ Select a range and press **⇧⌘P**. The app looks for stretches of at least tw
 
 Click **Crop**. Drag on the preview to draw a box, drag inside to move it, or drag an edge or corner to resize it. Choose an aspect ratio or enter a width and height in source pixels. X and Y start at the top left. The arrow keys move the crop by one pixel, or ten with Shift.
 
+Choose **Fit to Motion** to suggest a tighter crop around changes and markup across the edited timeline. The app searches inside the current box and respects a locked aspect ratio. Check the edges before you apply. Subtle movement and stationary details can fall outside the suggestion. Drag to adjust the box, or choose **Undo Fit** to restore the previous box.
+
 **Center** aligns the box with the frame. **Reset Crop** selects the entire source. Press Return to apply or Escape to cancel.
 
 ## Markup

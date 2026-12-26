@@ -70,6 +70,33 @@ func checkCropSurface(_ studio: Studio) throws {
 }
 
 @MainActor
+func checkMotionCrop(_ studio: Studio) async throws {
+    let before = studio.current!
+    let range = studio.playback.selection
+    let original = CGRect(origin: .zero, size: before.size).insetBy(dx: 4, dy: 4)
+    studio.beginCrop()
+    studio.positionCrop(original)
+    studio.fitCropToMotion()
+    studio.cancel()
+    await studio.work?.value
+    precondition(studio.available && studio.error == nil && studio.cropRect == original && studio.cropFit == nil)
+    studio.fitCropToMotion()
+    await studio.work?.value
+    guard case let .fitted(previous) = studio.cropFit else { throw MediaError("No motion crop for the moving circle.") }
+    let fit = studio.cropRect
+    precondition(previous == original && original.contains(fit) && fit.height < original.height * 0.7)
+    precondition(fit.minX < original.width * 0.1 && fit.maxX > original.width * 0.85)
+    precondition(studio.current == before && studio.cropping && studio.playback.selection == range)
+    studio.cropRect = previous
+    precondition(studio.cropFit == nil && studio.current == before)
+    studio.crop(fit)
+    precondition(studio.current?.timeline.crop == fit && !studio.cropping)
+    studio.undo()
+    precondition(studio.current?.timeline == before.timeline && studio.playback.selection == range)
+    print("Motion crop, cancellation, draft restoration, apply and undo passed")
+}
+
+@MainActor
 func checkClipSurface(_ studio: Studio) throws {
     var timeline = Timeline(duration: 3)
     timeline.split(at: 1)

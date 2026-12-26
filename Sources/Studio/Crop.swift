@@ -1,6 +1,48 @@
 import SwiftUI
 import Media
 
+enum CropFit {
+    case still, full, fitted(previous: CGRect)
+
+    var hint: String {
+        switch self {
+        case .still: "No motion detected inside this crop."
+        case .full: "No smaller crop fits the motion and markup."
+        case .fitted: "Check the edges before you apply. Small changes can be missed."
+        }
+    }
+}
+
+extension Studio {
+    func fitCropToMotion() {
+        guard available, cropping, let project = current else { return }
+        playback.pause()
+        let previous = cropRect
+        let aspect = cropAspect
+        var timeline = project.timeline
+        timeline.crop = previous
+        busy = MediaProgress("Finding motion", fraction: 0)
+        work = Task {
+            do {
+                let fit = try await withProgress { progress in
+                    try await MotionCrop.suggest(in: project.movie, timeline: timeline,
+                                                 ratio: aspect.ratio, progress: progress)
+                }
+                try Task.checkCancellation()
+                if cropping, selected == project.id, cropRect == previous, cropAspect == aspect {
+                    if let fit, fit != previous {
+                        cropRect = fit
+                        cropFit = .fitted(previous: previous)
+                    } else {
+                        cropFit = fit == nil ? .still : .full
+                    }
+                }
+                complete()
+            } catch { complete(error) }
+        }
+    }
+}
+
 struct CropInspector: View {
     @ObservedObject var studio: Studio
     let project: Project
@@ -19,9 +61,24 @@ struct CropInspector: View {
             }.padding(.horizontal, 16).frame(height: 48)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("Aspect ratio").font(.subheadline.weight(.semibold))
                     AspectMenu(aspect: $studio.cropAspect, rect: $studio.cropRect, bounds: source)
+                    HStack {
+                        if case let .fitted(previous) = studio.cropFit {
+                            Button("Undo Fit") { studio.cropRect = previous }
+                        } else {
+                            Button("Fit to Motion") { studio.fitCropToMotion() }
+                                .help("Suggest a crop around changes and markup across the edited timeline")
+                        }
+                        Spacer()
+                        Button("Reset Crop") {
+                            studio.cropAspect = .free
+                            studio.cropRect = CGRect(origin: .zero, size: source)
+                        }.buttonStyle(.borderless).help("Select the entire frame")
+                    }
+                    Text(studio.cropFit?.hint ?? "Fit around motion and markup across the timeline.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Divider()
                     Text("Size in pixels").font(.subheadline.weight(.semibold))
                     dimension("Width", \.width)
@@ -41,10 +98,6 @@ struct CropInspector: View {
                     Divider()
                     Text("Drag an edge or corner to resize. Use the arrow keys to move one pixel, or hold Shift to move ten.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Reset Crop") {
-                        studio.cropAspect = .free
-                        studio.cropRect = CGRect(origin: .zero, size: source)
-                    }.help("Select the entire frame")
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
             Divider()

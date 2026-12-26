@@ -26,8 +26,13 @@ final class Studio: ObservableObject {
     @Published var busy: MediaProgress?
     @Published var exportNotice: ExportNotice?
     @Published var cropping = false
-    @Published var cropRect = CGRect.zero
-    @Published var cropAspect = FrameAspect.free
+    @Published var cropFit: CropFit?
+    @Published var cropRect = CGRect.zero {
+        didSet { if cropFit != nil { cropFit = nil } }
+    }
+    @Published var cropAspect = FrameAspect.free {
+        didSet { if cropFit != nil { cropFit = nil } }
+    }
     @Published var markup: MarkupSession?
     @Published var captionDraft: CaptionDraft?
     @Published var timeTool: TimeTool?

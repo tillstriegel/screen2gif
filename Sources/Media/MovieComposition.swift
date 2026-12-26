@@ -149,6 +149,10 @@ public struct MovieComposition {
         crop.offsetBy(dx: bounds.minX, dy: bounds.minY).applying(orientation.inverted()).integral
     }
 
+    func displayRect(for rect: CGRect) -> CGRect {
+        rect.applying(orientation).offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+    }
+
     func instructions(for input: AVAssetTrack, through end: CMTime, crop: CGRect, size: CGSize,
                       fps: Int) -> AVMutableVideoComposition {
         let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: input)

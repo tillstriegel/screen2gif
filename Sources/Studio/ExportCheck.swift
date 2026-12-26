@@ -152,6 +152,7 @@ func checkExportWorkflow() async {
         print("Speed, crop, undo, redo and selection history passed")
         try await checkSelectionPlayback(studio.playback)
         try checkCropSurface(studio)
+        try await checkMotionCrop(studio)
         try checkClipSurface(studio)
         checkPresets(studio)
         try checkMarkupSurface(studio)

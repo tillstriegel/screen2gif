@@ -1,5 +1,4 @@
-import Accelerate
-import AVFoundation
+import Foundation
 
 /// Suggest quiet sections of the edited movie. Never change the timeline here.
 public enum PauseFinder {
@@ -9,13 +8,7 @@ public enum PauseFinder {
                             progress: (MediaProgress) -> Void = { _ in }) async throws -> [Range<Double>] {
         let duration = timeline.duration
         guard duration >= minimum else { return [] }
-        let movie = try await MovieComposition(source: source, timeline: timeline)
-        let crop = timeline.crop ?? CGRect(origin: .zero, size: movie.bounds.size)
-        let rect = movie.sourceRect(for: crop)
-        let output = AVAssetReaderTrackOutput(track: movie.track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ])
-        output.alwaysCopiesSampleData = false
+        let scan = try await ScreenScan(source: source, timeline: timeline, purpose: .pauses)
         let marks = timeline.annotations.flatMap(\.ranges).flatMap { [$0.lowerBound, $0.upperBound] }
         let boundaries = Set(timeline.clipRanges.map(\.upperBound) + marks).sorted()
         var boundary = 0
@@ -32,63 +25,21 @@ public enum PauseFinder {
             }
         }
 
-        // Read every decoded frame, including a one-frame click between two
-        // identical screens. Use presentation times for variable-rate captures.
-        var comparison = ScreenComparison()
-        var lastUpdate = -1.0
-        try await movie.readSamples(from: output) { next in
-            while let sample = try await next() {
-                let timestamp = sample.presentationTimeStamp.seconds
-                guard timestamp.isFinite else { throw MediaError("The movie has an invalid timestamp.") }
-                let time = min(duration, max(0, timestamp))
-                guard let pixels = sample.imageBuffer else { throw MediaError("Cannot check a movie frame.") }
-                splitAtEdits(through: time)
-                if try comparison.changed(pixels, in: rect) { split(at: time) }
-                if time - lastUpdate >= 0.5 {
-                    progress(MediaProgress("Finding pauses", fraction: time / duration))
-                    lastUpdate = time
-                }
+        var reference: [UInt8] = []
+        try await scan.read("Finding pauses", progress: progress) { time, pixels in
+            splitAtEdits(through: time)
+            if reference.isEmpty || differs(pixels, from: reference) {
+                swap(&reference, &pixels)
+                split(at: time)
             }
+            return true
         }
         splitAtEdits(through: duration)
         return pauses
     }
-}
 
-/// Compare each frame to the start of the hold so gradual changes accumulate.
-/// Only two small images are kept, regardless of recording length.
-private struct ScreenComparison {
-    private var reference: [UInt8] = []
-    private var current: [UInt8] = []
-
-    mutating func changed(_ image: CVPixelBuffer, in rect: CGRect) throws -> Bool {
-        let error = MediaError("Cannot check the selected part of the movie.")
-        let bounds = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
-        guard bounds.contains(rect), !rect.isEmpty,
-              CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else { throw error }
-        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
-        guard let data = CVPixelBufferGetBaseAddress(image) else { throw error }
-        let stride = CVPixelBufferGetBytesPerRow(image)
-        let origin = data + Int(rect.minY) * stride + Int(rect.minX) * 4
-        var source = vImage_Buffer(data: origin, height: vImagePixelCount(rect.height), width: vImagePixelCount(rect.width),
-                                   rowBytes: stride)
-        let width = min(320, Int(rect.width)), height = min(180, Int(rect.height))
-        if current.isEmpty { current = Array(repeating: 0, count: width * height * 4) }
-        try current.withUnsafeMutableBytes { bytes in
-            var small = vImage_Buffer(data: bytes.baseAddress, height: vImagePixelCount(height),
-                                      width: vImagePixelCount(width), rowBytes: width * 4)
-            guard vImageScale_ARGB8888(&source, &small, nil, vImage_Flags(kvImageNoFlags)) == kvImageNoError else {
-                throw error
-            }
-        }
-        if reference.isEmpty || differs() {
-            swap(&reference, &current)
-            return true
-        }
-        return false
-    }
-
-    private func differs() -> Bool {
+    /// Compare to the start of the hold so gradual changes accumulate.
+    private static func differs(_ current: [UInt8], from reference: [UInt8]) -> Bool {
         if current == reference { return false }
         // A keyframe can shift many colors slightly around text. Look for
         // one sharp change, a small cluster, or a wider change such as a fade.
