@@ -47,25 +47,47 @@ final class FrameReadWatchdog: @unchecked Sendable {
 }
 
 extension MovieComposition {
-    /// AVFoundation samples the edited timeline at the requested frame rate.
+    /// Analysis reads individual source frames. Export samples the same
+    /// composition at the requested rate. Both must be interruptible.
+    func readSamples<T>(from output: AVAssetReaderOutput,
+                        run: (_ next: () throws -> CMSampleBuffer?) async throws -> T) async throws -> T {
+        let reader = try AVAssetReader(asset: asset)
+        guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
+        reader.add(output)
+        let watchdog = FrameReadWatchdog { reader.cancelReading() }
+        defer { watchdog.finish() }
+        return try await withTaskCancellationHandler {
+            guard try watchdog.read({ reader.startReading() }) else {
+                if reader.status == .cancelled { throw FrameReadTimeout() }
+                throw reader.error ?? MediaError("Cannot start reading the movie.")
+            }
+            let result = try await run {
+                if reader.status == .reading, let sample = try watchdog.read({ output.copyNextSampleBuffer() }) {
+                    return sample
+                }
+                try Task.checkCancellation()
+                if reader.status == .cancelled { throw FrameReadTimeout() }
+                guard reader.status == .completed else {
+                    throw reader.error ?? MediaError("The movie ended before the selected range.")
+                }
+                return nil
+            }
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            watchdog.interrupt()
+        }
+    }
+
     func videoFrames(crop: CGRect, size: CGSize, fps: Int, count: Int,
                      consume: (Int, CGImage) async throws -> Void) async throws {
-        let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         // Keep the crop at source resolution. The system compositor can
         // skip thin lines entirely when it reduces a screen to a small GIF.
         output.videoComposition = instructions(crop: crop, size: crop.size, fps: fps)
-        guard reader.canAdd(output) else { throw MediaError("Cannot read the edited movie.") }
-        reader.add(output)
-        let watchdog = FrameReadWatchdog { reader.cancelReading() }
-        defer { watchdog.finish() }
-        try await withTaskCancellationHandler {
-            guard try watchdog.read({ reader.startReading() }) else {
-                if reader.status == .cancelled { throw FrameReadTimeout() }
-                throw reader.error ?? MediaError("Cannot start reading the movie.")
-            }
+        try await readSamples(from: output) { next in
             let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
             let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
             var latest: CGImage?
@@ -77,16 +99,8 @@ extension MovieComposition {
                     // The compositor can omit repeats, especially during slow
                     // motion. Keep the current image until the next sample is due.
                     while true {
-                        if pending == nil, reader.status == .reading {
-                            pending = try watchdog.read { output.copyNextSampleBuffer() }
-                        }
-                        guard let sample = pending else {
-                            if reader.status == .cancelled { throw FrameReadTimeout() }
-                            guard reader.status == .completed else {
-                                throw reader.error ?? MediaError("The movie ended before the selected range.")
-                            }
-                            break
-                        }
+                        if pending == nil { pending = try next() }
+                        guard let sample = pending else { break }
                         let timestamp = sample.presentationTimeStamp
                         if timestamp > time && latest != nil { break }
                         pending = nil
@@ -109,9 +123,6 @@ extension MovieComposition {
                 }
                 try await consume(index, frame)
             }
-            try Task.checkCancellation()
-        } onCancel: {
-            watchdog.interrupt()
         }
     }
 

@@ -111,6 +111,26 @@ public struct Timeline: Codable, Equatable, Sendable {
         return result.clips.isEmpty ? nil : result
     }
 
+    /// Remove several ranges in the original time coordinates. Applying one
+    /// cut at a time would repeatedly retime the same clips and annotations.
+    public func removing(_ cuts: [Range<Double>]) -> Timeline? {
+        guard !cuts.isEmpty else { return nil }
+        let length = duration
+        var kept: [ClipSlice] = []
+        var cursor = 0.0
+        for cut in cuts {
+            guard !cut.isEmpty, cut.lowerBound >= cursor, cut.upperBound <= length else { return nil }
+            if cursor < cut.lowerBound { kept += pieces(in: cursor..<cut.lowerBound) }
+            cursor = cut.upperBound
+        }
+        if cursor < length { kept += pieces(in: cursor..<length) }
+        guard !kept.isEmpty else { return nil }
+        var result = self
+        result.clips = kept.map(\.clip)
+        result.annotations = annotations.compactMap { $0.retimed(along: kept) }
+        return result
+    }
+
     public mutating func split(at time: Double) {
         guard time > 0.00001, time < duration - 0.00001 else { return }
         clips = slice(0..<time) + slice(time..<duration)

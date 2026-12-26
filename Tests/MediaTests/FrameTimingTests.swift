@@ -79,6 +79,8 @@ struct FrameTimingTests {
 
         var timeline = Timeline(duration: 3)
         timeline.apply(.speed(0.5), to: 1..<2)
+        let holds = try await PauseFinder.find(in: source, timeline: timeline)
+        #expect(holds == [1..<3])
         let stepper = try await MovieComposition(source: source, timeline: timeline).stepper
         let indices = sparse ? [0, 10, 20, 29] : Array(0..<30)
         let times = indices.map { index -> Double in

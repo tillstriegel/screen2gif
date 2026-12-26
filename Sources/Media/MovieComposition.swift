@@ -77,6 +77,10 @@ public struct MovieComposition {
         bounds = CGRect(origin: .zero, size: size).applying(transform)
     }
 
+    func sourceRect(for crop: CGRect) -> CGRect {
+        crop.offsetBy(dx: bounds.minX, dy: bounds.minY).applying(orientation.inverted()).integral
+    }
+
     func instructions(crop: CGRect, size: CGSize, fps: Int) -> AVVideoComposition {
         let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
         let transform = orientation
