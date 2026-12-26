@@ -40,6 +40,28 @@ struct LibraryTests {
         #expect(library.unavailable.allSatisfy { $0.backup == nil })
     }
 
+    @Test func theLibraryIgnoresLinksToOtherProjects() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let first = project(), second = project()
+        let source = root.appendingPathComponent(first.id.uuidString)
+        let other = root.appendingPathComponent(second.id.uuidString)
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+        try files.createDirectory(at: other, withIntermediateDirectories: false)
+        let movie = source.appendingPathComponent("Source.mov")
+        try Data([1]).write(to: movie)
+        try JSONEncoder().encode(first).write(to: source.appendingPathComponent("Project.json"))
+        try JSONEncoder().encode(second).write(to: other.appendingPathComponent("Project.json"))
+        try files.createSymbolicLink(at: other.appendingPathComponent("Source.mov"), withDestinationURL: movie)
+        try files.createSymbolicLink(at: root.appendingPathComponent(UUID().uuidString), withDestinationURL: source)
+
+        let library = try ProjectLibrary(root: root)
+        #expect(library.projects == [first])
+        #expect(library.unavailable.count == 1)
+        #expect(library.unavailable.first?.hasMovie == false)
+    }
+
     @Test func restoreRequiresTheCorrectSourceAndPreservesDamagedMetadata() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)

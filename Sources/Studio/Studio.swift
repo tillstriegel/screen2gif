@@ -86,7 +86,10 @@ final class Studio: ObservableObject {
     let capture = CaptureSession()
     weak var window: NSWindow?
     var work: Task<Void, Never>?
-    var current: Project? { projects.first { $0.id == selected } }
+    var current: Project? {
+        guard let selected else { return nil }
+        return projects.first { $0.id == selected }
+    }
     var available: Bool {
         busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
             pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
@@ -137,7 +140,7 @@ final class Studio: ObservableObject {
 
     @discardableResult
     func update(id: UUID? = nil, _ change: (inout Project) -> Void) -> Bool {
-        guard let index = projects.firstIndex(where: { $0.id == (id ?? selected) }) else { return false }
+        guard let id = id ?? selected, let index = projects.firstIndex(where: { $0.id == id }) else { return false }
         var project = projects[index]
         change(&project)
         guard project != projects[index] else { return false }

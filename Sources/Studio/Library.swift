@@ -28,14 +28,13 @@ struct Project: Identifiable, Codable, Equatable {
         }
     }
 
-    static var root: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("screen2gif/Library", isDirectory: true)
-    }
-    var directory: URL { Self.root.appendingPathComponent(id.uuidString) }
-    var movie: URL { directory.appendingPathComponent("Source.mov") }
-    var thumbnail: URL { directory.appendingPathComponent("Poster.jpg") }
-    var metadata: URL { directory.appendingPathComponent("Project.json") }
+    static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("screen2gif/Library", isDirectory: true)
+
+    var directory: URL { Self.root.appendingPathComponent(id.uuidString, isDirectory: true) }
+    var movie: URL { directory.appendingPathComponent("Source.mov", isDirectory: false) }
+    var thumbnail: URL { directory.appendingPathComponent("Poster.jpg", isDirectory: false) }
+    var metadata: URL { directory.appendingPathComponent("Project.json", isDirectory: false) }
 
     var exportForSharing: URL? {
         guard let lastExport, let exportInfo, exportInfo.matches(lastExport) else { return nil }

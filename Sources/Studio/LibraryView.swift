@@ -9,7 +9,7 @@ struct LibraryView: View {
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let projects = studio.projects.filter { $0.matches(search) }
+        let projects = search.isEmpty ? studio.projects : studio.projects.filter { $0.matches(search) }
         VStack(spacing: 0) {
             HStack {
                 Text("Library").font(.headline)
@@ -33,13 +33,16 @@ struct LibraryView: View {
                             Button("Clear search") { query = "" }.buttonStyle(.borderless)
                         }
                         ForEach(projects) { item in
-                            projectRow(item).id(item.id)
+                            LibraryRow(item: item, selected: studio.selected == item.id, cropping: studio.cropping,
+                                       drawing: studio.markup?.drawing == true, studio: studio,
+                                       renaming: $renaming, name: $name)
                         }
                     }.padding(8)
                 }
-                .onChange(of: studio.selected, initial: true) {
+                .task(id: studio.selected) {
                     if studio.current?.matches(search) == false { query = "" }
-                    if let id = studio.selected { reader.scrollTo(id) }
+                    await Task.yield()
+                    if !Task.isCancelled, let id = studio.selected { reader.scrollTo(id) }
                 }
             }
             Divider()
@@ -73,8 +76,18 @@ struct LibraryView: View {
                 Button("Cancel", role: .cancel) {}
             }
     }
+}
 
-    private func projectRow(_ item: Project) -> some View {
+private struct LibraryRow: View {
+    let item: Project
+    let selected: Bool
+    let cropping: Bool
+    let drawing: Bool
+    let studio: Studio
+    @Binding var renaming: UUID?
+    @Binding var name: String
+
+    var body: some View {
         Button { studio.select(item) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
@@ -90,7 +103,7 @@ struct LibraryView: View {
                     Text(item.title).lineLimit(1).truncationMode(.middle).font(.callout.weight(.medium))
                 }
             }.padding(8).contentShape(Rectangle())
-                .background(studio.selected == item.id ? Color.studio.opacity(0.17) : .clear,
+                .background(selected ? Color.studio.opacity(0.17) : .clear,
                             in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain)
             .overlay(alignment: .topLeading) {
@@ -106,12 +119,12 @@ struct LibraryView: View {
             .contextMenu {
                 Button(item.isPinned ? "Unpin" : "Pin to Top") { studio.togglePin(item) }
                 Button("Rename…") { name = item.title; renaming = item.id }
-                Button("Duplicate Project") { studio.duplicateProject(item) }.disabled(studio.cropping)
+                Button("Duplicate Project") { studio.duplicateProject(item) }.disabled(cropping)
                 Button("Save Project Copy…") { studio.saveProjectCopy(item) }
-                    .disabled(studio.cropping || studio.markup?.drawing == true)
-                if item.id != studio.selected {
+                    .disabled(cropping || drawing)
+                if !selected {
                     Button("Combine with Current Project…") { studio.chooseProjectsToCombine(with: item) }
-                        .disabled(studio.cropping)
+                        .disabled(cropping)
                 }
                 Divider()
                 Button("Show source in Finder") { reveal(item.movie) }

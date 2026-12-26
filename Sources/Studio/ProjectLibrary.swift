@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Media
 
 /// A damaged project should not prevent the rest of the library from opening.
@@ -13,7 +14,7 @@ struct ProjectLibrary {
         for folder in folders {
             guard UUID(uuidString: folder.lastPathComponent) != nil,
                   fileType(folder) == .typeDirectory else { continue }
-            let hasMovie = fileType(folder.appendingPathComponent("Source.mov")) == .typeRegular
+            let hasMovie = fileType(folder.appendingPathComponent("Source.mov", isDirectory: false)) == .typeRegular
             if hasMovie, let project = Project.read(in: folder, name: "Project.json") {
                 projects.append(project)
             } else {
@@ -26,8 +27,18 @@ struct ProjectLibrary {
 }
 
 func fileType(_ url: URL) -> FileAttributeType? {
-    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-    return attributes?[.type] as? FileAttributeType
+    // The library checks three paths per project. Read just the file type
+    // and never follow a link when looking for a source or a backup.
+    url.withUnsafeFileSystemRepresentation { path in
+        var attributes = stat()
+        guard let path, lstat(path, &attributes) == 0 else { return nil }
+        switch attributes.st_mode & S_IFMT {
+        case S_IFDIR: return .typeDirectory
+        case S_IFREG: return .typeRegular
+        case S_IFLNK: return .typeSymbolicLink
+        default: return .typeUnknown
+        }
+    }
 }
 
 struct UnavailableProject: Identifiable {
@@ -66,7 +77,7 @@ struct UnavailableProject: Identifiable {
 
 extension Project {
     fileprivate static func read(in folder: URL, name: String) -> Project? {
-        let url = folder.appendingPathComponent(name)
+        let url = folder.appendingPathComponent(name, isDirectory: false)
         guard fileType(url) == .typeRegular,
               let data = try? Data(contentsOf: url),
               var project = try? JSONDecoder().decode(Project.self, from: data),
