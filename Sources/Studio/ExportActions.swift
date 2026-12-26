@@ -94,7 +94,7 @@ extension Studio {
         let video = action == .mp4
         let start = selectionOnly ? playback.selection.lowerBound : 0
         let suffix = selectionOnly ? " – Selection" : ""
-        let name = project.title + suffix + (video ? ".mp4" : ".gif")
+        let name = BatchExport.filename(project.title) + suffix + (video ? ".mp4" : ".gif")
         let destination: URL?
         if action == .previewGIF || action == .copyGIF {
             destination = nil
@@ -148,8 +148,7 @@ extension Studio {
         playback.pause()
         let panel = NSSavePanel()
         panel.title = "Save Project Copy"
-        panel.message = "This copy includes the full recording. Anyone can undo cuts, crops and covers. " +
-            "To share only the visible result, export a GIF or MP4."
+        panel.message = ProjectDocument.privacyNotice
         panel.allowedContentTypes = [ProjectDocument.type]
         panel.nameFieldStringValue = BatchExport.filename(project.title) + "." + ProjectDocument.fileExtension
         panel.canCreateDirectories = true
@@ -176,7 +175,7 @@ extension Studio {
         guard canExportFrame, let project = current else { return }
         playback.pause()
         let stamp = timecode(playback.position).replacingOccurrences(of: ":", with: "-")
-        let name = "\(project.title) – Frame \(stamp).png"
+        let name = "\(BatchExport.filename(project.title)) – Frame \(stamp).png"
         guard let url = chooseDestination(name: name, type: .png) else { return }
         exportFrame(to: .file(url))
     }

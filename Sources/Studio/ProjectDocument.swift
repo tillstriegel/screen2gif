@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 struct ProjectDocument: Codable {
     static let type = UTType(exportedAs: "com.tillstriegel.screen2gif.project", conformingTo: .package)
     static let fileExtension = "screen2gif"
+    static let privacyNotice = "Each copy includes the full recording, even the parts you cut, cropped or covered. " +
+        "Export a GIF or MP4 to share only what’s visible."
     private static let metadata = "Project.json"
     private static let source = "Source.mov"
     private static let metadataLimit = 32 * 1024 * 1024
@@ -37,24 +39,15 @@ struct ProjectDocument: Codable {
     static func save(_ project: Project, to url: URL, progress: (MediaProgress) -> Void) async throws {
         try Task.checkCancellation()
         guard recognizes(url) else { throw MediaError("Choose a .screen2gif file name.") }
-        guard project.validEdits, validSettings(in: project) else {
-            throw MediaError("Check the edits and export settings before you save a copy.")
-        }
         let files = FileManager.default
+        let replacing = fileType(url) != nil
         let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                     appropriateFor: url, create: true)
         defer { try? files.removeItem(at: staging) }
         let package = staging.appendingPathComponent("Copy.screen2gif", isDirectory: true)
-        try files.createDirectory(at: package, withIntermediateDirectories: false)
-        let checksum = try copyMovie(from: project.movie, to: package.appendingPathComponent(source),
-                                     title: "Saving project copy", progress: progress)
-        let document = Self(version: 1, title: project.title, seconds: project.seconds, size: project.size,
-                            timeline: project.timeline, settings: project.settings, movieSHA256: checksum)
-        let data = try JSONEncoder().encode(document)
-        guard data.count <= metadataLimit else { throw MediaError("There are too many edits to save a copy.") }
-        try data.write(to: package.appendingPathComponent(metadata))
+        try writeNew(project, to: package, progress: progress)
         try Task.checkCancellation()
-        if fileType(url) == nil {
+        if !replacing {
             try files.moveItem(at: package, to: url)
         } else {
             // Never replace an unrelated directory or discard extra files.
@@ -65,6 +58,21 @@ struct ProjectDocument: Codable {
             }
             _ = try files.replaceItemAt(url, withItemAt: package)
         }
+    }
+
+    static func writeNew(_ project: Project, to package: URL, progress: (MediaProgress) -> Void) throws {
+        try Task.checkCancellation()
+        guard project.validEdits, validSettings(in: project) else {
+            throw MediaError("Check the edits and export settings before you save a copy.")
+        }
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: false)
+        let checksum = try copyMovie(from: project.movie, to: package.appendingPathComponent(source),
+                                     title: "Saving project copy", progress: progress)
+        let document = Self(version: 1, title: project.title, seconds: project.seconds, size: project.size,
+                            timeline: project.timeline, settings: project.settings, movieSHA256: checksum)
+        let data = try JSONEncoder().encode(document)
+        guard data.count <= metadataLimit else { throw MediaError("There are too many edits to save a copy.") }
+        try data.write(to: package.appendingPathComponent(metadata))
     }
 
     static func open(_ package: URL, copyingTo movie: URL, progress: (MediaProgress) -> Void) async throws -> Project {
@@ -123,15 +131,24 @@ struct ProjectDocument: Codable {
         defer { try? output.close() }
         var checksum = SHA256()
         var copied = 0
-        while let block = try input.read(upToCount: 1024 * 1024), !block.isEmpty {
+        while copied < bytes {
             try Task.checkCancellation()
-            try output.write(contentsOf: block)
-            checksum.update(data: block)
-            copied += block.count
-            progress(MediaProgress(title, fraction: min(1, Double(copied) / Double(bytes))))
+            // Release each FileHandle buffer before reading the next one.
+            try autoreleasepool {
+                let length = min(1024 * 1024, bytes - copied)
+                guard let block = try input.read(upToCount: length), !block.isEmpty else {
+                    throw MediaError("The recording ended before the copy was complete.")
+                }
+                try output.write(contentsOf: block)
+                checksum.update(data: block)
+                copied += block.count
+            }
+            progress(MediaProgress(title, fraction: Double(copied) / Double(bytes)))
         }
         try Task.checkCancellation()
-        guard copied == bytes else { throw MediaError("The recording changed while it was being copied.") }
+        guard try input.seekToEnd() == UInt64(bytes) else {
+            throw MediaError("The recording changed while it was being copied.")
+        }
         try output.synchronize()
         return Data(checksum.finalize())
     }

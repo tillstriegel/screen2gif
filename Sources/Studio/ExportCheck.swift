@@ -400,7 +400,7 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     studio.playback.selection = 0..<0.2
     studio.chooseProjectsForExport()
     precondition(!studio.available && studio.exportingProjects)
-    var batch = BatchExport(projects: projects, video: false)
+    var batch = BatchExport(projects: projects, format: .gif)
     func run() async {
         studio.exportProjects(batch, to: output) { batch = $0 }
         await studio.work?.value
@@ -422,7 +422,7 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
     let names = try files.contentsOfDirectory(atPath: output.path)
     precondition(names.count == 3)
 
-    batch = BatchExport(projects: projects, video: true)
+    batch = BatchExport(projects: projects, format: .mp4)
     let observer = studio.$projects.sink { items in
         if items.first(where: { $0.id == projects[0].id })?.lastExport?.pathExtension == "mp4" {
             studio.work?.cancel()
@@ -439,9 +439,23 @@ private func checkBatchExport(_ studio: Studio, projects: [Project], in folder: 
         let project = reloaded.first { $0.id == id }!
         precondition(project.exportForSharing == url && project.exportInfo?.selectionOnly == false)
     }
+    let sharing = batch.saved
+    batch = BatchExport(projects: projects, format: .project)
+    await run()
+    precondition(batch.remaining.isEmpty && batch.saved.count == projects.count)
+    let originals = Set(batch.saved.values)
+    batch = BatchExport(projects: projects, format: .project)
+    await run()
+    precondition(batch.saved.count == projects.count && originals.isDisjoint(with: batch.saved.values))
+    for (id, url) in batch.saved {
+        let copy = try ProjectDocument.read(url).project
+        let project = studio.projects.first { $0.id == id }!
+        precondition(copy.id != id && copy.timeline == project.timeline && copy.settings == project.settings)
+        precondition(project.exportForSharing == sharing[id] && copy.exportForSharing == nil)
+    }
     studio.exportingProjects = false
     precondition(studio.available && studio.selected == selected && studio.selectionOnly)
-    print("Batch GIF and MP4 export, retry, cancellation, full timelines and reload passed")
+    print("Batch GIF, MP4 and project export, retry, cancellation, sharing and reload passed")
 }
 
 @MainActor

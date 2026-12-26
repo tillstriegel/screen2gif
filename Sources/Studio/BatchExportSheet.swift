@@ -5,7 +5,7 @@ struct BatchExportSheet: View {
     @ObservedObject var studio: Studio
     @State private var selected = Set<UUID>()
     @State private var query = ""
-    @State private var video = false
+    @State private var format = BatchExport.Format.gif
     @State private var report: BatchExport?
 
     var body: some View {
@@ -31,13 +31,19 @@ struct BatchExportSheet: View {
             HStack {
                 Text("Export Projects").font(.title2.bold())
                 Spacer()
-                Picker("Format", selection: $video) {
-                    Text("GIF").tag(false)
-                    Text("MP4").tag(true)
+                Picker("Format", selection: $format) {
+                    ForEach(BatchExport.Format.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }.padding([.horizontal, .top], 20)
-            Text("Each file uses the full edited timeline and the project’s export settings. If a name is taken, the app adds a number.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if format == .project {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(ProjectDocument.privacyNotice)
+                } else {
+                    Text("Each file uses the full edited timeline and the project’s export settings. " +
+                         "If a name is taken, the app adds a number.").foregroundStyle(.secondary)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 6)
             HStack {
                 TextField("Search projects and captions", text: $query).textFieldStyle(.roundedBorder)
@@ -56,9 +62,13 @@ struct BatchExportSheet: View {
                         poster(project)
                         Text(project.title).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        let seconds = project.settings.outputDuration(for: project.timeline.duration, video: video)
-                        Text("\(timecode(seconds))  ·  \(project.settings.fps) fps")
-                            .foregroundStyle(.secondary).monospacedDigit()
+                        if format == .project {
+                            Text("Source \(timecode(project.seconds))").foregroundStyle(.secondary).monospacedDigit()
+                        } else {
+                            let seconds = project.settings.outputDuration(for: project.timeline.duration, video: format == .mp4)
+                            Text("\(timecode(seconds))  ·  \(project.settings.fps) fps")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }.padding(.vertical, 3).contentShape(Rectangle())
                 }.toggleStyle(.checkbox)
             }
@@ -72,7 +82,7 @@ struct BatchExportSheet: View {
                 Button("Cancel") { studio.exportingProjects = false }.keyboardShortcut(.cancelAction)
                 Button("Choose Folder…") {
                     let projects = studio.projects.filter { selected.contains($0.id) }
-                    chooseFolder(for: BatchExport(projects: projects, video: video))
+                    chooseFolder(for: BatchExport(projects: projects, format: format))
                 }.keyboardShortcut(.defaultAction).disabled(selected.isEmpty)
             }.padding(16)
         }
@@ -87,7 +97,7 @@ struct BatchExportSheet: View {
             HStack {
                 Text("Exported \(batch.saved.count) of \(batch.projects.count) projects").font(.title2.bold())
                 Spacer()
-                Text(batch.video ? "MP4" : "GIF").foregroundStyle(.secondary)
+                Text(batch.format.rawValue).foregroundStyle(.secondary)
             }.padding(20)
             Divider()
             List(batch.projects) { project in
@@ -132,7 +142,11 @@ struct BatchExportSheet: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = batch.video ? "Export MP4s" : "Export GIFs"
+        switch batch.format {
+        case .gif: panel.prompt = "Export GIFs"
+        case .mp4: panel.prompt = "Export MP4s"
+        case .project: panel.prompt = "Save Project Copies"
+        }
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         studio.exportProjects(batch, to: folder) { report = $0 }
     }

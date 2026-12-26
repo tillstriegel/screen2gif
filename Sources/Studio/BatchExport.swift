@@ -4,44 +4,64 @@ import Media
 /// A batch always uses whole, edited timelines. Keep the original order and
 /// skip completed files when the user retries in the same or another folder.
 struct BatchExport {
+    enum Format: String, CaseIterable {
+        case gif = "GIF"
+        case mp4 = "MP4"
+        case project = "Editable Project"
+    }
+
     let projects: [Project]
-    let video: Bool
+    let format: Format
     var saved: [UUID: URL] = [:]
     var failures: [UUID: String] = [:]
 
     var remaining: [Project] { projects.filter { saved[$0.id] == nil } }
 
-    func encode(_ project: Project, to folder: URL, engine: MediaEngine,
-                progress: (MediaProgress) -> Void) async throws -> (URL, ExportResult) {
+    func export(_ project: Project, to folder: URL, engine: MediaEngine,
+                progress: (MediaProgress) -> Void) async throws -> (URL, ExportResult?) {
         guard FileManager.default.isReadableFile(atPath: project.movie.path) else {
             throw MediaError("Cannot read Source.mov. Restore it in the project folder, then retry.")
         }
         guard project.settings.width >= 2, project.settings.width <= project.originalWidth else {
             throw MediaError("Choose a width from 2 to \(project.originalWidth) px in the editor.")
         }
+        if format == .project {
+            let url = try Self.saveNew(project.title, extension: ProjectDocument.fileExtension, in: folder) { package in
+                try ProjectDocument.writeNew(project, to: package, progress: progress)
+            }
+            return (url, nil)
+        }
         let file = try await Export.prepare(source: project.movie, size: project.size, timeline: project.timeline,
-                                            settings: project.settings, video: video, engine: engine, progress: progress)
+                                            settings: project.settings, video: format == .mp4,
+                                            engine: engine, progress: progress)
         try Task.checkCancellation()
         let url = try Self.save(file.url, named: project.title, in: folder)
         return (url, file.result)
     }
 
+    static func save(_ source: URL, named title: String, in folder: URL) throws -> URL {
+        try saveNew(title, extension: source.pathExtension, in: folder) { copy in
+            try FileManager.default.copyItem(at: source, to: copy)
+        }
+    }
+
     /// Stage a complete file on the destination volume. An exclusive rename
     /// protects an existing file even if another export picks the same name.
-    static func save(_ source: URL, named title: String, in folder: URL) throws -> URL {
+    private static func saveNew(_ title: String, extension suffix: String, in folder: URL,
+                                write: (URL) throws -> Void) throws -> URL {
         try Task.checkCancellation()
         let files = FileManager.default
         let staging = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                     appropriateFor: folder, create: true)
         defer { try? files.removeItem(at: staging) }
         let copy = staging.appendingPathComponent("output")
-        try files.copyItem(at: source, to: copy)
+        try write(copy)
         let base = filename(title)
         var number = 1
         while true {
             try Task.checkCancellation()
             let name = number == 1 ? base : "\(base) \(number)"
-            let url = folder.appendingPathComponent(name).appendingPathExtension(source.pathExtension)
+            let url = folder.appendingPathComponent(name).appendingPathExtension(suffix)
             if renamex_np(copy.path, url.path, UInt32(RENAME_EXCL)) == 0 { return url }
             let code = errno
             if code == ENOTSUP {
@@ -88,7 +108,7 @@ extension Studio {
                 if Task.isCancelled { break }
                 do {
                     let (url, info) = try await withProgress { progress in
-                        try await batch.encode(project, to: folder, engine: engine) { stage in
+                        try await batch.export(project, to: folder, engine: engine) { stage in
                             let fraction = (Double(index) + (stage.fraction ?? 0)) / Double(pending.count)
                             progress(MediaProgress("Exporting \(index + 1) of \(pending.count)",
                                                    detail: "\(project.title) · \(stage.title)", fraction: fraction))
@@ -98,8 +118,12 @@ extension Studio {
                     // cancelled while the final rename was in progress.
                     result.saved[project.id] = url
                     result.failures[project.id] = nil
-                    update(id: project.id) {
-                        $0.recordExport(url, bytes: info.bytes, size: info.size, selectionOnly: false)
+                    // A project copy contains the original footage. It must
+                    // never replace the GIF or MP4 offered for quick sharing.
+                    if let info {
+                        update(id: project.id) {
+                            $0.recordExport(url, bytes: info.bytes, size: info.size, selectionOnly: false)
+                        }
                     }
                 } catch {
                     if Task.isCancelled { break }
