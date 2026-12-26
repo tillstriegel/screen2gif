@@ -27,6 +27,9 @@ final class RecordingDraft: Identifiable {
     }
 
     deinit {
+        // A child process can still hold a copy of the descriptor until exec.
+        // Release ownership as soon as the draft leaves this app.
+        flock(lock, LOCK_UN)
         close(lock)
     }
 
