@@ -30,7 +30,7 @@ public struct MovieComposition {
     let decoderRestarts: [CMTime]
     let bounds: CGRect
     let hasColorPrimaries: Bool
-    private let isSRGB: Bool
+    let isSRGB: Bool
     let annotations: [Annotation]
     private let orientation: CGAffineTransform
 

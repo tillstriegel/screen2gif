@@ -134,12 +134,18 @@ extension MovieComposition {
         let schedule = annotations.map { (mark: $0, ranges: $0.frameRanges(fps: fps, count: count)) }
 
         func image(_ buffer: CVPixelBuffer) throws -> CGImage {
-            var frame: CGImage?
-            guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
-                  let frame else { throw MediaError("Cannot read a video frame.") }
-            // Small untagged videos can inherit an NTSC profile.
-            let tagged = hasColorPrimaries ? frame : (frame.copy(colorSpace: sRGB) ?? frame)
-            return try scaled(tagged, from: buffer, to: contentSize)
+            // Screen recordings already use sRGB. Drawing the decoder's
+            // image directly can cache dozens of converted 4K bitmaps.
+            // Untagged clips also use sRGB to avoid an inferred NTSC profile.
+            var space = sRGB
+            if hasColorPrimaries && !isSRGB {
+                var frame: CGImage?
+                guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &frame) == noErr,
+                      let frame else { throw MediaError("Cannot read a video frame.") }
+                if frame.width == Int(contentSize.width), frame.height == Int(contentSize.height) { return frame }
+                space = frame.colorSpace ?? sRGB
+            }
+            return try scaled(buffer, to: contentSize, space: space)
         }
 
         try await sampledFrames(crop: crop, fps: fps, count: count, decode: image) { index, image in
@@ -155,24 +161,27 @@ extension MovieComposition {
         }
     }
 
-    /// Scale the four interleaved BGRA channels before drawing text and shapes.
-    private func scaled(_ frame: CGImage, from buffer: CVPixelBuffer, to size: CGSize) throws -> CGImage {
+    /// Copy or scale the four interleaved BGRA channels before drawing text and shapes.
+    private func scaled(_ buffer: CVPixelBuffer, to size: CGSize, space: CGColorSpace) throws -> CGImage {
         let width = Int(size.width), height = Int(size.height)
-        if width == frame.width && height == frame.height { return frame }
         let error = MediaError("Cannot resize the video frame. Try a smaller width.")
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
                                           CGBitmapInfo.byteOrder32Little.rawValue),
               CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { throw error }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard let source = CVPixelBufferGetBaseAddress(buffer), let destination = context.data else { throw error }
-        var input = vImage_Buffer(data: source, height: vImagePixelCount(frame.height), width: vImagePixelCount(frame.width),
+        var input = vImage_Buffer(data: source, height: vImagePixelCount(CVPixelBufferGetHeight(buffer)),
+                                  width: vImagePixelCount(CVPixelBufferGetWidth(buffer)),
                                   rowBytes: CVPixelBufferGetBytesPerRow(buffer))
         var output = vImage_Buffer(data: destination, height: vImagePixelCount(height), width: vImagePixelCount(width),
                                    rowBytes: context.bytesPerRow)
-        guard vImageScale_ARGB8888(&input, &output, nil, vImage_Flags(kvImageNoFlags)) == kvImageNoError,
-              let result = context.makeImage() else { throw error }
+        let flags = vImage_Flags(kvImageNoFlags)
+        let status = input.width == output.width && input.height == output.height
+            ? vImageCopyBuffer(&input, &output, 4, flags)
+            : vImageScale_ARGB8888(&input, &output, nil, flags)
+        guard status == kvImageNoError, let result = context.makeImage() else { throw error }
         return result
     }
 }
