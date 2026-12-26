@@ -48,10 +48,12 @@ public final class FrameWriter {
         writer.startSession(atSourceTime: .zero)
     }
 
-    public func append(_ buffer: CVPixelBuffer, at index: Int64) throws {
-        if writer.status == .failed { throw writer.error ?? MediaError("Recording failed.") }
-        guard input.isReadyForMoreMediaData, index >= frames else { return }
+    @discardableResult
+    public func append(_ buffer: CVPixelBuffer, at index: Int64) throws -> Bool {
+        guard writer.status == .writing else { throw writer.error ?? MediaError("Recording failed.") }
+        guard input.isReadyForMoreMediaData, index >= frames else { return false }
         try write(buffer, at: index)
+        return true
     }
 
     private func write(_ buffer: CVPixelBuffer, at index: Int64) throws {

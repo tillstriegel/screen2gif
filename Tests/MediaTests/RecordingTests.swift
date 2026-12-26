@@ -8,6 +8,41 @@ struct RecordingTests {
     private let files = FileManager.default
     private var folder: URL { files.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
 
+    @Test(arguments: [10, 15, 20, 24, 25, 30, 50, 60])
+    func automaticStopIncludesExactlyTheRequestedFrames(fps: Int) {
+        var clock = RecordingClock(fps: fps, duration: 5)
+        var indices: [Int64] = []
+        var times: [Double] = []
+        for i in 0...6 * fps {
+            if let time = clock.tick(at: 30 + Double(i) / Double(fps), append: { index in
+                indices.append(index)
+                return true
+            }) {
+                times.append(time)
+            }
+        }
+        #expect(clock.finished)
+        #expect(indices == Array(0..<Int64(5 * fps)))
+        #expect(times.count == 26)
+        #expect(times.last == 5)
+    }
+
+    @Test func pauseAndBackPressureDoNotCountAsRecordedTime() {
+        var clock = RecordingClock(fps: 10, duration: 2)
+        #expect(clock.tick(at: 0) { _ in false } == nil)
+        #expect(clock.tick(at: 0.8) { $0 == 0 } == 0.1)
+        #expect(clock.tick(at: 0.82) { _ in Issue.record("Duplicate frame"); return true } == nil)
+        #expect(clock.tick(at: 1.2) { $0 == 4 } == 0.5)
+        clock.setPaused(true)
+        #expect(clock.tick(at: 100) { _ in Issue.record("Paused frame"); return true } == nil)
+        clock.setPaused(false)
+        #expect(clock.tick(at: 105) { $0 == 5 } == 0.6)
+        #expect(clock.tick(at: 107) { _ in false } == nil)
+        #expect(!clock.finished)
+        #expect(clock.tick(at: 108) { $0 == 19 } == 2)
+        #expect(clock.finished)
+    }
+
     @Test func activeAndDiscardedRecordingsStayOutOfRecovery() throws {
         let root = folder
         defer { try? files.removeItem(at: root) }

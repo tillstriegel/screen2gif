@@ -97,17 +97,21 @@ final class CaptureSession: ObservableObject {
                 self.draft = draft
                 let capture = try Recorder(target: target, content: content, options: options, url: draft.movie)
                 recorder = capture
+                let limit = Double(options.duration)
+                var startFailure: Error?
                 capture.onTime = { [weak self, weak capture] time in
                     guard let self, self.recorder === capture, self.active else { return }
                     self.seconds = time
-                    if self.options.duration > 0 && time >= Double(self.options.duration) { self.stop() }
+                    if limit > 0 && time >= limit { self.stop() }
                 }
                 capture.onError = { [weak self, weak capture] error in
-                    guard let self, self.recorder === capture, self.active else { return }
-                    self.stop(problem: error)
+                    guard let self, self.recorder === capture else { return }
+                    if self.phase == .starting { startFailure = error }
+                    else { self.stop(problem: error) }
                 }
                 try await capture.begin()
                 phase = .recording
+                if let startFailure { stop(problem: startFailure) }
             } catch {
                 guard !Task.isCancelled else { return }
                 try? draft?.discard()

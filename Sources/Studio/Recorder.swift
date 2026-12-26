@@ -24,16 +24,18 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private let writer: FrameWriter
     private var latest: CVPixelBuffer?
     private var timer: DispatchSourceTimer?
-    private var paused = false
-    private var startedWaiting = 0.0
-    private var start: Double?
-    private var offset = 0.0
+    private var clock: RecordingClock
+    private var lastProgress = 0.0
     private var stopped = false
     private let fps: Int
     var onError: ((Error) -> Void)?
     var onTime: ((Double) -> Void)?
 
     init(target: CaptureTarget, content: SCShareableContent, options: CaptureOptions, url: URL) throws {
+        guard (1...60).contains(options.fps), (0...(Int.max / options.fps)).contains(options.duration) else {
+            throw MediaError("Check the recording frame rate and stop time.")
+        }
+        clock = RecordingClock(fps: options.fps, duration: options.duration)
         let config = SCStreamConfiguration()
         let filter: SCContentFilter
         var size: CGSize
@@ -79,12 +81,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     func begin() async throws {
         try await stream?.startCapture()
         queue.sync {
-            self.startedWaiting = ProcessInfo.processInfo.systemUptime
-            let clock = DispatchSource.makeTimerSource(queue: self.queue)
-            clock.schedule(deadline: .now(), repeating: 1 / Double(self.fps))
-            clock.setEventHandler { [weak self] in self?.tick() }
-            self.timer = clock
-            clock.resume()
+            lastProgress = ProcessInfo.processInfo.systemUptime
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now(), repeating: 1 / Double(fps))
+            timer.setEventHandler { [weak self] in self?.tick() }
+            self.timer = timer
+            timer.resume()
         }
     }
 
@@ -103,22 +105,17 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func tick() {
-        guard !paused, !stopped else { return }
+        guard !clock.paused, !stopped else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        guard let latest else {
-            if now - startedWaiting > 8 {
-                timer?.cancel()
-                DispatchQueue.main.async { self.onError?(MediaError("No frames arrived. Check the selected window and screen recording permission.")) }
-            }
-            return
-        }
-        if start == nil { start = now }
-        let index = Int64(((offset + now - (start ?? now)) * Double(fps)).rounded())
         do {
-            try writer.append(latest, at: index)
-            if index % Int64(max(1, fps / 5)) == 0 {
-                let seconds = writer.duration
+            if let latest, let seconds = try clock.tick(at: now, append: { try writer.append(latest, at: $0) }) {
+                lastProgress = now
+                if clock.finished { timer?.cancel() }
                 DispatchQueue.main.async { self.onTime?(seconds) }
+            } else if now - lastProgress > 8 {
+                throw MediaError(latest == nil
+                    ? "No frames arrived. Check the selected window and screen recording permission."
+                    : "The movie encoder stopped responding. Check the available disk space.")
             }
         } catch {
             timer?.cancel()
@@ -128,9 +125,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func setPaused(_ value: Bool) {
         queue.sync {
-            self.paused = value
-            self.offset = self.writer.duration
-            self.start = nil
+            clock.setPaused(value)
+            lastProgress = ProcessInfo.processInfo.systemUptime
         }
     }
 
