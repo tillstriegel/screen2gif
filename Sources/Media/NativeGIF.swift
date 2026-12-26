@@ -4,12 +4,48 @@ import UniformTypeIdentifiers
 import VideoToolbox
 
 extension MovieComposition {
-    /// AVFoundation samples the edited timeline at the requested frame rate.
-    /// Stream one frame at a time to ImageIO, which chooses its own palette.
     func writeGIF(to url: URL, crop: CGRect, size: CGSize, settings: ExportSettings,
                   progress: (String) -> Void) throws {
         let fps = settings.fps
         let count = max(1, Int((duration.seconds * Double(fps)).rounded()))
+        do {
+            let gif = try GIFStream(url: url, loop: settings.loop)
+            let changes = try GIFChanges(size: size)
+            try renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
+                try gif.append(changes.next(image), delay: delay)
+            }
+            try gif.finish()
+        } catch is GIFStream.UnsupportedLayout {
+            // A different ImageIO version may write different blocks. In that case
+            // let the system write the entire animation in the scratch directory.
+            try FileManager.default.removeItem(at: url)
+            try writeFullFrames(to: url, crop: crop, size: size, count: count, settings: settings, progress: progress)
+        }
+    }
+
+    private func writeFullFrames(to url: URL, crop: CGRect, size: CGSize, count: Int,
+                                 settings: ExportSettings, progress: (String) -> Void) throws {
+        guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else {
+            throw MediaError("Cannot create the GIF.")
+        }
+        // Per-frame palettes keep memory bounded. ImageIO counts the first play.
+        var properties: [CFString: Any] = [kCGImagePropertyGIFHasGlobalColorMap: false]
+        if settings.loop >= 0 {
+            properties[kCGImagePropertyGIFLoopCount] = settings.loop == 0 ? 0 : settings.loop + 1
+        }
+        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: properties] as CFDictionary)
+        try renderFrames(crop: crop, size: size, count: count, settings: settings, progress: progress) { image, delay in
+            let timing = [kCGImagePropertyGIFDelayTime: Double(delay) / 100]
+            CGImageDestinationAddImage(gif, image, [kCGImagePropertyGIFDictionary: timing] as CFDictionary)
+        }
+        guard CGImageDestinationFinalize(gif) else {
+            throw MediaError("Cannot finish the GIF. Check the available disk space.")
+        }
+    }
+
+    private func renderFrames(crop: CGRect, size: CGSize, count: Int, settings: ExportSettings,
+                              progress: (String) -> Void, append: (CGImage, Int) throws -> Void) throws {
+        let fps = settings.fps
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
@@ -21,17 +57,6 @@ extension MovieComposition {
         guard reader.startReading() else { throw reader.error ?? MediaError("Cannot start reading the movie.") }
         defer { reader.cancelReading() }
 
-        guard let gif = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else {
-            throw MediaError("Cannot create a GIF.")
-        }
-        // A global palette makes ImageIO buffer the entire movie until finalize.
-        // Per-frame palettes keep memory bounded on long or high-resolution takes.
-        var properties: [CFString: Any] = [kCGImagePropertyGIFHasGlobalColorMap: false]
-        if settings.loop >= 0 {
-            // ImageIO counts the first play. The GIF extension and UI count repeats.
-            properties[kCGImagePropertyGIFLoopCount] = settings.loop == 0 ? 0 : settings.loop + 1
-        }
-        CGImageDestinationSetProperties(gif, [kCGImagePropertyGIFDictionary: properties] as CFDictionary)
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
         var latest: CGImage?
         for index in 0..<count {
@@ -58,15 +83,10 @@ extension MovieComposition {
                 // frames, so rates such as 15 fps do not accumulate timing drift.
                 let start = (index * 100 + fps / 2) / fps
                 let end = ((index + 1) * 100 + fps / 2) / fps
-                let delay = Double(end - start) / 100 + (index == count - 1 ? settings.endPause : 0)
-                CGImageDestinationAddImage(gif, image, [
-                    kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]
-                ] as CFDictionary)
+                let pause = index == count - 1 ? Int((settings.endPause * 100).rounded()) : 0
+                try append(image, end - start + pause)
             }
         }
         try Task.checkCancellation()
-        guard CGImageDestinationFinalize(gif) else {
-            throw MediaError("Cannot finish the GIF. Check the available disk space.")
-        }
     }
 }

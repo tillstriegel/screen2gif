@@ -54,6 +54,8 @@ Enter X and Y from the top left, followed by width and height in source pixels. 
 3. Press **⌘P** to inspect the encoded GIF, including its actual size, frame count, and duration per play. Use Space to pause, the arrow keys to step, and **100%** to see one screen pixel per GIF pixel. **Fit** brings the whole frame back into view.
 4. **Copy GIF** (⌘C) copies the animated data for apps that accept GIFs. **Save GIF** writes the same bytes without encoding again. **Back to editor** discards the preview. You can also press **⌘E** in the editor to export directly.
 
+For screen recordings with long pauses, try **Built into macOS** in Settings. It saves changes between frames and filters slight color variations from video compression. You can still step through every frame in the preview. Scrolling and full-screen motion usually need more space.
+
 Use **Presets → Save current settings** to reuse width, frame rate, color options, size limit, and playback settings in other projects. Width is capped at the current crop or source width. A preset leaves the crop, selection, and export range alone. **Presets → Remove preset** leaves existing projects unchanged.
 
 **Export MP4** uses the same range, edits, crop, width, and frame rate. Width and height round down to even pixels for video. GIF repeat, end pause, and file size limits apply only to GIFs.

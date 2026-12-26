@@ -1,0 +1,128 @@
+import AVFoundation
+import ImageIO
+import Testing
+import UniformTypeIdentifiers
+@testable import Media
+
+struct GIFTests {
+    private let size = CGSize(width: 31, height: 17)
+
+    private func image(dot: CGPoint?, background: Int = 0) throws -> CGImage {
+        let context = try #require(CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                             bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: CGFloat(background) / 255, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(origin: .zero, size: size))
+        if let dot {
+            context.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+            context.fill(CGRect(x: dot.x, y: size.height - 1 - dot.y, width: 1, height: 1))
+        }
+        return try #require(context.makeImage())
+    }
+
+    private func pixels(_ image: CGImage) throws -> Data {
+        let context = try #require(CGContext(data: nil, width: image.width, height: image.height,
+                                             bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return Data(bytes: try #require(context.data), count: image.width * image.height * 4)
+    }
+
+    @Test(arguments: [-1, 0, 3])
+    func movingSinglePixelLeavesNoTrail(loop: Int) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try GIFStream(url: url, loop: loop)
+        let changes = try GIFChanges(size: size)
+        let dots: [CGPoint?] = [nil, CGPoint(x: 30, y: 16), CGPoint(x: 30, y: 16),
+                               CGPoint(x: 2, y: 1), CGPoint(x: 0, y: 0), nil]
+        for (index, dot) in dots.enumerated() {
+            let frame = try changes.next(image(dot: dot))
+            if index == 1 {
+                #expect(frame.origin == dot)
+                #expect(frame.image.width == 1)
+                #expect(frame.image.height == 1)
+            }
+            try writer.append(frame, delay: index == 5 ? 312 : 2)
+        }
+        try writer.finish()
+        let gif = try await GIFFrames(url: url)
+        #expect(gif.size == size)
+        #expect(gif.playCount == (loop == 0 ? 0 : loop < 0 ? 1 : loop + 1))
+        #expect(gif.delays == [0.02, 0.02, 0.02, 0.02, 0.02, 3.12])
+        // The preview also seeks backwards and jumps between non-adjacent frames.
+        for index in [5, 2, 0, 3, 1, 4] {
+            let actual = try await gif.image(at: index)
+            let expected = try image(dot: dots[index])
+            #expect(try pixels(actual) == pixels(expected))
+        }
+    }
+
+    @Test func aGradualFadeCannotDisappearIntoTheNoiseFilter() throws {
+        let changes = try GIFChanges(size: size)
+        _ = try changes.next(image(dot: nil))
+        var updates = 0
+        for value in 1...40 {
+            let frame = try changes.next(image(dot: nil, background: value))
+            if frame.image.width == Int(size.width) { updates += 1 }
+        }
+        #expect(updates >= 7)
+        #expect(updates < 40)
+    }
+
+    @Test func fullFramesResetThePixelHistory() throws {
+        let changes = try GIFChanges(size: size)
+        let background = try image(dot: nil)
+        let marker = try image(dot: CGPoint(x: 24, y: 7))
+        for index in 0..<124 {
+            let frame = try changes.next(index == 60 ? marker : background)
+            #expect(frame.fullFrame == index.isMultiple(of: 60))
+            if frame.fullFrame {
+                #expect(frame.image.width == background.width)
+                #expect(frame.image.height == background.height)
+            } else if index == 61 {
+                #expect(frame.origin == CGPoint(x: 24, y: 7))
+            } else {
+                #expect(frame.image.width == 1)
+                #expect(frame.image.height == 1)
+            }
+        }
+    }
+
+    @Test func aStillScreenFitsWithoutResizingOrDroppingFrames() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let png = directory.appendingPathComponent("pattern.png")
+        let movie = directory.appendingPathComponent("source.mov")
+        let size = CGSize(width: 480, height: 240)
+        let context = try #require(CGContext(data: nil, width: 480, height: 240, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        for i in 0..<900 {
+            let x = i * 137 % 480, y = i * 31 % 240
+            context.setFillColor(red: CGFloat(x) / 480, green: CGFloat(y) / 240, blue: 0.6, alpha: 1)
+            context.fill(CGRect(x: x, y: y, width: 18, height: 12))
+        }
+        let destination = try #require(CGImageDestinationCreateWithURL(png as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        try #require(CGImageDestinationFinalize(destination))
+        try await ImportMedia.convert([png], to: movie, imageFPS: 1, engine: .builtIn)
+
+        var settings = ExportSettings()
+        settings.width = 480
+        settings.fps = 50
+        settings.endPause = 0.45
+        settings.targetMB = 0.4
+        let gif = try await Export.prepare(source: movie, size: size, timeline: Timeline(duration: 1),
+                                           settings: settings, engine: .builtIn)
+        let frames = try await GIFFrames(url: gif.url)
+        #expect(frames.size == size)
+        #expect(frames.bytes <= 400_000)
+        #expect(frames.delays.count == 50)
+        #expect(abs(frames.delays.reduce(0, +) - 1.45) < 0.001)
+        #expect(frames.playCount == 0)
+    }
+}

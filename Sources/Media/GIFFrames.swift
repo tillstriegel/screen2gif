@@ -45,6 +45,19 @@ public actor GIFFrames {
               let frame = CGImageSourceCreateImageAtIndex(source, index, options) else {
             throw MediaError("Cannot decode frame \(index + 1).")
         }
-        return frame
+        // ImageIO can defer GIF compositing until the first draw, even with
+        // immediate caching. Resolve it on this actor before updating the view.
+        guard let context = CGContext(data: nil, width: frame.width, height: frame.height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue |
+                                          CGBitmapInfo.byteOrder32Little.rawValue) else {
+            throw MediaError("Cannot allocate the GIF preview.")
+        }
+        context.setBlendMode(.copy)
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        try Task.checkCancellation()
+        guard let rendered = context.makeImage() else { throw MediaError("Cannot display this GIF frame.") }
+        return rendered
     }
 }
