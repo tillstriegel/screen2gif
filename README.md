@@ -34,3 +34,7 @@ GIF, animated PNG, still PNG, numbered PNG sequences, and silent MP4 export work
 - Use **Cover** to hide private details and check the result in Preview. **Save Project Copy** includes the full original, even the parts you cut, cropped, or covered. Share the exported animation if you only want people to see the result.
 
 Open the [user guide](docs/guide.md) for recording controls, precise edits, file sizes, batch export, and recovery. Press **⌘K** in the app to find a shortcut.
+
+## Updates
+
+After installing the first update-enabled release manually, use **Check for Updates…** in the application menu or menu bar. You can opt into automatic checks; installing an update always requires your choice. Update archives and the feed are signed; your app data remains local. See [the maintainer release procedure](docs/updates.md).

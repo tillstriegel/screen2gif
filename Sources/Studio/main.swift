@@ -4,6 +4,9 @@ import Media
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, NSMenuItemValidation {
+    #if APP_UPDATES
+    private var updates: AppUpdates?
+    #endif
     private lazy var studio = Studio()
     private var window: NSWindow!
     private var guide: GuidePanel?
@@ -32,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             Task { await checkRecording() }
             return
         }
+        #endif
+        #if APP_UPDATES
+        updates = AppUpdates()
         #endif
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1160, height: 750),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -175,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         let app = submenu("screen2gif")
         app.addItem(withTitle: "About screen2gif", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        #if APP_UPDATES
+        if let updates { app.addItem(updates.menuItem()) }
+        #endif
         app.addItem(item("Settings…", #selector(settings), ","))
         app.addItem(.separator())
         app.addItem(withTitle: "Hide screen2gif", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -338,6 +347,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             menu.addItem(.separator())
             menu.addItem(item("Settings…", #selector(settings)))
+            #if APP_UPDATES
+            if let updates { menu.addItem(updates.menuItem()) }
+            #endif
             menu.addItem(withTitle: "Quit screen2gif", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         } else {
             let status = session.phase == .starting ? "Starting recording…" : "Saving recording…"
@@ -440,6 +452,9 @@ MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--check-selection") { checkSelection() }
     #endif
     let application = NSApplication.shared
+    #if APP_UPDATES
+    if CommandLine.arguments.contains("--check-updater") { AppUpdates.verifyPackaging() }
+    #endif
     let delegate = AppDelegate()
     application.setActivationPolicy(.regular)
     application.delegate = delegate

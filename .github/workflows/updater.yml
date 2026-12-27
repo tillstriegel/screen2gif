@@ -1,0 +1,30 @@
+name: macOS updater build
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  updater:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build signed development bundle
+        run: ./scripts/build.sh
+      - name: Check packaged updater and signatures
+        run: ./scripts/test-updater.sh "$PWD/dist/screen2gif.app"
+      - name: Archive the exact verified bundle
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/screen2gif.app" verified-app.zip
+          unzip -tq verified-app.zip
+          shasum -a 256 verified-app.zip > verified-app.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-macos-app
+          path: |
+            verified-app.zip
+            verified-app.zip.sha256
+          if-no-files-found: error
+          retention-days: 7

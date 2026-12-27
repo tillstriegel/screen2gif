@@ -6,8 +6,8 @@
 <key>CFBundleExecutable</key><string>screen2gif</string>
 <key>CFBundleIdentifier</key><string>com.tillstriegel.screen2gif</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>1.1.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -34,4 +34,10 @@
 <key>public.filename-extension</key><array><string>screen2gif</string></array>
 </dict>
 </dict></array>
+    <key>SUFeedURL</key><string>https://raw.githubusercontent.com/tillstriegel/screen2gif/main/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>gv4/8+SezgOxli31mCrYR9G3pEkUZSdbiwcGkrkyVqk=</string>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUAllowsAutomaticUpdates</key><false/>
 </dict></plist>
