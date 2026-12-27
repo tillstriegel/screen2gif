@@ -15,3 +15,16 @@ jobs:
         run: ./scripts/build.sh
       - name: Check packaged updater and signatures
         run: ./scripts/test-updater.sh "$PWD/dist/screen2gif.app"
+      - name: Archive the exact verified bundle
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/screen2gif.app" verified-app.zip
+          unzip -tq verified-app.zip
+          shasum -a 256 verified-app.zip > verified-app.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-macos-app
+          path: |
+            verified-app.zip
+            verified-app.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
