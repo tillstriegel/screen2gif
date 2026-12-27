@@ -2,13 +2,17 @@
 
 Record an area, a window, or a display on your Mac. Cut pauses, point out each step, and check the compressed GIF before you share it. Recording and editing work offline.
 
+[Download for Mac](https://github.com/tillstriegel/screen2gif/releases/latest/download/screen2gif-mac-arm64.zip) · [Installation](https://screen2gif.com/#install) · [Release notes and checksum](https://github.com/tillstriegel/screen2gif/releases/latest)
+
+The ZIP is for Apple silicon Macs running macOS 15 or later. The app is ad hoc signed and has not been notarized by Apple. FFmpeg is optional.
+
 ![An animated postcard editor switches to dusk, adds a title, and saves the result. Three timed captions explain the steps.](docs/alpine-lake.gif)
 
 ## Try a six-second edit
 
 1. Choose **Help → New Sample Project**. The app creates the Alpine Lake project shown above. You can try it without screen recording permission.
 2. Click **Markup**, then select **Choose Dusk** in the list. Edit the caption or drag the ends of its bar above the filmstrip to change when it appears.
-3. Press **⌘P** to preview the encoded GIF. Pause and drag the **Compare** divider to check the lettering. Choose **Copy GIF**, drag the title to another app, or click **Save GIF**.
+3. Press **⌘P** to preview the encoded GIF. Pause, turn on **Compare** and drag the divider to check the lettering. Choose **Copy GIF**, drag the title to another app, or click **Save GIF**.
 
 ## Build and run
 
