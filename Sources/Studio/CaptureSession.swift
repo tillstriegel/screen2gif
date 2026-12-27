@@ -1,12 +1,22 @@
 import SwiftUI
+import Combine
 import ScreenCaptureKit
 import Media
 
 @MainActor
 final class CaptureSession: ObservableObject {
     enum Phase { case idle, selecting, countdown, starting, recording, paused, finishing }
+    struct DiscardRequest {
+        let restart: Bool
+        let wasRecording: Bool
+    }
+
     @Published var phase = Phase.idle
     @Published var seconds = 0.0
+    @Published private(set) var storage: RecordingStorage?
+    @Published private(set) var splitCount = 0
+    @Published private(set) var pausedForSleep = false
+    @Published private(set) var discardRequest: DiscardRequest?
     @Published var countdown = 0
     @Published var options = CaptureOptions() {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "capture") }
@@ -16,15 +26,38 @@ final class CaptureSession: ObservableObject {
     private var lastTarget: (CaptureTarget, SCShareableContent)?
     private var recorder: Recorder?
     private var control: NSPanel?
-    private var file: URL?
-    private var countdownTask: Task<Void, Never>?
+    private var draft: RecordingDraft?
+    private var startupTask: Task<Void, Never>?
+    private var sleepObserver: AnyCancellable?
     var active: Bool { phase == .recording || phase == .paused }
+    var canCancelStart: Bool { phase == .selecting || phase == .countdown }
 
-    init() {
+    init(notifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         if let data = UserDefaults.standard.data(forKey: "capture"),
            let saved = try? JSONDecoder().decode(CaptureOptions.self, from: data) {
             options = saved
         }
+        sleepObserver = notifications.publisher(for: NSWorkspace.screensDidSleepNotification)
+            .merge(with: notifications.publisher(for: NSWorkspace.willSleepNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.pauseForSleep() }
+    }
+
+    /// A sleeping display can keep sending idle events. Do not record a
+    /// frozen image or restart automatically when someone wakes the Mac.
+    private func pauseForSleep() {
+        // Do not start another take if the screen sleeps while saving.
+        if phase == .finishing { lastTarget = nil; return }
+        if discardRequest != nil {
+            discardRequest = nil
+            pausedForSleep = true
+            return
+        }
+        if canCancelStart { stop(); return }
+        guard phase == .starting || phase == .recording else { return }
+        pausedForSleep = true
+        recorder?.setPaused(true)
+        if phase == .recording { phase = .paused }
     }
 
     func select(_ mode: CaptureMode) {
@@ -39,7 +72,7 @@ final class CaptureSession: ObservableObject {
     private func showSelection(_ mode: CaptureMode, content: SCShareableContent?) {
         NSApp.activate(ignoringOtherApps: true)
         panels.show(content, mode: mode, options: options, requestWindows: { [weak self] settings in
-            guard let self else { return }
+            guard let self, self.phase == .selecting else { return }
             self.panels.close()
             self.options = settings
             self.loadContent()
@@ -56,13 +89,16 @@ final class CaptureSession: ObservableObject {
     // Area selection uses only display geometry. Request screen access when recording
     // starts, or when window snapping needs a list of other applications' windows.
     private func loadContent(for target: CaptureTarget? = nil) {
-        Task {
+        startupTask = Task {
+            guard !Task.isCancelled else { return }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard phase == .selecting else { return }
+                // An older request may finish after a new selection has opened.
+                guard !Task.isCancelled, phase == .selecting else { return }
                 if let target { start(target, content: content) }
                 else { showSelection(.window, content: content) }
             } catch {
+                guard !Task.isCancelled, phase == .selecting else { return }
                 restore()
                 if !CGPreflightScreenCaptureAccess() {
                     let alert = NSAlert()
@@ -82,10 +118,12 @@ final class CaptureSession: ObservableObject {
     private func start(_ target: CaptureTarget, content: SCShareableContent) {
         lastTarget = (target, content)
         seconds = 0
+        storage = nil
+        splitCount = 0
         countdown = options.countdown
         phase = .countdown
         showControls()
-        countdownTask = Task {
+        startupTask = Task {
             do {
                 while countdown > 0 {
                     try await Task.sleep(for: .seconds(1))
@@ -93,25 +131,33 @@ final class CaptureSession: ObservableObject {
                 }
                 try Task.checkCancellation()
                 phase = .starting
-                let url = Studio.tempMovie()
-                file = url
-                let capture = try Recorder(target: target, content: content, options: options, url: url)
+                let draft = try RecordingDraft.start()
+                self.draft = draft
+                let capture = try Recorder(target: target, content: content, options: options, url: draft.movie)
                 recorder = capture
-                capture.onTime = { [weak self] time in
-                    guard let self, self.active else { return }
-                    self.seconds = time
-                    if self.options.duration > 0 && time >= Double(self.options.duration) { self.stop() }
+                storage = capture.initialStorage
+                capture.onStorage = { [weak self, weak capture] reading in
+                    guard let self, self.recorder === capture, self.active else { return }
+                    self.storage = reading
                 }
-                capture.onError = { [weak self] error in
-                    guard let self, self.active else { return }
-                    self.stop(problem: error)
+                let limit = Double(options.duration)
+                var startFailure: Error?
+                capture.onTime = { [weak self, weak capture] time in
+                    guard let self, self.recorder === capture, self.active else { return }
+                    self.seconds = time
+                    if limit > 0 && time >= limit { self.stop() }
+                }
+                capture.onError = { [weak self, weak capture] error in
+                    guard let self, self.recorder === capture else { return }
+                    if self.phase == .starting { startFailure = error }
+                    else { self.stop(problem: error) }
                 }
                 try await capture.begin()
-                phase = .recording
-            } catch is CancellationError {
-                return
+                phase = pausedForSleep ? .paused : .recording
+                if let startFailure { stop(problem: startFailure) }
             } catch {
-                if let file { try? FileManager.default.removeItem(at: file) }
+                guard !Task.isCancelled else { return }
+                try? draft?.discard()
                 restore()
                 studio?.report(error)
             }
@@ -119,7 +165,7 @@ final class CaptureSession: ObservableObject {
     }
 
     private func showControls() {
-        let panel = OverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 252, height: 48),
+        let panel = OverlayPanel(contentRect: NSRect(origin: .zero, size: RecordingControls.size),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -128,49 +174,104 @@ final class CaptureSession: ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: RecordingControls(session: self))
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
-            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - 126, y: screen.visibleFrame.maxY - 68))
+            panel.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - panel.frame.width / 2, y: screen.visibleFrame.maxY - 68))
         }
         control = panel
         panel.orderFrontRegardless()
     }
 
+    func splitClip() {
+        guard active, discardRequest == nil, let draft, let recorder else { return }
+        draft.split(at: recorder.recordedDuration)
+        splitCount = draft.splits.count
+    }
+
+    func undoSplit() {
+        guard active, let draft else { return }
+        draft.undoSplit()
+        splitCount = draft.splits.count
+    }
+
     func pause() {
-        guard active else { return }
+        guard active, discardRequest == nil else { return }
         let pause = phase == .recording
+        pausedForSleep = false
         recorder?.setPaused(pause)
         phase = pause ? .paused : .recording
     }
 
-    func stop(problem: Error? = nil, discard: Bool = false, restart: Bool = false) {
-        if phase == .countdown {
-            countdownTask?.cancel()
+    func askToDiscard(restart: Bool) {
+        guard active, discardRequest == nil else { return }
+        let request = DiscardRequest(restart: restart, wasRecording: phase == .recording)
+        if request.wasRecording { pause() }
+        discardRequest = request
+    }
+
+    func keepTake() {
+        guard let request = discardRequest else { return }
+        discardRequest = nil
+        if request.wasRecording && phase == .paused && !pausedForSleep { pause() }
+    }
+
+    func discardTake() {
+        guard let request = discardRequest else { return }
+        finish(discard: true, then: request.restart ? .recordAgain : .edit)
+    }
+
+    func saveAndRecordAgain() {
+        guard discardRequest == nil else { return }
+        finish(discard: false, then: .recordAgain)
+    }
+
+    func stopAndPreview() {
+        guard discardRequest == nil else { return }
+        finish(discard: false, then: .export(.previewGIF))
+    }
+
+    func stopAndCopy(to pasteboard: NSPasteboard = .general) {
+        guard active, discardRequest == nil else { return }
+        let request = ClipboardRequest(pasteboard)
+        finish(discard: false, then: .export(.copyGIF(request)))
+    }
+
+    func stop(problem: Error? = nil) {
+        if canCancelStart {
+            startupTask?.cancel()
             restore()
             return
         }
-        guard active, let recorder, let file else { return }
+        finish(discard: false, then: .edit, problem: problem)
+    }
+
+    private enum Next { case edit, recordAgain, export(Studio.ExportAction) }
+
+    private func finish(discard: Bool, then next: Next, problem: Error? = nil) {
+        guard active, let recorder, let draft else { return }
+        discardRequest = nil
         phase = .finishing
+        pausedForSleep = false
         Task {
             do {
-                try await recorder.finish()
-                if restart, let (target, content) = lastTarget {
-                    try FileManager.default.removeItem(at: file)
+                if discard {
+                    try? await recorder.finish()
+                    try draft.discard()
+                } else {
+                    try await recorder.finish()
+                    try await studio?.addRecording(draft)
+                }
+                if case .recordAgain = next, let (target, content) = lastTarget {
                     control?.orderOut(nil)
                     self.recorder = nil
-                    self.file = nil
+                    self.draft = nil
                     start(target, content: content)
                     return
                 }
                 restore()
-                if discard {
-                    try FileManager.default.removeItem(at: file)
-                } else {
-                    let date = Date().formatted(date: .abbreviated, time: .standard).replacingOccurrences(of: ":", with: ".")
-                    await studio?.addMovie(file, title: "Recording \(date)")
-                }
                 if let problem { studio?.report(problem) }
+                else if case .export(let action) = next { studio?.export(action) }
             } catch {
                 restore()
-                studio?.report(problem ?? error)
+                studio?.offerRecovery(draft, after: error)
             }
         }
     }
@@ -181,33 +282,11 @@ final class CaptureSession: ObservableObject {
         control = nil
         recorder = nil
         lastTarget = nil
-        file = nil
-        countdownTask = nil
+        draft = nil
+        startupTask = nil
+        storage = nil
+        pausedForSleep = false
         phase = .idle
         studio?.show()
-    }
-}
-
-struct RecordingControls: View {
-    @ObservedObject var session: CaptureSession
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "circle.fill").foregroundStyle(session.phase == .paused ? .orange : .red)
-            if session.phase == .countdown {
-                Text("Starting in \(session.countdown)").fontWeight(.medium)
-                Button("Cancel") { session.stop() }
-            } else if session.active {
-                Text(timecode(session.seconds)).monospacedDigit().fontWeight(.medium)
-                Button { session.pause() } label: {
-                    Image(systemName: session.phase == .paused ? "play.fill" : "pause.fill")
-                }.help("Pause or resume")
-                Button { session.stop() } label: { Image(systemName: "stop.fill") }.help("Stop and edit")
-                Menu {
-                    Button("Discard and restart", role: .destructive) { session.stop(restart: true) }
-                    Button("Discard recording", role: .destructive) { session.stop(discard: true) }
-                } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
-            } else { Text(session.phase == .starting ? "Starting…" : "Saving…") }
-        }.buttonStyle(.plain).padding(.horizontal, 16).frame(width: 252, height: 48)
-            .background(.ultraThickMaterial, in: Capsule()).environment(\.colorScheme, .dark)
     }
 }

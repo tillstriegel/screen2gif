@@ -51,7 +51,8 @@ final class SelectionPanels {
             panel.isReleasedWhenClosed = false
             let surface = SelectionSurface(frame: CGRect(origin: .zero, size: screen.frame.size),
                                            displayOrigin: CGDisplayBounds(id).origin, windows: windows,
-                                           mode: mode, options: options, key: "selection-\(id)")
+                                           mode: mode, options: options, key: "selection-\(id)",
+                                           displayScale: screen.backingScaleFactor)
             surface.chooseArea = { area, settings in choose(.area(id, area), settings) }
             surface.choose = choose
             if content == nil { surface.requestWindows = requestWindows }
@@ -85,6 +86,7 @@ final class SelectionPanels {
 /// Only the small toolbar is hosted in SwiftUI.
 final class SelectionSurface: NSView {
     private let displayOrigin: CGPoint
+    private let displayScale: CGFloat
     private let windows: [SCWindow]
     private let key: String?
     private var start: CGPoint?
@@ -92,7 +94,8 @@ final class SelectionSurface: NSView {
     private var hovered: SCWindow?
     private var mode: CaptureMode
     private var options: CaptureOptions
-    private var locked = false
+    private var pins: AreaPins
+    var aspect = FrameAspect.free
     private(set) var rect = CGRect.zero
     private var toolbar: NSHostingView<SelectionToolbar>!
     var requestWindows: ((CaptureOptions) -> Void)?
@@ -100,12 +103,14 @@ final class SelectionSurface: NSView {
     var choose: ((CaptureTarget?, CaptureOptions) -> Void)?
 
     init(frame: CGRect, displayOrigin: CGPoint, windows: [SCWindow], mode: CaptureMode,
-         options: CaptureOptions, key: String?) {
+         options: CaptureOptions, key: String?, displayScale: CGFloat = 1) {
         self.displayOrigin = displayOrigin
+        self.displayScale = displayScale
         self.windows = windows
         self.mode = mode
         self.options = options
         self.key = key
+        pins = AreaPins(display: key)
         super.init(frame: frame)
         if let key, let saved = UserDefaults.standard.string(forKey: key) {
             let previous = NSRectFromString(saved)
@@ -119,8 +124,16 @@ final class SelectionSurface: NSView {
 
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A restored area has dimension fields. Leave the arrow keys on
+        // the selection until the user clicks a field.
+        window?.initialFirstResponder = self
+    }
 
     private var region: CGRect {
         switch mode {
@@ -130,6 +143,11 @@ final class SelectionSurface: NSView {
             guard let hovered else { return .zero }
             return hovered.frame.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y).integral.intersection(bounds)
         }
+    }
+
+    private var resolution: String {
+        let size = options.pixelSize(for: region.size, displayScale: displayScale)
+        return "\(size.pixelDimensions) px"
     }
 
     override func resetCursorRects() {
@@ -154,11 +172,27 @@ final class SelectionSurface: NSView {
         border.stroke()
         guard mode == .area else { return }
         NSColor.white.setFill()
-        for x in [area.minX, area.maxX] {
-            for y in [area.minY, area.maxY] {
-                NSBezierPath(ovalIn: CGRect(x: x-5, y: y-5, width: 10, height: 10)).fill()
-            }
+        NSColor.black.withAlphaComponent(0.5).setStroke()
+        for grip in Area.grips(in: area) {
+            let path = NSBezierPath(roundedRect: grip, xRadius: 4, yRadius: 4)
+            path.fill()
+            path.stroke()
         }
+        if start != nil { drawResolution(near: area) }
+    }
+
+    private func drawResolution(near area: CGRect) {
+        let label = NSAttributedString(string: resolution, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ])
+        let size = label.size()
+        let x = min(bounds.width - size.width - 26, max(6, area.midX - size.width / 2 - 10))
+        let y = area.minY > 42 ? area.minY - 38 : min(area.maxY + 10, bounds.height - 36)
+        let box = CGRect(x: x, y: y, width: size.width + 20, height: 28).integral
+        NSColor.black.withAlphaComponent(0.82).setFill()
+        NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7).fill()
+        label.draw(at: CGPoint(x: box.minX + 10, y: (box.midY - size.height / 2).rounded()))
     }
 
     private func window(at point: CGPoint) -> SCWindow? {
@@ -174,7 +208,7 @@ final class SelectionSurface: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeKey()
-        window?.makeFirstResponder(nil)
+        window?.makeFirstResponder(self)
         begin(at: convert(event.locationInWindow, from: nil))
     }
 
@@ -193,8 +227,8 @@ final class SelectionSurface: NSView {
 
     func drag(to point: CGPoint, flags: NSEvent.ModifierFlags) {
         guard let start, mode == .area else { return }
-        rect = Area.drag(previous: initial, from: start, to: point,
-                         in: bounds, locked: locked, square: flags.contains(.shift))
+        let ratio = aspect.ratio ?? (flags.contains(.shift) ? 1 : nil)
+        rect = Area.drag(previous: initial, from: start, to: point, in: bounds, ratio: ratio)
         toolbar.isHidden = true
         needsDisplay = true
     }
@@ -205,7 +239,8 @@ final class SelectionSurface: NSView {
         start = nil
         toolbar.isHidden = false
         switch mode {
-        case .area: break
+        case .area:
+            if rect.isEmpty { aspect = .free }
         case .window:
             hovered = window(at: point)
             if let hovered {
@@ -242,9 +277,17 @@ final class SelectionSurface: NSView {
                 refresh()
             }
         })
+        let sizes = CaptureSize.choices(in: bounds.size, options: options, displayScale: displayScale)
         return SelectionToolbar(mode: modeBinding, options: binding(\.options), rect: binding(\.rect),
-                         locked: binding(\.locked), bounds: bounds, region: region,
+                         aspect: binding(\.aspect), pins: binding(\.pins), sizes: sizes,
+                         bounds: bounds, region: region, resolution: resolution,
                          windowName: hovered?.owningApplication?.applicationName,
+                         chooseArea: { [weak self] area in
+                             guard let self, bounds.contains(area), area.width >= 16, area.height >= 16 else { return }
+                             rect = area
+                             if aspect.ratio != nil { aspect = .locked(to: area.size) }
+                             refresh()
+                         },
                          record: { [weak self] in self?.record() },
                          cancel: { [weak self] in
                              guard let self else { return }
@@ -256,9 +299,24 @@ final class SelectionSurface: NSView {
         needsDisplay = true
         toolbar.rootView = controls
         let size = toolbar.intrinsicContentSize
-        let top = mode == .area && rect.maxY > bounds.height - 135 && rect.minY > 145
-        toolbar.frame = CGRect(x: bounds.midX - size.width / 2, y: (top ? 96 : bounds.height - 86) - size.height / 2,
-                               width: size.width, height: size.height).integral
+        // A field can commit its value during SwiftUI layout, when the
+        // hosting view has no intrinsic size yet. Keep the last frame.
+        guard size.width > 0, size.height > 0 else { return }
+        let limit = max(0, bounds.height - size.height)
+        let margin = min(44, limit / 2)
+        var y = limit - margin
+        if mode == .area && !rect.isEmpty {
+            // Prefer a gap below or above. For a full-height selection,
+            // put the toolbar inside the area, clear of the bottom handle.
+            if rect.maxY + 16 <= limit {
+                y = max(y, rect.maxY + 8)
+            } else if rect.minY >= size.height + 16 {
+                y = min(margin, rect.minY - size.height - 8)
+            } else if rect.height >= size.height + 16 {
+                y = min(y, rect.maxY - size.height - 8)
+            }
+        }
+        toolbar.frame = CGRect(x: bounds.midX - size.width / 2, y: y, width: size.width, height: size.height).integral
         toolbar.layoutSubtreeIfNeeded()
         window?.invalidateCursorRects(for: self)
     }
@@ -271,13 +329,8 @@ final class SelectionSurface: NSView {
         let dy = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
         var next = rect
         if flags.contains(.command) {
-            next.size.width += dx
-            next.size.height += dy
-            if locked {
-                let ratio = rect.width / rect.height
-                if dx == 0 { next.size.width = (next.height * ratio).rounded() }
-                else { next.size.height = (next.width / ratio).rounded() }
-            }
+            let dimension: WritableKeyPath<CGSize, CGFloat> = dx == 0 ? \.height : \.width
+            next.size = aspect.resizing(rect.size, dimension, to: rect.size[keyPath: dimension] + dx + dy)
             if flags.contains(.option) {
                 next.origin.x = (rect.midX - next.size.width / 2).rounded()
                 next.origin.y = (rect.midY - next.size.height / 2).rounded()
@@ -291,67 +344,81 @@ private struct SelectionToolbar: View {
     @Binding var mode: CaptureMode
     @Binding var options: CaptureOptions
     @Binding var rect: CGRect
-    @Binding var locked: Bool
+    @Binding var aspect: FrameAspect
+    @Binding var pins: AreaPins
+    let sizes: [CaptureSize]
     let bounds: CGRect
     let region: CGRect
+    let resolution: String
     let windowName: String?
+    let chooseArea: (CGRect) -> Void
     let record: () -> Void
     let cancel: () -> Void
 
     private var hint: String {
         switch mode {
-        case .area: return rect.isEmpty ? "Drag to select an area" : "Move the area or drag a corner to resize"
-        case .display: return "Click to record this display"
+        case .area:
+            if rect.isEmpty { return "Drag an area or choose a size" }
+            return bounds.width < 440 ? resolution : "\(resolution)   ·   Drag an edge to resize"
+        case .display: return "\(resolution)   ·   Click to record this display"
         case .window: return "Click to record or Option-click for an area · " + (windowName ?? "Choose a window")
         }
     }
 
+    private var dimensions: some View {
+        let compact = bounds.width < 360
+        return HStack(spacing: compact ? 4 : 7) {
+            dimension(\.width)
+            Text("×")
+            dimension(\.height)
+            Text("pt").foregroundStyle(.secondary)
+            AspectMenu(aspect: $aspect, rect: $rect, bounds: bounds.size).frame(width: compact ? 132 : 154)
+        }.fixedSize()
+    }
+
     var body: some View {
+        let selected = mode == .area && !rect.isEmpty
+        let narrow = bounds.width < 800
+        let small = bounds.width < 460
         VStack(spacing: 12) {
-            Text(hint).font(.headline)
-            HStack(spacing: 14) {
-                Picker("", selection: $mode) {
+            Text(hint).font(.headline).lineLimit(1).frame(maxWidth: bounds.width - 44)
+            if selected && narrow { dimensions }
+            HStack(spacing: small ? 4 : 10) {
+                Picker("Capture mode", selection: $mode) {
                     ForEach(CaptureMode.allCases, id: \.self) { item in
-                        Image(systemName: item.icon).tag(item).help(item.rawValue)
+                        Image(systemName: item.icon).tag(item).accessibilityLabel(item.rawValue).help(item.rawValue)
                     }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 136)
-                if mode == .area && !rect.isEmpty {
-                    dimension(\.width)
-                    Text("×")
-                    dimension(\.height)
-                    Toggle(isOn: $locked) {
-                        Image(systemName: locked ? "lock" : "lock.open")
-                    }.toggleStyle(.button).help("Lock aspect ratio")
+                }.labelsHidden().pickerStyle(.segmented).frame(width: small ? 84 : 106)
+                if mode == .area {
+                    AreaPresets(pins: $pins, sizes: sizes, rect: rect, bounds: bounds, choose: chooseArea)
                 }
+                if selected && !narrow { dimensions }
                 Toggle(isOn: $options.cursor) { Image(systemName: "cursorarrow") }
-                    .toggleStyle(.button).help("Show pointer")
+                    .toggleStyle(.button).accessibilityLabel("Show pointer").help("Show pointer")
                 Toggle(isOn: $options.clicks) { Image(systemName: "cursorarrow.click.2") }
-                    .toggleStyle(.button).help("Highlight clicks")
+                    .toggleStyle(.button).accessibilityLabel("Highlight clicks").help("Highlight clicks")
                 if mode != .window {
                     Button("Record") { record() }.buttonStyle(.borderedProminent).tint(.red)
                         .disabled(region.width < 16 || region.height < 16)
                         .keyboardShortcut(.return, modifiers: [])
                 }
                 Button { cancel() } label: { Image(systemName: "xmark") }
-                    .help("Cancel (Esc)")
+                    .accessibilityLabel("Cancel").help("Cancel (Esc)")
             }
-        }.padding(16).background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 18))
+        }.controlSize(small ? .small : .regular)
+            .padding(small ? 12 : 16).background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 18))
             .environment(\.colorScheme, .dark)
             .fixedSize()
     }
 
     private func dimension(_ path: WritableKeyPath<CGSize, CGFloat>) -> some View {
-        TextField("", value: Binding(get: { Int(rect.size[keyPath: path]) }, set: { value in
-            guard value >= 16, !rect.isEmpty else { return }
-            var size = rect.size
-            if locked {
-                let ratio = CGFloat(value) / size[keyPath: path]
-                size = CGSize(width: (size.width * ratio).rounded(), height: (size.height * ratio).rounded())
-            }
-            size[keyPath: path] = CGFloat(value)
-            guard size.width <= bounds.width && size.height <= bounds.height else { return }
+        let label = path == \.width ? "Width in points" : "Height in points"
+        return TextField(label, value: Binding(get: { Int(rect.size[keyPath: path]) }, set: { value in
+            guard value >= 16, !rect.isEmpty, value != Int(rect.size[keyPath: path]) else { return }
+            let size = aspect.resizing(rect.size, path, to: CGFloat(value))
+            guard size.width >= 16, size.height >= 16, size.width <= bounds.width, size.height <= bounds.height else { return }
             rect = CGRect(x: min(rect.minX, bounds.width - size.width), y: min(rect.minY, bounds.height - size.height),
                           width: size.width, height: size.height)
-        }), formatter: NumberFormatter()).frame(width: 54).monospacedDigit()
+        }), formatter: NumberFormatter()).frame(width: 54).monospacedDigit().help(label)
     }
 }

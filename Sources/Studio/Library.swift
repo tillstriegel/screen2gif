@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreTransferable
 import Media
 
 struct Project: Identifiable, Codable, Equatable {
@@ -11,30 +12,79 @@ struct Project: Identifiable, Codable, Equatable {
     var timeline: Timeline
     var settings = ExportSettings()
     var lastExport: URL?
+    var exportInfo: SavedExport?
+    var pinned: Bool?
 
-    static var root: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("screen2gif/Library", isDirectory: true)
+    var isPinned: Bool { pinned == true }
+    var contentSize: CGSize { timeline.crop?.size ?? size }
+    var originalWidth: Int { Int(settings.originalSize(for: contentSize).width) }
+
+    static func libraryOrder(_ a: Project, _ b: Project) -> Bool {
+        a.isPinned != b.isPinned ? a.isPinned : a.created > b.created
     }
-    var directory: URL { Self.root.appendingPathComponent(id.uuidString) }
-    var movie: URL { directory.appendingPathComponent("Source.mov") }
-    var thumbnail: URL { directory.appendingPathComponent("Poster.jpg") }
-    var metadata: URL { directory.appendingPathComponent("Project.json") }
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || title.localizedStandardContains(query) || timeline.annotations.contains {
+            $0.kind == .caption && $0.text.localizedStandardContains(query)
+        }
+    }
+
+    static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("screen2gif/Library", isDirectory: true)
+
+    var directory: URL { Self.root.appendingPathComponent(id.uuidString, isDirectory: true) }
+    var movie: URL { directory.appendingPathComponent("Source.mov", isDirectory: false) }
+    var thumbnail: URL { directory.appendingPathComponent("Poster.jpg", isDirectory: false) }
+    var metadata: URL { directory.appendingPathComponent("Project.json", isDirectory: false) }
+
+    var fileForSharing: ExportFile? {
+        guard let lastExport, let exportInfo, exportInfo.matches(lastExport) else { return nil }
+        return ExportFile(url: lastExport, info: exportInfo)
+    }
+
+    var exportForSharing: URL? { fileForSharing?.url }
+
+    func dragExport() -> NSItemProvider {
+        let provider = NSItemProvider()
+        if let file = fileForSharing { provider.register(file) }
+        return provider
+    }
+
+    var previousExport: URL? {
+        guard let lastExport, lastExport.isFileURL,
+              ExportFormat(rawValue: lastExport.pathExtension.lowercased()) != nil,
+              FileManager.default.fileExists(atPath: lastExport.path) else { return nil }
+        return lastExport
+    }
+
+    mutating func recordExport(_ url: URL, bytes: Int, size: CGSize, selectionOnly: Bool,
+                               preview: PreviewSource? = nil) {
+        lastExport = url
+        exportInfo = SavedExport(url: url, bytes: bytes, size: size, selectionOnly: selectionOnly, preview: preview)
+    }
 
     static func loadAll() throws -> [Project] {
-        let manager = FileManager.default
-        try manager.createDirectory(at: root, withIntermediateDirectories: true)
-        let dirs = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        return dirs.compactMap { dir -> Project? in
-            guard let data = try? Data(contentsOf: dir.appendingPathComponent("Project.json")),
-                  let project = try? JSONDecoder().decode(Project.self, from: data),
-                  project.id.uuidString == dir.lastPathComponent, manager.fileExists(atPath: project.movie.path)
-            else { return nil }
-            return project
-        }.sorted { $0.created > $1.created }
+        try ProjectLibrary().projects
     }
 
-    static func create(from movie: URL, title: String) async throws -> Project {
+    /// Project source files contain a single video track. Check this before
+    /// accepting a movie from a project copy or rebuilding missing edits.
+    static func readSource(_ movie: URL) async throws -> (asset: AVURLAsset, size: CGSize, seconds: Double) {
+        let asset = AVURLAsset(url: movie, options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue
+        ])
+        let tracks = try await asset.load(.tracks)
+        guard tracks.count == 1, let track = tracks.first, track.mediaType == .video,
+              try await track.load(.isSelfContained), try await track.load(.preferredTransform).isIdentity else {
+            throw MediaError("This file is not a screen2gif source movie.")
+        }
+        let size = try await track.load(.naturalSize)
+        let seconds = try await track.load(.timeRange).duration.seconds
+        return (asset, size, seconds)
+    }
+
+    static func create(from movie: URL, title: String, presets: ExportPresets? = nil,
+                       clipStarts: [Double] = [], alreadyFramed: Bool = false) async throws -> Project {
         let asset = AVURLAsset(url: movie)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw MediaError("This file has no video track.")
@@ -45,29 +95,64 @@ struct Project: Identifiable, Codable, Equatable {
             throw MediaError("The video is empty.")
         }
         var project = Project(id: UUID(), title: title, created: Date(), size: size, seconds: seconds,
-                              timeline: Timeline(duration: seconds))
-        project.settings.width = min(960, Int(size.width))
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.maximumSize = CGSize(width: 360, height: 220)
-        let poster = try await generator.image(at: .zero).image
-        try FileManager.default.createDirectory(at: project.directory, withIntermediateDirectories: true)
-        try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])?
-            .write(to: project.thumbnail)
-        try project.save()
-        try FileManager.default.moveItem(at: movie, to: project.movie)
+                              timeline: Timeline(duration: seconds, clipStarts: clipStarts))
+        if let presets {
+            project.settings = await presets.initialSettings(for: size)
+        } else {
+            project.settings.width = min(project.settings.width, Int(size.width))
+        }
+        if alreadyFramed {
+            // Combined clips already include their original backgrounds.
+            project.settings.backdrop = nil
+            project.settings.width = min(project.settings.width, Int(size.width))
+        }
+        try await project.install(movie: movie, asset: asset)
         return project
     }
 
-    func save() throws {
-        try JSONEncoder().encode(self).write(to: metadata, options: .atomic)
+    func install(movie source: URL, asset: AVAsset) async throws {
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 360, height: 220)
+        let poster = try await generator.image(at: .zero).image
+        let jpeg = NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+        try Task.checkCancellation()
+        try install(poster: jpeg) {
+            try FileManager.default.moveItem(at: source, to: movie)
+        }
     }
-}
 
-func timecode(_ seconds: Double) -> String {
-    let ticks = Int((max(0, seconds) * 100).rounded())
-    return String(format: "%02d:%02d.%02d", ticks / 6000, ticks / 100 % 60, ticks % 100)
-}
+    func duplicate(title: String) throws -> Project {
+        let copy = Project(id: UUID(), title: title, created: Date(), size: size, seconds: seconds,
+                           timeline: timeline, settings: settings)
+        try copy.install(poster: try? Data(contentsOf: thumbnail)) {
+            try Task.checkCancellation()
+            try FileManager.default.copyItem(at: movie, to: copy.movie)
+            try Task.checkCancellation()
+        }
+        return copy
+    }
 
-extension Double {
-    var mediaTime: CMTime { CMTime(seconds: self, preferredTimescale: 60_000) }
+    private func install(poster: Data?, addSource: () throws -> Void) throws {
+        let files = FileManager.default
+        try files.createDirectory(at: Self.root, withIntermediateDirectories: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            try poster?.write(to: thumbnail)
+            try save()
+            // Move the original only after every other write succeeds.
+            try addSource()
+        } catch {
+            try? files.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    func save(backupEdits: Bool = true) throws {
+        let data = try JSONEncoder().encode(self)
+        try data.write(to: metadata, options: .atomic)
+        if backupEdits {
+            // A backup failure must not undo the successful save above.
+            try? data.write(to: directory.appendingPathComponent("Backup.json"), options: .atomic)
+        }
+    }
 }

@@ -17,6 +17,14 @@ struct Workspace: View {
                         .help("Record \(mode.rawValue.lowercased())")
                 }
                 Spacer()
+                if studio.recoveryCount > 0 {
+                    Button {
+                        studio.playback.pause()
+                        studio.recoveryOpen = true
+                    } label: {
+                        Label("Recover (\(studio.recoveryCount))", systemImage: "clock.arrow.circlepath")
+                    }.help("Review interrupted recordings and unavailable projects")
+                }
                 Toggle(isOn: $session.options.cursor) { Image(systemName: "cursorarrow") }
                     .toggleStyle(.button).help("Show pointer")
                 Toggle(isOn: $session.options.clicks) { Image(systemName: "cursorarrow.click.2") }
@@ -35,28 +43,52 @@ struct Workspace: View {
                     }
                     Editor(studio: studio, playback: studio.playback, project: project).frame(minWidth: 500)
                     Divider()
-                    Inspector(studio: studio, project: project)
+                    if studio.cropping {
+                        CropInspector(studio: studio, project: project)
+                    } else if studio.markup != nil {
+                        MarkupInspector(studio: studio, playback: studio.playback, project: project)
+                    } else {
+                        Inspector(studio: studio, project: project)
+                    }
                 }
             } else { Welcome(studio: studio) }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(!studio.available)
         .overlay {
-            if let status = studio.busy {
+            if let status = studio.busy, !studio.exportingProjects, studio.combination == nil {
                 ZStack {
                     Color.black.opacity(0.22)
-                    VStack(spacing: 16) {
-                        ProgressView().controlSize(.regular)
-                        Text(status).font(.headline)
-                        if studio.work != nil {
-                            Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
+                    WorkProgress(studio: studio, status: status)
+                        .padding(24)
+                        .background {
+                            RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor))
+                                .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
                         }
-                    }.padding(28).frame(minWidth: 230).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
             } else if dropping {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.studio, lineWidth: 4).padding(6)
                     .allowsHitTesting(false)
             }
+        }
+        .overlay(alignment: .top) {
+            if let notice = studio.exportNotice, studio.available {
+                HStack {
+                    Label(notice.message, systemImage: notice.icon)
+                    if let folder = notice.folder {
+                        Button("Show in Finder") { reveal(folder) }.buttonStyle(.link)
+                    }
+                }
+                .font(.callout.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .padding(.top, 58).allowsHitTesting(notice.folder != nil)
+            }
+        }
+        .task(id: studio.exportNotice) {
+            guard let notice = studio.exportNotice else { return }
+            try? await Task.sleep(for: .seconds(notice.folder == nil ? 2 : 6))
+            if !Task.isCancelled { studio.exportNotice = nil }
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard studio.available, urls.allSatisfy(\.isFileURL) else { return false }
@@ -64,14 +96,28 @@ struct Workspace: View {
             return true
         } isTargeted: { dropping = $0 }
         .sheet(item: $studio.preview) { file in GIFPreview(studio: studio, file: file) }
+        .sheet(item: $studio.captionDraft) { draft in CaptionEditor(studio: studio, draft: draft) }
+        .sheet(item: $studio.timeTool) { tool in
+            if tool == .hold { HoldFrameSheet(studio: studio) }
+            else { TimeEntrySheet(studio: studio, tool: tool) }
+        }
+        .sheet(item: $studio.pauseReview) { review in PauseSheet(studio: studio, review: review) }
+        .sheet(item: $studio.importReport) { report in ImportSummary(studio: studio, report: report) }
+        .sheet(isPresented: $studio.exportingProjects) { BatchExportSheet(studio: studio) }
+        .sheet(item: $studio.combination) { plan in CombineSheet(studio: studio, plan: plan) }
         .sheet(isPresented: $studio.settingsOpen) { Preferences(studio: studio, session: session) }
+        .sheet(isPresented: $studio.recoveryOpen) { LibraryRecovery(studio: studio) }
         .alert("screen2gif", isPresented: Binding(get: { studio.error != nil }, set: { if !$0 { studio.error = nil } })) {
             Button("OK") { studio.error = nil }
         } message: { Text(studio.error ?? "") }
-        .alert("Move this project to Trash?", isPresented: $studio.confirmTrash) {
-            Button("Move to Trash", role: .destructive) { studio.trash() }
+        .alert("Move project to Trash?", isPresented: Binding(
+            get: { studio.pendingRemoval != nil }, set: { if !$0 { studio.pendingRemoval = nil } }
+        ), presenting: studio.pendingRemoval) { request in
+            Button("Move to Trash", role: .destructive) { studio.trash(request) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This moves the local source and edits to Trash. Exported files stay in place.") }
+        } message: { request in
+            Text("This moves the recording and edits for “\(request.project.title)” to Trash. Exported files stay in place.")
+        }
         .frame(minWidth: 960, minHeight: 620)
     }
 }
@@ -84,7 +130,7 @@ struct Welcome: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
             VStack(spacing: 8) {
                 Text("Make your first GIF").font(.system(size: 28, weight: .bold))
-                Text("Record part of your screen or drop a video, GIF or image sequence here.")
+                Text("Record your screen, paste an image or drop media files here.")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
@@ -92,69 +138,43 @@ struct Welcome: View {
                     .buttonStyle(.borderedProminent).tint(.studio)
                 Button { studio.browse() } label: { Label("Import media…", systemImage: "folder") }
             }.controlSize(.large)
+            Button { studio.createSample() } label: {
+                Label("Try a sample project", systemImage: "play.rectangle")
+            }.buttonStyle(.link)
+                .help("Add an editable example to your library without recording your screen")
             Spacer()
-            Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import")
+            Text("⌘1  Area      ⌘2  Window      ⌘3  Display      ⌘O  Import      ⌘V  Paste")
                 .foregroundStyle(.secondary).font(.callout).padding(.bottom, 28)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-struct LibraryView: View {
+struct WorkProgress: View {
     @ObservedObject var studio: Studio
-    @State private var query = ""
-    @State private var renaming = false
-    @State private var name = ""
+    let status: MediaProgress
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Library").font(.headline)
-                Spacer()
-                Text("\(studio.projects.count)").foregroundStyle(.secondary).monospacedDigit()
-            }.padding(.horizontal, 16).frame(height: 48)
-            TextField("Search", text: $query).textFieldStyle(.roundedBorder).padding(.horizontal, 12)
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(studio.projects.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { item in
-                        Button { studio.select(item) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ZStack(alignment: .bottomTrailing) {
-                                    Color.stage
-                                    if let image = NSImage(contentsOf: item.thumbnail) {
-                                        Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
-                                    }
-                                    Text(timecode(item.timeline.duration)).font(.caption2.monospacedDigit())
-                                        .padding(4).background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 4))
-                                        .foregroundStyle(.white).padding(4)
-                                }.frame(height: 86).clipShape(RoundedRectangle(cornerRadius: 6))
-                                Text(item.title).lineLimit(1).truncationMode(.middle).font(.callout.weight(.medium))
-                            }.padding(8).contentShape(Rectangle())
-                                .background(studio.selected == item.id ? Color.studio.opacity(0.17) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 10))
-                        }.buttonStyle(.plain).draggable(item.lastExport ?? item.movie)
-                            .contextMenu {
-                                Button("Rename…") { studio.select(item); name = item.title; renaming = true }
-                                Button("Show source in Finder") { reveal(item.movie) }
-                                if let url = item.lastExport { Button("Show last export") { reveal(url) } }
-                                Divider()
-                                Button("Move to Trash…", role: .destructive) { studio.select(item); studio.confirmTrash = true }
-                            }
-                    }
-                }.padding(8)
+        VStack(spacing: 12) {
+            if let fraction = status.fraction {
+                HStack {
+                    Text(status.title).font(.headline)
+                    Spacer()
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+                ProgressView(value: fraction).tint(.studio)
+            } else {
+                ProgressView().controlSize(.regular)
+                Text(status.title).font(.headline)
             }
-            Divider()
-            HStack {
-                Button { if let project = studio.current { reveal(project.movie) } } label: { Image(systemName: "folder") }
-                    .help("Show source in Finder")
-                Spacer()
-                Button { studio.confirmTrash = true } label: { Image(systemName: "trash") }.help("Move project to Trash")
-            }.buttonStyle(.plain).padding(14)
-        }.frame(width: 184).background(.thinMaterial)
-            .alert("Rename project", isPresented: $renaming) {
-                TextField("Name", text: $name)
-                Button("Save") { studio.update { $0.title = name.replacingOccurrences(of: "/", with: "-") } }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Cancel", role: .cancel) {}
+            if let detail = status.detail {
+                Text(detail).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle)
             }
+            if studio.work?.isCancelled == false {
+                Button("Cancel") { studio.cancel() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .frame(width: 290)
     }
 }

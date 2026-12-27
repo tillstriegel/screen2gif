@@ -11,40 +11,55 @@ struct Editor: View {
     @ObservedObject var studio: Studio
     @ObservedObject var playback: Playback
     let project: Project
-    var visibleSize: CGSize { studio.cropping ? project.size : (project.timeline.crop?.size ?? project.size) }
+    @State private var zoom = PreviewZoom()
+    var viewport: CGRect {
+        let full = CGRect(origin: .zero, size: project.size)
+        return studio.cropping ? full : project.timeline.crop ?? full
+    }
+
+    private var focus: CGPoint {
+        let target = studio.cropping ? studio.cropRect : studio.selectedMark?.bounds ?? viewport
+        return CGPoint(x: target.midX, y: target.midY)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(project.title).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text("\(Int(visibleSize.width)) × \(Int(visibleSize.height))")
+                Text(viewport.size.pixelDimensions)
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize()
+                PreviewScaleMenu(zoom: $zoom, focus: focus, editing: studio.cropping || studio.markup != nil)
+                Button { studio.toggleMarkup() } label: {
+                    Label("Markup", systemImage: "pencil.tip.crop.circle").fixedSize()
+                }
+                .buttonStyle(.bordered).tint(studio.markup == nil ? nil : Color.studio)
+                .disabled(studio.cropping).help("Show or hide markup tools (⇧⌘A)")
+                .accessibilityAddTraits(studio.markup == nil ? [] : .isSelected)
                 Divider().frame(height: 15)
                 Button { studio.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(studio.cropping || studio.undoStack.isEmpty).help("Undo edit (⌘Z)")
                 Button { studio.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(studio.cropping || studio.redoStack.isEmpty).help("Redo edit (⇧⌘Z)")
             }.padding(.horizontal, 18).frame(height: 48).buttonStyle(.borderless)
-            ZStack {
-                Color.stage
-                MovieSurface(player: playback.player, size: project.size, crop: studio.cropping ? nil : project.timeline.crop)
-                    .overlay {
-                        if studio.cropping { CropOverlay(rect: $studio.cropRect, size: project.size) }
-                    }
-                    .aspectRatio(visibleSize, contentMode: .fit)
-                    .shadow(color: .black.opacity(0.35), radius: 12, y: 4).padding(18)
-            }.clipped()
+            PreviewStage(studio: studio, project: project, source: viewport, position: playback.position, zoom: $zoom)
             HStack(spacing: 14) {
-                Button { step(-1) } label: { Image(systemName: "backward.frame.fill") }
+                Button { playback.step(-1) } label: { Image(systemName: "backward.frame.fill") }
                     .accessibilityLabel("Previous frame").help("Previous frame (←)")
                 Button { playback.toggle() } label: {
                     Image(systemName: playback.playing ? "pause.fill" : "play.fill").font(.title3).frame(width: 22)
                 }.help("Play or pause (Space)")
-                Button { step(1) } label: { Image(systemName: "forward.frame.fill") }
+                Button { playback.step(1) } label: { Image(systemName: "forward.frame.fill") }
                     .accessibilityLabel("Next frame").help("Next frame (→)")
-                Text(timecode(playback.position)).fontWeight(.medium)
-                Text("/  " + timecode(project.timeline.duration)).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    let current = timecode(playback.position, milliseconds: true)
+                    Button(current) { studio.openTime(.playhead) }
+                        .fontWeight(.medium).buttonStyle(.link)
+                        .accessibilityLabel("Go to time").accessibilityValue(current)
+                        .help("Go to time (⌘G)")
+                    Text("/  " + timecode(project.timeline.duration, milliseconds: true)).foregroundStyle(.secondary)
+                }.fixedSize()
                 Spacer()
                 Button { playback.toggle(selectionOnly: true) } label: {
                     let title = playback.playingSelection ? "Pause selection" : "Play selection"
@@ -56,40 +71,82 @@ struct Editor: View {
                 }.help("Play selection (⇧Space)").disabled(full)
                 Toggle(isOn: $playback.loop) { Image(systemName: "repeat") }
                     .toggleStyle(.button).help("Loop preview")
+                Menu {
+                    Button("Select Current Frame") { playback.selectFrame() }
+                        .disabled(!playback.canSelectFrame)
+                    Button("Hold Current Frame…") { studio.openTime(.hold) }
+                        .disabled(!playback.canSelectFrame)
+                    Divider()
+                    Button("Copy Current Frame") { studio.exportFrame(to: .clipboard(.general)) }
+                    Button("Save Current Frame…") { studio.saveFrame() }
+                    Divider()
+                    Button("Export PNG Sequence…") { studio.exportPNGSequence() }.disabled(!studio.canExport)
+                } label: {
+                    Image(systemName: "camera")
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Current frame")
+                .help("Select or hold a frame, copy or save a PNG, or export a PNG sequence")
+                .disabled(!studio.canExportFrame)
+                Button { playback.toggleZoom() } label: {
+                    Image(systemName: playback.timelineWindow.zoomed ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass")
+                }
+                .disabled(!playback.timelineWindow.zoomed && !playback.timelineWindow.canZoomIn)
+                .help(playback.timelineWindow.zoomed ? "Fit timeline (Z)" : "Zoom into the selection or playhead (Z)")
+                .accessibilityLabel(playback.timelineWindow.zoomed ? "Fit timeline" : "Zoom timeline")
                 Button { studio.beginCrop() } label: { Label("Crop", systemImage: "crop") }
-                    .disabled(studio.cropping)
+                    .fixedSize().disabled(studio.cropping)
             }.monospacedDigit().buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 48)
             Divider()
             VStack(spacing: 12) {
-                if studio.cropping {
-                    CropControls(studio: studio)
-                } else {
+                if studio.markup != nil {
+                    MarkupTools(studio: studio).frame(height: 24)
+                } else if !studio.cropping {
                     GeometryReader { proxy in
-                        editBar.controlSize(proxy.size.width < 570 ? .small : .regular)
+                        editBar(compact: proxy.size.width < 635)
+                            .controlSize(proxy.size.width < 570 ? .small : .regular)
                     }.frame(height: 24)
                 }
                 VStack(spacing: 7) {
-                    if project.timeline.clips.count > 1 && !studio.cropping {
-                        ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection)
+                    if let mark = studio.selectedMark {
+                        MarkupTrack(studio: studio, mark: mark, window: playback.timelineWindow)
+                            .id(mark.id).padding(.horizontal, 6)
+                    } else if project.timeline.clips.count > 1 && !studio.cropping && studio.markup == nil {
+                        ClipStrip(studio: studio, timeline: project.timeline, selection: playback.selection,
+                                  window: playback.timelineWindow)
+                            .padding(.horizontal, 6)
+                    } else {
+                        TimelineRuler(playback: playback)
                             .padding(.horizontal, 6)
                     }
-                    Filmstrip(playback: playback, timeline: project.timeline)
+                    Filmstrip(playback: playback, timeline: project.timeline, sourceSize: project.size)
+                    if playback.timelineWindow.zoomed {
+                        TimelineOverview(playback: playback)
+                    }
                 }
                 HStack {
                     endpoint(start: true)
-                    Spacer()
+                    Spacer(minLength: 0)
                     if project.timeline.clips.count > 1 {
-                        Button("Select clip") { playback.selection = project.timeline.clipRange(at: playback.position) }
-                            .buttonStyle(.link).help("Select the clip under the playhead")
+                        Button("Select clip") {
+                            playback.pause()
+                            playback.selection = project.timeline.clipRange(at: playback.position)
+                        }
+                            .buttonStyle(.link).fixedSize().help("Select the clip under the playhead")
                     }
                     Button("Select all") { playback.selection = 0..<project.timeline.duration }
-                        .buttonStyle(.link).disabled(full)
-                    let duration = timecode(playback.selection.upperBound - playback.selection.lowerBound)
-                    ViewThatFits(in: .horizontal) {
-                        Text(duration + " selected").fixedSize()
-                        Text(duration).help("Selected duration")
+                        .buttonStyle(.link).fixedSize().disabled(full)
+                    let seconds = playback.selection.upperBound - playback.selection.lowerBound
+                    let duration = timecode(seconds, milliseconds: true)
+                    Button { studio.openTime(.selection) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text(duration + " selected").fixedSize()
+                            Text(duration).fixedSize()
+                        }
                     }
-                    Spacer()
+                    .buttonStyle(.link).foregroundStyle(.tint).help("Select range (⌘R)")
+                    .accessibilityLabel("Select range").accessibilityValue("\(duration) selected")
+                    Spacer(minLength: 0)
                     endpoint(start: false)
                 }.monospacedDigit().font(.caption).foregroundStyle(.secondary)
             }.padding(18)
@@ -98,42 +155,53 @@ struct Editor: View {
 
     private func endpoint(start: Bool) -> some View {
         HStack(spacing: 5) {
-            Button(start ? "In" : "Out") { playback.mark(playback.position, start: start) }
+            Button(start ? "In" : "Out") { playback.mark(start: start) }
                 .controlSize(.small).fixedSize()
                 .help(start ? "Set start at playhead (I)" : "Set end at playhead (O)")
             TextField("Seconds", value: Binding(get: {
                 start ? playback.selection.lowerBound : playback.selection.upperBound
             }, set: { playback.mark($0, start: start) }),
-                      format: .number.precision(.fractionLength(2)).grouping(.never))
-                .frame(width: 56).multilineTextAlignment(.trailing)
+                      format: .number.precision(.fractionLength(3)).grouping(.never))
+                .frame(width: project.timeline.duration >= 1000 ? 76 : 60)
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel(start ? "Start in seconds" : "End in seconds")
                 .help(start ? "Start in seconds" : "End in seconds")
             Text("s")
-        }
+        }.fixedSize()
     }
 
     var full: Bool { playback.selection == 0..<project.timeline.duration }
 
-    var editBar: some View {
+    private func editBar(compact: Bool) -> some View {
         HStack(spacing: 8) {
             Button { studio.split() } label: { Image(systemName: "rectangle.split.2x1") }
                 .accessibilityLabel("Split at playhead").help("Split at playhead (⌘B)")
                 .disabled(playback.position <= 0 || playback.position >= project.timeline.duration)
             Button { studio.edit(.cut) } label: { Label("Cut", systemImage: "scissors") }
-                .disabled(full).help("Remove the selection (Delete)")
+                .fixedSize().disabled(full).help("Remove the selection (Delete)")
             Button { studio.edit(.trim) } label: { Label("Trim", systemImage: "timeline.selection") }
-                .disabled(full).help("Keep only the selection")
+                .fixedSize().disabled(full).help("Keep only the selection")
             Button { studio.edit(.duplicate) } label: { Image(systemName: "plus.square.on.square") }
                 .accessibilityLabel("Duplicate selection").help("Duplicate selection")
             Menu {
                 Button("Move to start") { studio.edit(.moveToStart) }
                 Button("Move to end") { studio.edit(.moveToEnd) }
-                Button("Move to playhead") { studio.edit(.move(to: playback.position)) }
+                Button("Move to playhead") {
+                    playback.pause()
+                    studio.edit(.move(to: playback.position))
+                }
                     .disabled(playback.selection.contains(playback.position))
             } label: { Label("Move", systemImage: "arrow.left.arrow.right") }
                 .fixedSize().disabled(full)
+            Button { studio.findPauses() } label: {
+                if compact { Image(systemName: "timer") }
+                else { Label("Pauses…", systemImage: "timer") }
+            }
+            .accessibilityLabel("Shorten pauses").disabled(!studio.canFindPauses)
+            .help("Review pauses in a selection of at least two seconds (⇧⌘P)")
             Spacer()
             Menu {
-                ForEach([0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16], id: \.self) { rate in
+                ForEach(Clip.speedOptions, id: \.self) { rate in
                     Button("\(rate.formatted())×") { studio.edit(.speed(rate)) }
                 }
             } label: { Label(speedLabel, systemImage: "speedometer") }.fixedSize()
@@ -143,78 +211,8 @@ struct Editor: View {
 
     private var speedLabel: String {
         let rates = Set(project.timeline.slice(playback.selection).map(\.rate))
-        return rates.count == 1 ? "Speed  \(rates.first!.formatted())×" : "Speed  Mixed"
+        guard rates.count == 1, let rate = rates.first else { return "Speed  Mixed" }
+        return Clip.speedOptions.contains(rate) ? "Speed  \(rate.formatted())×" : "Speed  Custom"
     }
 
-    private func step(_ direction: Double) {
-        playback.pause()
-        playback.seek(playback.position + direction / 30)
-    }
-}
-
-struct Filmstrip: View {
-    @ObservedObject var playback: Playback
-    let timeline: Timeline
-    enum DragMode { case start, end, range }
-    @State private var mode: DragMode?
-    private var seconds: Double { timeline.duration }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let left = width * playback.selection.lowerBound / seconds
-            let right = width * playback.selection.upperBound / seconds
-            ZStack(alignment: .leading) {
-                HStack(spacing: 0) {
-                    ForEach(0..<14, id: \.self) { i in
-                        ZStack {
-                            Color.stage
-                            if i < playback.frames.count {
-                                Image(nsImage: playback.frames[i]).resizable().scaledToFill()
-                            }
-                        }.frame(width: width / 14, height: 60).clipped()
-                    }
-                }.clipShape(RoundedRectangle(cornerRadius: 7))
-                Color.black.opacity(0.65).frame(width: left)
-                Color.black.opacity(0.65).frame(width: max(0, width - right)).offset(x: right)
-                let ranges = timeline.clipRanges
-                ForEach(ranges.indices.dropFirst(), id: \.self) { i in
-                    Rectangle().fill(.orange).frame(width: 2).offset(x: ranges[i].lowerBound / seconds * width)
-                }
-                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.selectionMint, lineWidth: 3)
-                    .frame(width: max(0, right - left)).offset(x: left)
-                Rectangle().fill(.white).frame(width: 2, height: 68)
-                    .overlay(alignment: .top) { Circle().fill(.white).frame(width: 9).offset(y: -2) }
-                    .shadow(radius: 2).offset(x: playback.position / seconds * width - 1)
-                handle.offset(x: left - 7)
-                handle.offset(x: right - 7)
-            }.frame(width: width, height: 60)
-                .overlay {
-                    DragSurface(cursor: .pointingHand, changed: { drag in
-                        let x = drag.startLocation.x
-                        if mode == nil {
-                            let a = abs(x - left), b = abs(x - right)
-                            mode = min(a, b) <= 10 ? (a < b ? .start : .end) : .range
-                        }
-                        let time = min(seconds, max(0, drag.location.x / width * seconds))
-                        if mode == .range {
-                            playback.pause()
-                            playback.seek(time)
-                            let anchor = min(seconds, max(0, x / width * seconds))
-                            if abs(drag.translation.width) > 3, abs(time - anchor) > 0.00001 {
-                                playback.selection = min(time, anchor)..<max(time, anchor)
-                            }
-                        } else {
-                            playback.mark(time, start: mode == .start)
-                        }
-                    }, ended: { _ in mode = nil })
-                }
-        }.frame(height: 60).padding(.horizontal, 6)
-            .help("Click to seek. Drag across frames or move the green handles to select a range.")
-    }
-
-    private var handle: some View {
-        RoundedRectangle(cornerRadius: 5).fill(Color.selectionMint).frame(width: 14, height: 60)
-            .overlay { Capsule().fill(Color.stage).frame(width: 2, height: 18) }
-    }
 }

@@ -1,6 +1,5 @@
 import SwiftUI
 import Media
-import UniformTypeIdentifiers
 
 @MainActor
 final class Studio: ObservableObject {
@@ -12,59 +11,111 @@ final class Studio: ObservableObject {
         let selection: Range<Double>
         let selectionOnly: Bool
         let width: Int
+        let selectedMark: UUID?
+        let window: TimelineWindow
     }
     @Published private(set) var undoStack: [EditState] = []
     @Published private(set) var redoStack: [EditState] = []
+    private struct EditingSession {
+        let position: EditorPosition
+        let undo: [EditState]
+        let redo: [EditState]
+    }
+    private var sessions: [UUID: EditingSession] = [:]
     @Published var error: String?
-    @Published var busy: String?
+    @Published var busy: MediaProgress?
+    @Published var exportNotice: ExportNotice?
     @Published var cropping = false
-    @Published var cropRect = CGRect.zero
-    @Published var exported: ExportResult?
+    @Published var cropFit: CropFit?
+    @Published var cropRect = CGRect.zero {
+        didSet { if cropFit != nil { cropFit = nil } }
+    }
+    @Published var cropAspect = FrameAspect.free {
+        didSet { if cropFit != nil { cropFit = nil } }
+    }
+    @Published var markup: MarkupSession?
+    @Published var captionDraft: CaptionDraft?
+    @Published var timeTool: TimeTool?
+    @Published var pauseReview: PauseReview?
     @Published var preview: PreviewFile? {
         didSet {
             // AppKit can retain the sheet after dismissal. Discard its draft now.
             if oldValue?.url != preview?.url { oldValue?.draft?.discard() }
         }
     }
+    @Published var importReport: ImportReport?
+    @Published var exportingProjects = false
+    @Published var combination: CombinedProject?
     @Published var selectionOnly = false
     @Published var preferBuiltIn = UserDefaults.standard.bool(forKey: "preferBuiltIn") {
         didSet { UserDefaults.standard.set(preferBuiltIn, forKey: "preferBuiltIn") }
     }
     var mediaEngine: MediaEngine { preferBuiltIn ? .builtIn : .preferred }
     @Published var showLibrary = true
+    @Published var focusLibrarySearch = false
     @Published var settingsOpen = false
-    @Published var confirmTrash = false
+    @Published var pendingRemoval: ProjectRemoval?
+    @Published var recoveryOpen = false {
+        didSet { if !recoveryOpen { recordingProblem = nil } }
+    }
+    @Published private(set) var recordingProblem: String?
+    @Published private(set) var recordings: [RecordingDraft] = []
+    @Published private(set) var unavailableProjects: [UnavailableProject] = []
+    var recoveryCount: Int { recordings.count + unavailableProjects.count }
     @Published var imageFPS = UserDefaults.standard.integer(forKey: "imageFPS") {
         didSet { UserDefaults.standard.set(imageFPS, forKey: "imageFPS") }
     }
     private let shortcuts = Shortcuts()
     @Published private(set) var globalKeys = false
-    func setGlobalKeys(_ enabled: Bool) {
+    @Published private(set) var bindings = ShortcutBindings.load()
+    @Published var shortcutIssue: String?
+
+    func setGlobalKeys(_ enabled: Bool) { setShortcuts(bindings, enabled: enabled) }
+
+    func setShortcuts(_ proposed: ShortcutBindings, enabled: Bool) {
         do {
-            if enabled { try shortcuts.enable(for: capture) }
+            let active = try proposed.active()
+            guard !enabled || !active.isEmpty else { throw MediaError("Choose at least one shortcut first.") }
+            let data = try JSONEncoder().encode(proposed)
+            if enabled { try shortcuts.enable(for: capture, bindings: proposed) }
             else { shortcuts.disable() }
+            bindings = proposed
             globalKeys = enabled
+            shortcutIssue = nil
+            UserDefaults.standard.set(data, forKey: "captureShortcuts")
         } catch {
-            globalKeys = false
-            report(error)
+            if settingsOpen { shortcutIssue = error.localizedDescription }
+            else { report(error) }
         }
         UserDefaults.standard.set(globalKeys, forKey: "globalKeys")
     }
 
     let playback = Playback()
+    let presets = ExportPresets()
     let capture = CaptureSession()
     weak var window: NSWindow?
     var work: Task<Void, Never>?
-    var current: Project? { projects.first { $0.id == selected } }
-    var available: Bool { busy == nil && preview == nil && capture.phase == .idle && !settingsOpen && !confirmTrash }
+    var current: Project? {
+        guard let selected else { return nil }
+        return projects.first { $0.id == selected }
+    }
+    var available: Bool {
+        busy == nil && preview == nil && captionDraft == nil && capture.phase == .idle &&
+            pauseReview == nil && importReport == nil && !exportingProjects && combination == nil &&
+            timeTool == nil && !settingsOpen && pendingRemoval == nil && !recoveryOpen
+    }
 
     init() {
-        if imageFPS == 0 { imageFPS = 10 }
+        if !ExportPresets.imageRates.contains(imageFPS) { imageFPS = 10 }
         capture.studio = self
         if UserDefaults.standard.bool(forKey: "globalKeys") { setGlobalKeys(true) }
         do {
-            projects = try Project.loadAll()
-            select(projects.first)
+            let library = try ProjectLibrary()
+            projects = library.projects
+            unavailableProjects = library.unavailable
+            let last = UserDefaults.standard.string(forKey: "lastProject")
+            select(projects.first { $0.id.uuidString == last } ?? projects.first)
+            recordings = try RecordingDraft.unfinished()
         } catch { report(error) }
     }
 
@@ -76,27 +127,53 @@ final class Studio: ObservableObject {
 
     func report(_ problem: Error) { error = problem.localizedDescription }
 
+    private var editorPosition: EditorPosition {
+        EditorPosition(playhead: playback.position, selection: playback.selection,
+                       selectionOnly: selectionOnly, window: playback.timelineWindow)
+    }
+
+    func rememberPosition() {
+        guard let current else { return }
+        // A missing bookmark must never prevent a switch or a quit.
+        try? editorPosition.save(for: current)
+    }
+
     func select(_ project: Project?) {
         guard selected != project?.id else { return }
+        playback.pause()
+        rememberPosition()
+        if project == nil {
+            sessions.removeAll()
+        } else if let current {
+            sessions[current.id] = EditingSession(position: editorPosition, undo: undoStack, redo: redoStack)
+        }
         selected = project?.id
-        selectionOnly = false
-        undoStack = []
-        redoStack = []
+        exportNotice = nil
+        UserDefaults.standard.set(selected?.uuidString, forKey: "lastProject")
+        let session = selected.flatMap { sessions.removeValue(forKey: $0) }
+        let position = session?.position ?? current.flatMap(EditorPosition.load)
+        selectionOnly = position?.selectionOnly ?? false
+        undoStack = session?.undo ?? []
+        redoStack = session?.redo ?? []
         cropping = false
-        exported = nil
-        playback.load(project, failed: report)
+        markup = nil
+        playback.load(current, at: position?.playhead ?? 0, window: position?.window, failed: report)
+        if let position { playback.selection = position.selection }
     }
 
     @discardableResult
-    func update(_ change: (inout Project) -> Void) -> Bool {
-        guard let index = projects.firstIndex(where: { $0.id == selected }) else { return false }
+    func update(id: UUID? = nil, _ change: (inout Project) -> Void) -> Bool {
+        guard let id = id ?? selected, let index = projects.firstIndex(where: { $0.id == id }) else { return false }
         var project = projects[index]
         change(&project)
         guard project != projects[index] else { return false }
+        let changedPicture = project.timeline != projects[index].timeline ||
+            project.settings.backdrop != projects[index].settings.backdrop ||
+            project.settings.direction != projects[index].settings.direction
+        if changedPicture { project.exportInfo = nil }
         do {
-            try project.save()
+            try project.save(backupEdits: changedPicture || project.title != projects[index].title)
             projects[index] = project
-            exported = nil
             return true
         } catch {
             report(error)
@@ -107,11 +184,13 @@ final class Studio: ObservableObject {
     private var editState: EditState? {
         guard let project = current else { return nil }
         return EditState(timeline: project.timeline, position: playback.position, selection: playback.selection,
-                         selectionOnly: selectionOnly, width: project.settings.width)
+                         selectionOnly: selectionOnly, width: project.settings.width, selectedMark: markup?.selected,
+                         window: playback.timelineWindow)
     }
 
     func split() {
         guard var timeline = current?.timeline else { return }
+        playback.pause()
         let point = playback.position
         timeline.split(at: point)
         replace(timeline, at: point, selection: timeline.clipRange(at: point))
@@ -129,26 +208,51 @@ final class Studio: ObservableObject {
         replace(timeline, at: range?.lowerBound ?? playback.selection.lowerBound, selection: range)
     }
 
-    func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil) {
+    func holdFrame(adding seconds: Double) {
+        guard canExportFrame, var timeline = current?.timeline else { return }
+        guard let frame = playback.currentFrame,
+              let held = timeline.holdFrame(frame, at: playback.position, adding: seconds) else {
+            error = "This frame is too short to hold. Try another frame."
+            return
+        }
+        replace(timeline, at: held.lowerBound, selection: held)
+    }
+
+    func replace(_ timeline: Timeline, at time: Double = 0, selection: Range<Double>? = nil,
+                 extendingLastEdit: Bool = false) {
         guard let old = editState, old.timeline != timeline else { return }
         let state = EditState(timeline: timeline, position: time, selection: selection ?? 0..<timeline.duration,
-                              selectionOnly: selection != nil && selectionOnly, width: old.width)
+                              selectionOnly: selection != nil && selectionOnly, width: old.width,
+                              selectedMark: old.selectedMark,
+                              window: old.window.afterEdit(duration: timeline.duration, playhead: time))
         guard restore(state) else { return }
-        undoStack.append(old)
+        if !extendingLastEdit || undoStack.isEmpty { undoStack.append(old) }
         redoStack.removeAll()
     }
 
     private func restore(_ state: EditState) -> Bool {
+        let old = current?.timeline
         let saved = update { project in
             if project.timeline.crop != state.timeline.crop {
-                let width = Int(state.timeline.crop?.width ?? project.size.width)
-                project.settings.width = min(state.width, width)
+                let source = state.timeline.crop?.size ?? project.size
+                project.settings.width = min(state.width, Int(project.settings.originalSize(for: source).width))
             }
             project.timeline = state.timeline
         }
         guard saved else { return false }
         cropping = false
-        playback.load(current, at: state.position, failed: report)
+        if old?.clips == state.timeline.clips && old?.crop == state.timeline.crop {
+            // A markup change does not replace the movie under the playhead.
+            playback.pause()
+            playback.show(state.window)
+            if playback.position != state.position { playback.seek(state.position, reveal: false) }
+        } else {
+            playback.load(current, at: state.position, window: state.window, failed: report)
+        }
+        if markup != nil {
+            let selected = state.timeline.annotations.first { $0.id == state.selectedMark }
+            markup = MarkupSession(tool: nil, color: selected?.color ?? .black, selected: selected?.id)
+        }
         playback.selection = state.selection
         selectionOnly = state.selectionOnly
         return true
@@ -168,7 +272,9 @@ final class Studio: ObservableObject {
 
     func beginCrop() {
         guard let project = current else { return }
+        markup = nil
         playback.pause()
+        cropAspect = .free
         cropRect = project.timeline.crop ?? CGRect(origin: .zero, size: project.size)
         cropping = true
     }
@@ -186,84 +292,120 @@ final class Studio: ObservableObject {
         replace(timeline, at: playback.position, selection: playback.selection)
     }
 
-    func trash() {
-        guard let project = current else { return }
+    func findProject() {
+        guard available, current != nil else { return }
+        playback.pause()
+        showLibrary = true
+        focusLibrarySearch = true
+    }
+
+    func trash(_ request: ProjectRemoval, move: (URL) throws -> Void = {
+        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+    }) {
+        let project = request.project
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
         do {
-            try FileManager.default.trashItem(at: project.directory, resultingItemURL: nil)
-            projects.removeAll { $0.id == project.id }
-            select(projects.first)
+            try move(project.directory)
+            projects.remove(at: index)
+            sessions.removeValue(forKey: project.id)
+            if selected == project.id {
+                let neighbor = projects.first { $0.id == request.next }
+                select(neighbor ?? projects.dropFirst(index).first ?? projects.last)
+            }
         } catch { report(error) }
     }
 
-    func browse() {
+    func togglePin(_ project: Project) {
         guard available else { return }
-        show()
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .image, .mpeg4Movie, .quickTimeMovie]
-        panel.allowsMultipleSelection = true
-        panel.message = "Choose videos, GIFs or a sequence of still images."
-        if panel.runModal() == .OK { importFiles(panel.urls) }
+        if update(id: project.id, { $0.pinned = !$0.isPinned }) { projects.sort(by: Project.libraryOrder) }
     }
 
-    func importFiles(_ files: [URL]) {
-        guard available, let first = files.first else { return }
-        show()
-        playback.pause()
-        busy = "Importing media"
-        let fps = imageFPS
-        let engine = mediaEngine
-        let videos = files.allSatisfy { url in
-            UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true ||
-                url.pathExtension.lowercased() == "gif"
+    func unusedTitle(_ base: String) -> String {
+        var title = base
+        var number = 2
+        while projects.contains(where: { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }) {
+            title = "\(base) \(number)"
+            number += 1
         }
-        let groups = videos ? files.map { [$0] } : [files]
+        return title
+    }
+
+    func duplicateProject(_ project: Project) {
+        guard available, !cropping else { return }
+        playback.pause()
+        busy = MediaProgress("Duplicating project")
+        let title = unusedTitle(project.title + " copy")
         work = Task.detached {
             do {
-                for (index, group) in groups.enumerated() {
-                    try Task.checkCancellation()
-                    let url = await Self.tempMovie()
-                    defer { try? FileManager.default.removeItem(at: url) }
-                    if groups.count > 1 {
-                        await self.importProgress(index + 1, total: groups.count)
-                    }
-                    try await ImportMedia.convert(group, to: url, imageFPS: fps, engine: engine)
-                    try Task.checkCancellation()
-                    let title = group.count > 1 ? "Image sequence" :
-                        (group.first ?? first).deletingPathExtension().lastPathComponent
-                    let project = try await Project.create(from: url, title: title)
-                    await self.insert(project)
-                }
+                let copy = try project.duplicate(title: title)
+                await self.insert(copy)
                 await self.complete()
             } catch { await self.complete(error) }
         }
     }
 
-    private func importProgress(_ index: Int, total: Int) {
-        busy = "Importing movie \(index) of \(total)"
-    }
-
-    private func insert(_ project: Project) {
-        projects.insert(project, at: 0)
+    func insert(_ project: Project) {
+        projects.append(project)
+        projects.sort(by: Project.libraryOrder)
         select(project)
     }
 
-    static func tempMovie() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mov")
+    func offerRecovery(_ draft: RecordingDraft, after problem: Error) {
+        guard draft.details != nil else { report(problem); return }
+        if !recordings.contains(where: { $0.id == draft.id }) { recordings.insert(draft, at: 0) }
+        let error = problem as NSError
+        recordingProblem = [error.localizedDescription, error.localizedRecoverySuggestion]
+            .compactMap { $0 }.joined(separator: "\n")
+        recoveryOpen = true
     }
 
-    func addMovie(_ url: URL, title: String) async {
-        busy = "Preparing preview"
-        do {
-            let project = try await Project.create(from: url, title: title)
-            insert(project)
-            complete()
-        } catch {
-            complete()
-            self.error = "\(error.localizedDescription)\nSource file: \(url.path)"
+    func addRecording(_ draft: RecordingDraft, recovered: Bool = false) async throws {
+        busy = MediaProgress("Preparing preview")
+        defer { busy = nil }
+        let project = try await draft.makeProject(recovered: recovered, presets: presets)
+        insert(project)
+        recordings.removeAll { $0.id == draft.id }
+        recoveryOpen = false
+    }
+
+    func trashRecording(_ draft: RecordingDraft) throws {
+        try draft.moveToTrash()
+        recordings.removeAll { $0.id == draft.id }
+        if recoveryCount == 0 { recoveryOpen = false }
+    }
+
+    func restoreProject(_ item: UnavailableProject) async throws {
+        guard busy == nil else { return }
+        busy = MediaProgress("Restoring project")
+        defer { busy = nil }
+        let project = try await item.restore()
+        unavailableProjects.removeAll { $0.id == item.id }
+        insert(project)
+        recoveryOpen = false
+    }
+
+    /// Keep only the most recent update. A fast encoder can report more
+    /// frames than the UI can draw, particularly on a long still screen.
+    func withProgress<T>(_ perform: (@escaping @Sendable (MediaProgress) -> Void) async throws -> T) async rethrows -> T {
+        let updates = AsyncStream<MediaProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let display = Task {
+            for await status in updates.stream {
+                guard !Task.isCancelled, work?.isCancelled == false else { return }
+                busy = status
+            }
         }
+        defer {
+            updates.continuation.finish()
+            display.cancel()
+        }
+        return try await perform { updates.continuation.yield($0) }
     }
 
-    func cancel() { work?.cancel() }
+    func cancel() {
+        guard let work else { return }
+        work.cancel()
+        busy = MediaProgress("Cancelling…")
+    }
 
     func complete(_ problem: Error? = nil) {
         busy = nil

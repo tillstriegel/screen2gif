@@ -1,8 +1,14 @@
 # screen2gif
 
-Record a screen area, window, or display on macOS and turn it into a GIF. Cut out pauses, drag clips into order, and preview the compressed animation before you save it. Everything stays on your Mac.
+Record an area, a window, or a display on your Mac. Cut pauses, point out each step, and check the compressed GIF before you share it. Recording and editing work offline.
 
-![The screen2gif editor with three clips and a selection set to double speed](docs/screenshots/editor.png)
+![An animated postcard editor switches to dusk, adds a title, and saves the result. Three timed captions explain the steps.](docs/alpine-lake.gif)
+
+## Try a six-second edit
+
+1. Choose **Help → New Sample Project**. The app creates the Alpine Lake project shown above. You can try it without screen recording permission.
+2. Click **Markup**, then select **Choose Dusk** in the list. Edit the caption or drag the ends of its bar above the filmstrip to change when it appears.
+3. Press **⌘P** to preview the encoded GIF. Pause and drag the **Compare** divider to check the lettering. Choose **Copy GIF**, drag the title to another app, or click **Save GIF**.
 
 ## Build and run
 
@@ -15,14 +21,12 @@ cd screen2gif
 open dist/screen2gif.app
 ```
 
-The app can record, import, and export with the tools built into macOS. For more import formats and manual GIF palette and dithering controls, install FFmpeg with `brew install ffmpeg`. The app uses FFmpeg when available. Change this in **Settings → Media processing**.
+GIF, animated PNG, still PNG, numbered PNG sequences, and silent MP4 export work with macOS alone. Install FFmpeg with `brew install ffmpeg` for WebP export, manual GIF palette and dithering controls, and additional import formats. If FFmpeg is installed, the app selects it by default. Change this in **Settings → Media → Media processing**.
 
-## Make a GIF
+## Make your own recording
 
-1. Press **⌘1** and drag to select an area. Click **Record** and allow screen recording when macOS asks. You can also drop a movie, GIF, or image sequence into the editor.
-2. Stop the recording. Drag across the timeline to select a range. Use **⇧Space** to play it. Choose **Selection** under **Export range** to export just that part and keep the rest of the recording.
-3. Press **⌘P** to preview the encoded GIF. Check its size, step through frames, then choose **Copy GIF** or **Save GIF**. Press **⌘E** to skip the preview and save directly.
+- Press **⌘1** and drag to select an area. Click **Record** and allow screen recording when macOS asks. You can also import files with **⌘O** or paste a screenshot with **⌘V**.
+- Press the scissors button during recording to mark a new clip. Stop to edit. Drag across the filmstrip and press **⇧Space** to play only that part. Choose **Selection** under **Export range** to keep the rest of the recording out of the GIF.
+- Use **Cover** to hide private details and check the result in Preview. **Save Project Copy** includes the full original, even the parts you cut, cropped, or covered. Share the exported animation if you only want people to see the result.
 
-![GIF preview with frame controls, file size, dimensions, and copy and save buttons](docs/screenshots/preview.png)
-
-[Recording options, editing shortcuts, presets, and local storage](docs/guide.md)
+Open the [user guide](docs/guide.md) for recording controls, precise edits, file sizes, batch export, and recovery. Press **⌘K** in the app to find a shortcut.
