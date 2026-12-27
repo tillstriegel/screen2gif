@@ -1,12 +1,24 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<!-- sparkle-sign-warning:
 IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
---><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
-  <channel>
-    <title>screen2gif Updates</title>
-    <link>https://github.com/tillstriegel/screen2gif/releases</link>
-    <sparkle:bundleIdentifier>com.tillstriegel.screen2gif</sparkle:bundleIdentifier>
-  </channel>
-</rss><!-- sparkle-signatures:
-edSignature: x0VJ2/sOz4t3xMsE+QjSSVc+SloLaSejgou9WnpNb16DJp2Po1I99caSfsbv0DNYp2dd+ZuoZT6iA/o3C4zNDg==
-length: 602
+-->
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>screen2gif Updates</title>
+        <link>https://github.com/tillstriegel/screen2gif/releases</link>
+        <sparkle:bundleIdentifier>com.tillstriegel.screen2gif</sparkle:bundleIdentifier>
+        <item>
+            <title>1.2.0</title>
+            <pubDate>Sun, 27 Dec 2026 14:49:05 +0100</pubDate>
+            <sparkle:version>4</sparkle:version>
+            <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/tillstriegel/screen2gif/releases/download/v1.2.0/screen2gif-mac-arm64.zip" length="4025391" type="application/octet-stream" sparkle:edSignature="AwGAJ5iEzh9o8MMgB2vVnOWt4IYOmpdpjevCqQRWBhPYgP99r3Y2hruGYeSbhs+Fz7/NOz7kGGTvkQOsHasIBg=="/>
+        </item>
+    </channel>
+</rss>
+<!-- sparkle-signatures:
+edSignature: c91pbDDGDhN/X8pIPHL6l0zusbkzT8xLp3MPVkO9u8M36F1+9KK/R6wNpezbeikrsUPVo2bNxzPuRyAiVrc6AQ==
+length: 1313
 -->
