@@ -6,9 +6,9 @@ Try **Help → New Sample Project** to edit the [Alpine Lake example](alpine-lak
 
 ## Record
 
-1. Choose **Area** (⌘1), **Window** (⌘2), or **Display** (⌘3). Allow screen recording in **System Settings → Privacy & Security → Screen & System Audio Recording**. Reopen the app if macOS asks.
+1. If screen recording access is not yet granted, open **Help → Screen Recording Setup…** or choose a recording mode. Open **System Settings → Privacy & Security → Screen & System Audio Recording**, drag the screen2gif icon from the floating guide into the list (or use **+** and select screen2gif in Applications), and turn on the switch. Reopen if macOS asks. Return to screen2gif and check access before choosing **Area** (⌘1), **Window** (⌘2), or **Display** (⌘3). Granting access does not start a recording.
 2. For an area, drag on one display. Hold Shift to draw a square. For a window or display, click the target. Option-click a window to turn its bounds into an adjustable area.
-3. In area mode, click **Record** or press Return. Escape closes the picker. While waiting for screen access, choose **Cancel Selection** from the menu bar or press a global capture shortcut again.
+3. In area mode, click **Record** or press Return. Escape closes the picker. If permission is missing when you start recording or choose a window, the picker closes and opens the setup guide.
 4. Use the floating controls or the menu bar to pause, resume, or stop. Stop opens the editor. Closing the editor leaves screen2gif in the menu bar. Press **⌘Q** to quit.
 
 ### Reuse an area

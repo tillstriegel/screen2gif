@@ -21,6 +21,9 @@ build=$(value CFBundleVersion)
 [[ "$(value SURequireSignedFeed)" == true && "$(value SUVerifyUpdateBeforeExtraction)" == true && "$(value SURequireFeedBundleIdentifier)" == true ]]
 [[ "$(lipo -archs "$app/Contents/MacOS/screen2gif")" == arm64 ]]
 codesign --verify --deep --strict "$app"
+# Public update archives must already be Developer ID signed and notarized.
+xcrun stapler validate "$app"
+spctl --assess --type execute --verbose=2 "$app"
 # Reject a stale or same-build release, even if the user supplies a valid old bundle.
 python3 - "$build" <<'PYCODE'
 import sys, xml.etree.ElementTree as ET
