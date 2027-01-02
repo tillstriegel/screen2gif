@@ -8,6 +8,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <link>https://github.com/tillstriegel/screen2gif/releases</link>
         <sparkle:bundleIdentifier>com.tillstriegel.screen2gif</sparkle:bundleIdentifier>
         <item>
+            <title>1.3.0</title>
+            <pubDate>Sat, 02 Jan 2027 07:31:12 +0100</pubDate>
+            <sparkle:version>5</sparkle:version>
+            <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/tillstriegel/screen2gif/releases/download/v1.3.0/screen2gif-mac-arm64.zip" length="4197777" type="application/octet-stream" sparkle:edSignature="7A9DN1rmq6oVdK7xB7BnxUDdQ9wwYF6pK+UdtWglT496ZWa8MjxBn14xIJjJAMr1UTdSS3jTrZKBFjiufdMYDQ=="/>
+        </item>
+        <item>
             <title>1.2.0</title>
             <pubDate>Sun, 27 Dec 2026 14:49:05 +0100</pubDate>
             <sparkle:version>4</sparkle:version>
@@ -19,6 +28,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: c91pbDDGDhN/X8pIPHL6l0zusbkzT8xLp3MPVkO9u8M36F1+9KK/R6wNpezbeikrsUPVo2bNxzPuRyAiVrc6AQ==
-length: 1313
+edSignature: AskNd4MCOJNx4LFRBdWfR5MH3XvG59HsQAblv6S2YHpgUtAI8CQgRDsDAApsd4wRx3oh6U3MeyZeKNlg6VSjDg==
+length: 2005
 -->
