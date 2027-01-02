@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private lazy var studio = Studio()
     private var window: NSWindow!
     private var guide: GuidePanel?
+    private let onboarding = RecordingOnboarding()
     private var status: NSStatusItem!
     private var phaseObserver: AnyCancellable?
     private let tray = NSMenu()
@@ -53,13 +54,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         window.center()
         window.setFrameAutosaveName("StudioWindow")
         studio.window = window
+        session.permissionRequired = { [weak self] in self?.showRecordingSetup() }
         NSApp.mainMenu = mainMenu()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         tray.delegate = self
         status.menu = tray
         if let button = status.button { _ = MenuDrop(button: button, studio: studio) }
         phaseObserver = session.$phase.sink { [weak self] phase in
-            if phase != .idle { self?.guide?.orderOut(nil) }
+            if phase != .idle { self?.guide?.orderOut(nil); self?.onboarding.dismiss() }
             let symbol = phase == .idle ? "rectangle.dashed.badge.record" :
                 (phase == .paused ? "pause.circle.fill" : "record.circle.fill")
             let description = phase == .paused ? "screen2gif paused" : "screen2gif"
@@ -128,12 +130,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return nil
         }
         studio.show()
-        if !pendingFiles.isEmpty { studio.importFiles(pendingFiles); pendingFiles = [] }
+        let hasFiles = !pendingFiles.isEmpty
+        if RecordingOnboarding.shouldWelcome(seen: UserDefaults.standard.bool(forKey: "recordingOnboardingShown"),
+            allowed: CGPreflightScreenCaptureAccess(), hasProjects: !studio.projects.isEmpty, openingFiles: hasFiles) {
+            showOnboarding()
+        }
+        UserDefaults.standard.set(true, forKey: "recordingOnboardingShown")
+        if hasFiles { studio.importFiles(pendingFiles); pendingFiles = [] }
     }
 
     func windowWillClose(_ notification: Notification) {
         studio.playback.pause()
         guide?.close()
+        onboarding.dismiss()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -243,6 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         help.addItem(item("screen2gif Help", #selector(openGuide), "?"))
         help.addItem(item("Keyboard Shortcuts", #selector(shortcutGuide), "k"))
         help.addItem(.separator())
+        help.addItem(item("Getting Started…", #selector(showOnboarding)))
+        help.addItem(item("Screen Recording Setup…", #selector(showRecordingSetup)))
         help.addItem(item("New Sample Project", #selector(newSample)))
         NSApp.helpMenu = help
         return bar
@@ -255,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         switch item.action {
         case #selector(openGuide), #selector(shortcutGuide): return session.phase == .idle
         case #selector(newSample): return studio.canCreateSample
+        case #selector(showOnboarding), #selector(showRecordingSetup): return studio.available
         case #selector(NSText.cut(_:)), #selector(NSText.copy(_:)):
             return studio.canCopyMark && window?.isKeyWindow == true
         case #selector(NSText.paste(_:)):
@@ -346,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 menu.addItem(entry)
             }
             menu.addItem(.separator())
+            menu.addItem(item("Screen Recording Setup…", #selector(showRecordingSetup)))
             menu.addItem(item("Settings…", #selector(settings)))
             #if APP_UPDATES
             if let updates { menu.addItem(updates.menuItem()) }
@@ -373,6 +386,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
         let commands = menus.compactMap { ShortcutGroup.commands(in: $0, target: self) }
         panel.show(page, studio: studio, menus: commands)
+    }
+
+    @objc func showOnboarding() {
+        guard studio.available else { return }
+        onboarding.show(.welcome, sample: { [weak self] in self?.newSample() })
+    }
+    @objc func showRecordingSetup() {
+        guard studio.available else { return }
+        onboarding.show(.permission, sample: { [weak self] in self?.newSample() })
     }
 
     @objc func newSample() {

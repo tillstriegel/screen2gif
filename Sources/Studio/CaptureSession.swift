@@ -22,6 +22,7 @@ final class CaptureSession: ObservableObject {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "capture") }
     }
     weak var studio: Studio?
+    var permissionRequired: (() -> Void)?
     private let panels = SelectionPanels()
     private var lastTarget: (CaptureTarget, SCShareableContent)?
     private var recorder: Recorder?
@@ -89,6 +90,11 @@ final class CaptureSession: ObservableObject {
     // Area selection uses only display geometry. Request screen access when recording
     // starts, or when window snapping needs a list of other applications' windows.
     private func loadContent(for target: CaptureTarget? = nil) {
+        guard CGPreflightScreenCaptureAccess() else {
+            restore()
+            permissionRequired?()
+            return
+        }
         startupTask = Task {
             guard !Task.isCancelled else { return }
             do {
@@ -101,15 +107,7 @@ final class CaptureSession: ObservableObject {
                 guard !Task.isCancelled, phase == .selecting else { return }
                 restore()
                 if !CGPreflightScreenCaptureAccess() {
-                    let alert = NSAlert()
-                    alert.messageText = "Allow screen recording"
-                    alert.informativeText = "Enable screen2gif under Privacy & Security → Screen & System Audio Recording. Reopen the app if macOS asks."
-                    alert.addButton(withTitle: "Open System Settings")
-                    alert.addButton(withTitle: "Cancel")
-                    if alert.runModal() == .alertFirstButtonReturn,
-                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                        NSWorkspace.shared.open(url)
-                    }
+                    permissionRequired?()
                 } else { studio?.report(error) }
             }
         }
@@ -159,7 +157,8 @@ final class CaptureSession: ObservableObject {
                 guard !Task.isCancelled else { return }
                 try? draft?.discard()
                 restore()
-                studio?.report(error)
+                if !CGPreflightScreenCaptureAccess() { permissionRequired?() }
+                else { studio?.report(error) }
             }
         }
     }

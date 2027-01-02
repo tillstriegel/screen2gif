@@ -4,9 +4,13 @@ Record an area, a window, or a display on your Mac. Cut pauses, point out each s
 
 [Download for Mac](https://github.com/tillstriegel/screen2gif/releases/latest/download/screen2gif-mac-arm64.zip) · [Installation](https://screen2gif.com/#install) · [Release notes and checksum](https://github.com/tillstriegel/screen2gif/releases/latest)
 
-The ZIP is for Apple silicon Macs running macOS 15 or later. The app is ad hoc signed and has not been notarized by Apple. FFmpeg is optional.
+The ZIP is for Apple silicon Macs running macOS 15 or later. The public release is Developer ID signed and notarized by Apple. FFmpeg is optional.
 
 ![An animated postcard editor switches to dusk, adds a title, and saves the result. Three timed captions explain the steps.](docs/alpine-lake.gif)
+
+## Get started
+
+Open **Help → Getting Started…** to replay the introductory tutorial. Try the editable sample without granting any permissions. To record your screen, choose **Help → Screen Recording Setup…**, then open System Settings and drag screen2gif into the Screen & System Audio Recording list (or use **+**). Enable the switch and reopen if macOS asks. Granting access does not start recording.
 
 ## Try a six-second edit
 
@@ -37,4 +41,4 @@ Open the [user guide](docs/guide.md) for recording controls, precise edits, file
 
 ## Updates
 
-After installing the first update-enabled release manually, use **Check for Updates…** in the application menu or menu bar. You can opt into automatic checks; installing an update always requires your choice. Update archives and the feed are signed; your app data remains local. See [the maintainer release procedure](docs/updates.md).
+Install the notarized release manually if you are upgrading from an older ad hoc signed copy. For subsequent releases, use **Check for Updates…** in the application menu or menu bar. You can opt into automatic checks; installing an update always requires your choice. Update archives and the feed are signed; your app data remains local. See [the maintainer release procedure](docs/updates.md).
